@@ -217,7 +217,7 @@ export const streetWays = new StreetWays();
 /**
  * The ways round some places, as a section or an intersection read off the
  * map needs them: their tiles and those within `metres` of them read (or as
- * kept), Gatebilde on or not. Rejects only where OpenStreetMap answered for
+ * kept), whether the map draws them or not. Rejects only where OpenStreetMap answered for
  * none of them.
  */
 export const streetsAround = (points: readonly Point[], metres = 60) => streetWays.around(points, metres);

@@ -42,8 +42,6 @@ const paintFill: Record<StreetPaint, string> = {
   rail: "fill-street-rail",
   zebra: "fill-street-line",
   tree: "fill-street-tree opacity-90",
-  leaf: "fill-street-leaf",
-  shade: "fill-street-shade/18",
   wall: "fill-street-wall",
   tunnel: "fill-street-asphalt/15",
   portal: "fill-street-wall",

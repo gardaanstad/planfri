@@ -1,4 +1,4 @@
-/** Gatebilde's tiles made off the page's thread: street-maker.ts, in a worker of its own. */
+/** The streets' tiles made off the page's thread: street-maker.ts, in a worker of its own. */
 import { type FromStreets, StreetMaker, type ToStreets } from "./street-maker";
 
 type WorkerScope = {

@@ -228,7 +228,7 @@ export function drawJunction(ground: Ground, layout: JunctionLayout, { at, perMe
       b += wb;
     }
     if (a + b) ground.strip(order("kerb"), kerb, line(kerbWidth, kerbWidth), "kerb");
-    if (outline) ground.strip(order("trees"), line(a, b), line(a + 0.3, b + 0.3), "outline");
+    if (outline) ground.strip(order("outline"), line(a, b), line(a + 0.3, b + 0.3), "outline");
     return kerb;
   });
   const middle = set([0, 0]);

@@ -5,7 +5,7 @@
  * menus list. Types only, so importing them loads no map.
  */
 import type { ReactNode } from "react";
-import type { ListProject, Point, ViewBounds } from "../lib/data";
+import type { ListProject, Point, Status, ViewBounds } from "../lib/data";
 import type { SectionLine } from "../lib/entur";
 import type { Junction } from "../lib/junction";
 import type { CrossSection } from "../lib/street";
@@ -105,7 +105,7 @@ export type TransitLayer = {
 
 /**
  * Streets drawn to scale (lib/street-geometry.ts): OpenStreetMap's, lane by
- * lane, in Gatebilde and round an open street project; projects' planned
+ * lane, which the overview is close in; projects' planned
  * layouts laid along their lines; and an open project's street, its
  * sections' cuts marked. Absent, none of it.
  */
@@ -114,20 +114,22 @@ export type StreetLayer = {
   lanes: boolean;
   /** A project's street, as its page or its editor has it: planned or as it is today. */
   open?: OpenStreet;
-  /** The other projects' planned layouts, laid along their lines over today's streets. */
+  /** The other projects' planned layouts, laid along their lines over today's streets, while `planned`. */
   plans: StreetPlan[];
+  /** Whether those are drawn (unless it says not), or today's streets with the projects' lines over them. */
+  planned?: boolean;
+  /** Whether a planned street lies in sight, drawn or not, as the map comes to rest; undefined further out than streets are drawn. */
+  onPlansInView?: (some: boolean | undefined) => void;
   /** The street picked (its panel open): its way outlined, and where its section is cut marked. */
   picked?: StreetPicked | null;
   /** Projects drawn as lines: those that follow a street laid out step aside with its own. */
-  projects?: readonly { id: string; geometry: Point[]; geometryType: "area" | "line" }[];
+  projects?: readonly { id: string; status?: Status; geometry: Point[]; geometryType: "area" | "line" }[];
   /** A press on a street, after projects and transit had their turn; without it, streets aren't named under the pointer either. */
   onPress?: (press: StreetPress) => void;
-  /** How the streets in view are coming along. */
-  onStatus?: (status: StreetStatus) => void;
+  /** The map is close enough in for streets to show. */
+  onNear?: () => void;
   /** The open street's marks can be dragged along its line (`moveMark`): where it's edited. */
   movable?: boolean;
-  /** Whether any of `plans` lies in view, as the map comes to rest. */
-  onPlansInView?: (some: boolean) => void;
 };
 /** Where a street was picked, and its section there: where on the street's middle line it's cut, the way it's looked along and how far it reaches to each side, in metres. */
 export type StreetPicked = { way: number; at: Point; foot: Point; bearing: number; from: number; to: number };
@@ -137,6 +139,8 @@ export type StreetPlan = {
   /** Its project's title, that says which road it's about. */
   title?: string;
   line: Point[];
+  /** Where its project stands, whose colour it's outlined in; the accent where it isn't said. */
+  status?: Status;
   sections: Pick<CrossSection, "id" | "at" | "bearing" | "from" | "after" | "afterDecks">[];
   junctions: Pick<Junction, "id" | "at" | "after">[];
 };

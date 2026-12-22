@@ -4,9 +4,7 @@
  * through both: the open project's sections and intersections, and whether
  * they show today's layout or the planned, which the map lays along the
  * project's line; what of it was chosen to show, which its address keeps;
- * and asks to bring a place on it into view. Gatebilde, the
- * mode that draws every street's lanes, is in explore-state.ts beside the
- * transit layer's.
+ * and asks to bring a place on it into view.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { Point } from "./data";

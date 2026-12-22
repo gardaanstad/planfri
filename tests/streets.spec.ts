@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import { devices, type APIRequestContext } from "@playwright/test";
 import type { Project } from "../app/lib/data";
 import { externalCache } from "../app/lib/db/schema";
-import { type StreetPlans } from "../app/lib/street";
 import { streetTileOf } from "../app/lib/street-tiles";
 import { seedProjects } from "../scripts/seed-data";
-import { addressOf, apart, createProject, db, expect, member, newModerator, origin, phased, projectAction, seedPath, signIn, test, touchMove, uniqueName } from "./support";
+import { addressOf, apart, createProject, db, expect, member, newModerator, origin, phased, projectAction, seedPath, settled, signIn, test, touchMove, uniqueName } from "./support";
 import { section } from "./street-fixtures";
 
 type Account = Awaited<ReturnType<typeof member>>;
@@ -186,10 +185,11 @@ test("today's layout is read off OpenStreetMap, and what's edited while it's rea
   await context.close();
 });
 
-test("Gatebilde draws the streets close in, and a street pressed opens its section", async ({ page }) => {
+test("the map is its streets close in, one pressed opens its section, and a planned one its project", async ({ page, request }) => {
   // A street of our own where no spec looks, in the store of OpenStreetMap's
   // tiles the server keeps (`STREET_LANES=off` reads only that).
-  const [lat, lng] = [62.21, 9.31];
+  // Each run a tile of its own: the project it publishes there stays.
+  const [lat, lng] = [62.21 + (test.info().repeatEachIndex * 3 + test.info().retry) * 0.0053, 9.31];
   const { x, y } = streetTileOf([lat, lng]);
   const ways = [
     {
@@ -205,14 +205,9 @@ test("Gatebilde draws the streets close in, and a street pressed opens its secti
     .onConflictDoUpdate({ target: externalCache.key, set: { data, fetchedAt: new Date() } });
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/?kart=${lat},${lng},15`);
-  await page.getByRole("button", { name: "Gatebilde", exact: true }).click();
-  const bar = page.locator("[data-street-bar]");
-  await expect(bar).toBeVisible();
-  // Zoomed out past the streets: a way in.
-  await expect(page.locator('[data-street-hint="far"]')).toBeVisible();
-  await page.getByRole("button", { name: "Gå nærmere" }).click();
-  await expect(page.locator("[data-street-hint]")).toHaveCount(0);
+  await page.goto(`/?kart=${lat},${lng},17.5`);
+  await settled(page);
+  await expect(page.locator('[data-streets="ready"]')).toHaveCount(1);
   await expect(page.locator("[data-streets-pressable]")).toHaveCount(1);
   // The street runs through the map's middle: pointed at, it's named; pressed, its section opens.
   const map = page.locator("[data-project-map]").first();
@@ -228,67 +223,45 @@ test("Gatebilde draws the streets close in, and a street pressed opens its secti
   await page.getByRole("button", { name: "Lukk gata" }).click();
   await expect(panel).toHaveCount(0);
 
-  // With a plan for it, the street that isn't drawn is pressed all the same, and compared with today's as the project has it.
-  let plans: StreetPlans = [];
-  await page.route("**/api/gater/planer", (route) => route.fulfill({ json: plans }));
-  const view = (name: string) => bar.getByRole("radio", { name });
-  await view("Planlagt").click();
-  await expect(page.locator('[data-street-hint="unplanned"]')).toHaveText("Ingen prosjekter har planlagte gater ennå");
-  await view("I dag").click();
-  const { before, after } = section;
-  plans = [{ projectId: "p", title: "Prøvegata, ny", line: [[lat, lng - 0.003], [lat, lng + 0.003]], junctions: [], sections: [{ id: "x-1", letter: "A", at: [lat, lng], bearing: 90, before, after }] }];
-  await view("Planlagt").click();
-  await expect(page.locator("[data-street-hint]")).toHaveCount(0);
-  await page.mouse.click(box.x + box.width / 2 + 40, box.y + box.height / 2);
-  await expect(panel.locator("[data-cross-section]")).toHaveAttribute("data-cross-section", "after");
-  await expect(panel).toContainText("Gatesnitt fra prosjektet");
-  await expect(panel.getByRole("row", { name: /Parkering/ }).getByRole("cell")).toHaveText(["4 m", "–", "−4 m"]);
-  await panel.getByRole("radio", { name: "I dag" }).click();
-  await expect(view("I dag")).toBeChecked();
-  await page.getByRole("button", { name: "Lukk gata" }).click();
-  await bar.getByRole("button", { name: "Slå av gatebilde" }).click();
-  await expect(bar).toHaveCount(0);
-});
-
-test("going from transit to Gatebilde and out again brings the projects and the list back", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/?kart=62.21,9.31,12");
-  const list = page.getByRole("button", { name: "Skjul prosjektlisten" });
-  await expect(list).toBeVisible();
-  await page.getByRole("button", { name: "Kollektivtransport", exact: true }).click();
-  await expect(page.locator("[data-transit-bar]")).toBeVisible();
-  await page.getByRole("button", { name: "Gatebilde", exact: true }).click();
-  const bar = page.locator("[data-street-bar]");
-  await expect(bar).toBeVisible();
-  await expect(page.locator("[data-transit-bar]")).toHaveCount(0);
-  await expect(bar.getByRole("checkbox", { name: "Prosjekter" })).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "Vis prosjektlisten" })).toBeVisible();
-  await bar.getByRole("button", { name: "Slå av gatebilde" }).click();
-  await expect(list).toBeVisible();
-  await page.getByRole("button", { name: "Kartlag" }).click();
-  await expect(page.getByRole("switch", { name: "Prosjekter" })).toBeChecked();
+  // A project that plans it is drawn as that street, and opens wherever on it it's pressed; then a street beside it doesn't.
+  const project = await publish(request, await newModerator(), {
+    geometry: [[lat, lng - 0.003], [lat, lng + 0.003]],
+    crossSections: [{ ...section, at: [lat, lng], bearing: 90 }],
+  });
+  await page.goto(`/?kart=${lat},${lng},17.5`);
+  await settled(page);
+  await expect(page.locator('[data-streets="ready"]')).toHaveCount(1);
+  // Planned streets are on from the start, and a press changes them to today's.
+  const planned = page.getByRole("button", { name: "Planlagte gater" });
+  await expect(planned).toHaveAttribute("aria-pressed", "true");
+  await planned.click();
+  await expect(planned).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("Viser gatene slik de er i dag")).toBeVisible();
+  await planned.click();
+  await expect(planned).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Viser planlagte gater")).toBeVisible();
+  // On its sidewalk, some 6 m off its line.
+  await page.mouse.click(box.x + box.width / 2 + 40, box.y + box.height / 2 - 14);
+  await expect(page).toHaveURL(new RegExp(seedPath(project)));
+  await expect(panel).toHaveCount(0);
+  // Its page has the planned chosen, and the button follows; pressed, the page does.
+  const part = page.locator('[data-street-part="Gatesnitt"]');
+  await expect(part.getByRole("radio", { name: "Planlagt" })).toBeChecked();
+  await settled(page);
+  await expect(planned).toHaveAttribute("aria-pressed", "true");
+  await planned.click();
+  await expect(part.getByRole("radio", { name: "I dag" })).toBeChecked();
+  // Close in where there's none, it leads to the nearest.
+  await page.goto(`/?kart=${lat},${lng + 0.03},17`);
+  await expect(planned).toHaveAttribute("aria-pressed", "false");
+  await planned.click();
+  await page.getByRole("button", { name: "Vis nærmeste" }).click();
+  await expect(planned).toHaveAttribute("aria-pressed", "true");
 });
 
 test.describe("on a phone", () => {
   const { viewport, userAgent } = devices["iPhone 13"];
   test.use({ viewport, userAgent, hasTouch: true, isMobile: true });
-
-  test("Gatebilde's Prosjekter leaves the list's sheet folded", async ({ page }) => {
-    await page.goto("/?kart=62.21,9.31,12");
-    await page.getByRole("button", { name: "Gatebilde", exact: true }).tap();
-    const bar = page.locator("[data-street-bar]");
-    await expect(bar).toBeVisible();
-    await page.touchscreen.tap(viewport.width / 2, 200);
-    const sheet = page.locator("[data-explorer-drawer]");
-    const head = async () => Math.round((await sheet.boundingBox())!.y);
-    await expect.poll(head).toBeGreaterThan(viewport.height - 120);
-    const box = bar.getByRole("checkbox", { name: "Prosjekter" });
-    await box.tap();
-    await expect(box).toBeChecked();
-    // Longer than the sheet takes to slide up.
-    await page.waitForTimeout(700);
-    expect(await head()).toBeGreaterThan(viewport.height - 120);
-  });
 
   test("the project's sheet folds out of its street's way, and closes only from there", async ({ page, request }) => {
     const moderator = await newModerator();

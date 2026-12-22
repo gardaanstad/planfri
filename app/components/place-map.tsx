@@ -68,7 +68,7 @@ function Strip({ projectId, places, onPress }: { projectId: string; places: Poin
             framePoints={places.slice(0, 1)}
             compact
             controlsContainer={null}
-            streets={edited && { ...edited, lanes: true, movable: false }}
+            streets={edited.open && { ...edited, movable: false }}
             onReady={(made: MapEngine) => {
               engine.current = made;
               latest.current(key);

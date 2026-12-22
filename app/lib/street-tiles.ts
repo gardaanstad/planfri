@@ -59,6 +59,14 @@ export function streetTileOf(point: readonly [number, number]) {
 export const tileKey = (x: number, y: number) => `${streetTileZoom}/${x}/${y}`;
 export const tileWorld = 256 / tiles;
 
+/** The zoom (MapLibre's) of the base map's tiles the houses and lawns round the streets are read from: OpenFreeMap's deepest, which a map draws wherever streets show. */
+export const groundZoom = 14;
+/** The one a tile of streets lies in. */
+export const groundKeyOf = ({ x, y }: { x: number; y: number }) => {
+  const down = streetTileZoom - groundZoom;
+  return `${groundZoom}/${x >> down}/${y >> down}`;
+};
+
 /** Every tile a box in world coordinates (0–1, Web Mercator) touches. */
 export function streetTilesIn(box: { west: number; north: number; east: number; south: number }) {
   const out: { x: number; y: number }[] = [];

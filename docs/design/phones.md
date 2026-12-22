@@ -29,7 +29,7 @@
   filters' button at its end. No count: the rows and the map say how many.
   The views (Kompakt / Utvidet) are in the settings' drawer. Under it the
   status filter, then the welcome note.
-- The map has no zoom buttons on touch, where two fingers zoom: only its modes and Kartlag show, in a row on a phone too short for their column (`short-phone:`). Its credits ride with the controls, folded behind ⓘ
+- The map has no zoom buttons on touch, where two fingers zoom: only its modes and Kartlag show, in a row on a phone too short for their column (`short-phone:`), or for as many as a moderator has (`useCrowded`). Its credits ride with the controls, folded behind ⓘ
   ("Kartkilder"); moving the map folds them again.
 - Panels are sheets of their own, stacked over the list's sheet; the one
   under stays where it was.

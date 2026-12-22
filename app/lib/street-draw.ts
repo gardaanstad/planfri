@@ -14,7 +14,7 @@ import type { Turns } from "./osm-lanes";
 import { type Lane, type LaneDirection, kindInfo, laneOffsets, lineBetween } from "./street";
 import { type Run, type Stretch, type W, denser, lengthOf, normals, outside, placeAt, rightOf, slice } from "./street-line";
 import { type StreetPaint, type StreetPhase, orderOf, streetPaints } from "./street-look";
-import { type Box, packPlaces, type StreetMesh } from "./street-mesh";
+import { type Box, packPlaces, spreadBytes, type StreetMesh } from "./street-mesh";
 import type { Gaps, LaneMark, SideGaps } from "./street-net";
 
 /** How broad a kerb is drawn, in metres. */
@@ -35,7 +35,7 @@ export type Ground = {
   strip: (order: number, left: readonly W[], right: readonly W[], paint: StreetPaint) => void;
   /** A shape every point of which is in sight of its first. */
   fan: (order: number, points: readonly W[], paint: StreetPaint) => void;
-  /** A tree's crown, or its shadow, quite round (`crownShape`): where it isn't told of them itself, a fan. */
+  /** What's round, or a tree's crown, not quite (`crownShape`): where it isn't told of them itself, a fan. */
   round?: (order: number, at: W, reach: number, crown: { turn: number } | undefined, paint: StreetPaint) => void;
 };
 
@@ -58,6 +58,8 @@ export class MeshBuilder implements Ground {
   /** Each corner's place, from the first's, in units: 64-bit, packed as the mesh is built. */
   private places = new Floats();
   private paints: number[] = [];
+  /** The outline's corners' ways out, by corner. */
+  private spread: [corner: number, x: number, y: number][] = [];
   /** Indices by draw order. */
   private parts = new Map<number, Indices>();
   private crowns: { order: number; x: number; y: number; reach: number; turn: number; paint: number }[] = [];
@@ -82,7 +84,12 @@ export class MeshBuilder implements Ground {
     let before = -1;
     for (let i = 0; i < left.length; i++) {
       const a = this.vertex(left[i][0], left[i][1], id);
-      this.vertex(right[i][0], right[i][1], id);
+      const b = this.vertex(right[i][0], right[i][1], id);
+      if (paint === "outline") {
+        const [dx, dy] = [right[i][0] - left[i][0], right[i][1] - left[i][1]];
+        const by = 127 / (Math.hypot(dx, dy) || 1);
+        this.spread.push([a, -dx * by, -dy * by], [b, dx * by, dy * by]);
+      }
       if (before >= 0) {
         part.triangle(before, before + 1, a);
         part.triangle(a, before + 1, a + 1);
@@ -135,7 +142,9 @@ export class MeshBuilder implements Ground {
       { at: this.places.array, count, origin, unit, paints },
       { at: crowns.flatMap(({ x, y }) => [x, y]), count: crowns.length, origin, unit, paints: crowns.map(({ paint }) => paint), reaches: crowns.map(({ reach }) => reach), turns: crowns.map(({ turn }) => turn) },
     );
-    return { key, ...places, indices, ranges, ...(rounds && { rounds: { bytes: rounds, ranges: roundRanges } }) };
+    const spread = this.spread.length ? new Int8Array(count * spreadBytes) : undefined;
+    for (const [corner, x, y] of this.spread) spread!.set([Math.round(x), Math.round(y)], corner * spreadBytes);
+    return { key, ...places, indices, ranges, ...(rounds && { rounds: { bytes: rounds, ranges: roundRanges } }), ...(spread && { spread }) };
   }
 }
 
@@ -385,21 +394,11 @@ function crownShape([x, y]: W, reach: number, sides: number, turn: number): W[] 
     return [x + Math.cos(angle) * out, y + Math.sin(angle) * out];
   });
 }
-function layCrown(ground: Ground, order: number, at: W, reach: number, sides: number, turn: number, paint: StreetPaint) {
-  if (ground.round) ground.round(order, at, reach, { turn }, paint);
-  else ground.fan(order, crownShape(at, reach, sides, turn), paint);
-}
 export function plant(ground: Ground, layer: number, at: W, perMetre: number, seed: number, grown = 1) {
   const spun = Math.abs(Math.round(seed));
   const crown = crowns[spun % crowns.length] * grown;
-  // Lit from the north-west, as a map's hills are: its shadow on the ground beyond, under every crown.
-  const cast = crown * 0.42 * perMetre;
-  const shaded: W = [at[0] + cast, at[1] + cast];
-  if (ground.round) ground.round(orderOf(layer, "shade"), shaded, crown * perMetre, undefined, "shade");
-  else disc(ground, orderOf(layer, "shade"), shaded, perMetre, crown, 14, "shade");
-  layCrown(ground, orderOf(layer, "trees"), at, crown * perMetre, 24, spun, "tree");
-  const off = crown * 0.2 * perMetre;
-  layCrown(ground, orderOf(layer, "leaves"), [at[0] - off, at[1] - off], crown * 0.62 * perMetre, 18, spun + 2, "leaf");
+  if (ground.round) ground.round(orderOf(layer, "trees"), at, crown * perMetre, { turn: spun }, "tree");
+  else ground.fan(orderOf(layer, "trees"), crownShape(at, crown * perMetre, 24, spun), "tree");
 }
 
 const raisedPaint: Partial<Record<Lane["kind"], StreetPaint>> = {

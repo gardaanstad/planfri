@@ -455,7 +455,7 @@ export const cellWashHeld = cx(cellWash, "group-aria-expanded/cell:bg-ink/[0.05]
 /** `cellWash` around a mark and its label, 36px tall and as wide as they are (the transit bar's switches). */
 export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 rounded-lg px-2.5 text-ui");
 /**
- * A mode's bar over a phone's map (transit's, Gatebilde's, Tidsreise's), as
+ * A mode's bar over a phone's map (transit's, Tidsreise's), as
  * the bar with the search is: 44px tall, its ends round. What stands at an
  * end is 4px in all round, and round as the end is: `phoneSegmentedFrame`,
  * `phoneCellWash`; `phoneCellWashLabel`, a little tighter than

@@ -988,16 +988,18 @@ function layStopLines(mesh: Ground, crossing: StreetLine, over: readonly { roads
   }
 }
 
-/** A line on either side of a way's strips, `width` metres wide: how a street picked is outlined. */
-export function outlineMesh(key: string, line: Pick<StreetLine, keyof GroundLine | "lanes" | "centre">, width: number): StreetMesh {
+/** A line on either side of a way's strips: how a street picked is outlined. */
+export function outlineMesh(key: string, line: Pick<StreetLine, keyof GroundLine | "lanes" | "centre">): StreetMesh {
   const mesh = new MeshBuilder();
-  outline(mesh, line, line.perMetre, laneOffsets(line.lanes, line.centre), width);
+  outline(mesh, line, line.perMetre, laneOffsets(line.lanes, line.centre));
   return mesh.build(key);
 }
-function outline(mesh: MeshBuilder, run: Run, perMetre: number, strips: { from: number; to: number }[], width: number, course?: Course) {
+/** How broad an outline is on the ground, in metres; the map draws it broader (`StreetMesh.spread`). */
+const outlineWidth = 0.3;
+function outline(mesh: MeshBuilder, run: Run, perMetre: number, strips: { from: number; to: number }[], course?: Course) {
   const [left, right] = [strips[0].from, strips[strips.length - 1].to];
-  band(mesh, orderOf(planLayer, "trees"), run, perMetre, left - width, left, "outline", course);
-  band(mesh, orderOf(planLayer, "trees"), run, perMetre, right, right + width, "outline", course);
+  band(mesh, orderOf(planLayer, "outline"), run, perMetre, left - outlineWidth, left, "outline", course);
+  band(mesh, orderOf(planLayer, "outline"), run, perMetre, right, right + outlineWidth, "outline", course);
 }
 
 // ---------------------------------------------------------------------------
@@ -1084,7 +1086,7 @@ export function planMesh(key: string, points: readonly Point[], layout: SectionL
         painted: true,
         length,
       });
-    for (const piece of parts(laid.run, stops)) outline(mesh, piece, line.perMetre, laneOffsets(lanes, centre), 0.3, laid.course);
+    for (const piece of parts(laid.run, stops)) outline(mesh, piece, line.perMetre, laneOffsets(lanes, centre), laid.course);
   }
   for (const deck of decks) {
     const at = middle + (deck.offset ?? 0);
@@ -1101,7 +1103,7 @@ export function planMesh(key: string, points: readonly Point[], layout: SectionL
       }
       layStreet(mesh, { layer: planLayer + 1, run: line, perMetre: line.perMetre, lanes: strips, centre: -left, gaps: noGaps, kerbed: false, fast: shouldered(strips), painted: true, length });
       for (const edge of [left - 0.4, right]) band(mesh, orderOf(planLayer + 1, "detail"), line, line.perMetre, edge, edge + 0.4, "wall");
-      outline(mesh, line, line.perMetre, [{ from: left - 0.4, to: right + 0.4 }], 0.3);
+      outline(mesh, line, line.perMetre, [{ from: left - 0.4, to: right + 0.4 }]);
     }
   }
   return mesh.empty ? undefined : mesh.build(key);

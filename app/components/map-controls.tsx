@@ -55,6 +55,8 @@ type ControlsProps = {
   overlays: MapOverlay[];
   /** One at a time, each a button of its own, pressed while it's on. */
   modes: MapOverlay[];
+  /** Over the modes, close in: the planned streets or today's. */
+  view?: MapOverlay;
   /** A preview's: tighter in the corner, zoom only. */
   compact?: boolean;
   /** A drawing map's: tighter in the corner. */
@@ -63,12 +65,57 @@ type ControlsProps = {
   onZoomOut: () => void;
 };
 
-export function MapControls({ layer, onLayer, overlays, modes, compact = false, draw = false, onZoomIn, onZoomOut }: ControlsProps) {
+/** The share of a phone the map keeps over the sheet at rest, how far over that the controls ride, and the gap they keep to the bar over them, in pixels. */
+const [overSheet, ridden, clear] = [0.42, 15, 8];
+/**
+ * Whether a phone has too little room between its bar and its sheet for so
+ * many controls in a column, `groups` of them: then they lie in a row.
+ */
+function useCrowded(phone: boolean, buttons: number, groups: number) {
+  const [crowded, setCrowded] = useState(false);
+  useLayoutEffect(() => {
+    if (!phone) return;
+    // Its padding and border, the buttons, the hairlines and the gaps between them all.
+    const column = 16 + buttons * 36 + (groups - 1) + (buttons + groups - 2) * 6;
+    const look = () => {
+      const bar = document.querySelector("[data-map-bar]")?.getBoundingClientRect().bottom ?? 52;
+      setCrowded(window.innerHeight * overSheet - ridden - clear - bar < column);
+    };
+    look();
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, [phone, buttons, groups]);
+  return phone && crowded;
+}
+
+/** A map's mode, or what of it shows: washed with its dot while on. */
+function ModeButton({ mode: { label, icon, on, onToggle }, last }: { mode: MapOverlay; last: boolean }) {
+  return (
+    <button
+      type="button"
+      // The last one's reach takes in the hairline below.
+      className={cx(mapControlButton, last && "after:-bottom-[7px]")}
+      aria-label={label}
+      aria-pressed={on}
+      data-tooltip={label}
+      data-tooltip-side="left"
+      data-map-mode={label}
+      onClick={onToggle}
+    >
+      {icon}
+      {on && <span className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent" data-mode-on="" aria-hidden="true" />}
+    </button>
+  );
+}
+
+export function MapControls({ layer, onLayer, overlays, modes, view, compact = false, draw = false, onZoomIn, onZoomOut }: ControlsProps) {
   const [layersOpen, setLayersOpen] = useState(false);
   const layerMenu = useRef<HTMLDivElement>(null);
   const layerButton = useRef<HTMLButtonElement>(null);
   // Phones choose a layer from a sheet; the sheet minds its own focus.
   const mobile = useMediaQuery(mobileQuery);
+  // Room for the planned streets' button, which comes and goes, or they'd turn as it does: it, the modes and Kartlag.
+  const crowded = useCrowded(mobile && modes.length > 0 && !compact && !draw, modes.length + 2, 3);
   // Desktop: a dropdown as the others are (see dropdown.tsx). A clear layer
   // takes the pointer from all but the menu and its button, and a press on
   // it only closes the menu.
@@ -234,31 +281,17 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
           onClose={() => setLayersOpen(false)}
         />
       )}
-      <div className={cx(mapControls, mapControlsRow)} data-map-control-box="">
+      <div className={cx(mapControls, mapControlsRow)} data-map-control-box="" data-in-row={crowded ? "" : undefined}>
+        {view && !compact && (
+          <>
+            <ModeButton mode={view} last />
+            <hr className={mapControlDivider} />
+          </>
+        )}
         {modes.length > 0 && !compact && (
           <>
             {modes.map((mode, index) => (
-              <button
-                key={mode.label}
-                type="button"
-                // The last one's reach takes in the hairline below.
-                className={cx(mapControlButton, index === modes.length - 1 && "after:-bottom-[7px]")}
-                aria-label={mode.label}
-                aria-pressed={mode.on}
-                data-tooltip={mode.label}
-                data-tooltip-side="left"
-                data-map-mode={mode.label}
-                onClick={mode.onToggle}
-              >
-                {mode.icon}
-                {mode.on && (
-                  <span
-                    className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
-                    data-mode-on=""
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
+              <ModeButton key={mode.label} mode={mode} last={index === modes.length - 1} />
             ))}
             <hr className={mapControlDivider} />
           </>

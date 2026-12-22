@@ -19,7 +19,7 @@ import type { MapSurface } from "./map-surface";
 import type { XY } from "./map-view";
 import { streetSource, type StreetView } from "./street-source";
 
-/** What draws the streets: a group's meshes, and how the base map's roads show under them. */
+/** What draws the streets: a group's meshes, and what the map is to know of them besides (`StreetLook`). */
 export type StreetSink = {
   set: (group: StreetGroup, meshes: StreetMesh[]) => void;
   look?: (look: StreetLook) => void;
@@ -36,15 +36,20 @@ export type StreetPointer = {
 export type StreetLayerOptions = {
   /**
    * Whether this map is the one in use (not coming up under the other or
-   * fading away over it): only then does it report, mark cuts and answer
-   * the pointer, while it draws either way.
+   * fading away over it): only then does it mark cuts and answer the
+   * pointer, while it draws either way.
    */
   active: boolean;
   /** Projects whose lines step aside for a street laid out on the map. */
   layOut: (ids: LaidOut) => void;
 };
-/** Whose street it is (`own`), or that its line runs along another's (`beside`): that one still shows while it's hovered or open. */
-export type LaidOut = ReadonlyMap<string, "own" | "beside">;
+/**
+ * A project whose street it is, with how far to each side of its line that
+ * reaches (world pixels), all of it the project's to press; or one whose
+ * line runs along the open one's (`beside`), which still shows while it's
+ * hovered or open.
+ */
+export type LaidOut = ReadonlyMap<string, number | "beside">;
 
 /** The streets on a map: what they're drawn with (none till it's there: nothing happens until then), and what the page says of them. */
 export type StreetsOn = StreetLayerOptions & {
@@ -69,12 +74,11 @@ const Parts = partsCode.component((code) => code.StreetParts);
 
 /** Shows the streets on a map, and renders what else there is of them. */
 export function useStreetsOn(on: StreetsOn): ReactElement | null {
-  const { sink, surfaceOf, streets, active } = on;
-  const { lanes, onStatus } = streets;
-  const said = { onStatus, active };
-  const handlers = useRef(said);
+  const { sink, surfaceOf, streets } = on;
+  const { lanes, onNear } = streets;
+  const near = useRef(onNear);
   useEffect(() => {
-    handlers.current = said;
+    near.current = onNear;
   });
   const getSurface = useRef(surfaceOf);
   useEffect(() => {
@@ -90,28 +94,23 @@ export function useStreetsOn(on: StreetsOn): ReactElement | null {
     let frame = 0;
     let version = -1;
     let status: StreetStatus | null = null;
-    let back: boolean | null = null;
     let gone: StreetLook["gone"];
-    let ground = false;
+    let whole = false;
     const sync = () => {
       if (streetSource.version !== version) {
         version = streetSource.version;
-        sink.set("ground", streetSource.surroundings());
         sink.set("osm", streetSource.meshes());
       }
       const view = viewOn(surface);
       const now = streetSource.statusFor(view);
-      // The base map's roads step back while lanes are drawn in view, not
-      // where OpenStreetMap didn't answer.
-      const roadsBack = now !== "error" && streetSource.drawsIn(view);
       const nowGone = streetSource.goneIn(view);
-      // The ground round them comes with the first of them, and stays as the
-      // map moves on to where there are none, unless none could be had.
-      const nowGround = now === "ready" || (now !== "far" && streetSource.drawsIn(view)) || (ground && now !== "error");
-      if (roadsBack !== back || nowGone !== gone || nowGround !== ground) sink.look?.({ roadsBack: (back = roadsBack), gone: (gone = nowGone), ground: (ground = nowGround) });
-      if (now !== status && handlers.current.active) handlers.current.onStatus?.(now);
+      const nowWhole = now === "ready" && streetSource.drawsIn(view);
+      if (nowGone !== gone || nowWhole !== whole) sink.look?.({ gone: (gone = nowGone), whole: (whole = nowWhole) });
+      if (now === status) return;
+      if (now !== "far") near.current?.();
       if (now === "ready") setThere(true);
-      status = now;
+      // How they stand; for tests.
+      surface.container.dataset.streets = status = now;
     };
     const follow = () => {
       frame = 0;
@@ -131,16 +130,11 @@ export function useStreetsOn(on: StreetsOn): ReactElement | null {
       surface.off("moveend", follow);
       stop();
       streetSource.leave(id);
+      delete surface.container.dataset.streets;
       sink.set("osm", []);
-      sink.set("ground", []);
-      sink.look?.({ roadsBack: false });
+      sink.look?.({});
     };
   }, [sink, lanes]);
-  // The map in use again (taking over from the other): it says how the streets stand.
-  useEffect(() => {
-    const surface = sink ? getSurface.current() : null;
-    if (surface && lanes && active) handlers.current.onStatus?.(streetSource.statusFor(viewOn(surface)));
-  }, [sink, lanes, active]);
 
   const wanted = Boolean(streets.open || streets.plans.length || streets.picked || (there && streets.onPress));
   const [asked, setAsked] = useState(false);

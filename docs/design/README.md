@@ -157,7 +157,7 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `status-*` / `status-*-ink` | Project status: fills and dots / text      |
 | `avatar-*`                 | Avatar backgrounds and initials                |
 | `diff-*`                   | Suggestion diffs                               |
-| `street-*`                 | A street's ground and what's on it: cross-sections and Gatebilde's lanes (mirrored in `lib/street-look.ts`) |
+| `street-*`                 | A street's ground and what's on it: cross-sections and planned streets (mirrored in `lib/street-look.ts`); today's streets on the map are quieter (`street-palette.ts`) |
 
 Status colours are mirrored in `statuses` (`lib/data.ts`) for the map,
 which draws with them and can't read CSS variables; change both together. Use `statusTone` for status dots (`mark`,
@@ -387,7 +387,8 @@ variant); never use `@media (hover)` by hand.
   while alerts are new. The dot and the ink come together.
 - **The map's modes** (Tidsreise, Kollektivtransport, a moderator's Nye
   veier og baner): a button each at the top of the map's controls, one at a
-  time, washed with its dot while on.
+  time, washed with its dot while on. Over them, close in,
+  "Planlagte gater", the same but no mode: on or off beside any.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
 ### Focus

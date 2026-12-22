@@ -392,32 +392,6 @@ export function subscribeTransit(callback: () => void) {
   };
 }
 
-const streetsEvent = "planfri-map-streets";
-let streetsOn = false;
-let streetsPlanned = false;
-
-/**
- * Gatebilde: every street drawn lane by lane from OpenStreetMap, close in,
- * and street projects' planned layouts where "Planlagt" is chosen. For
- * this visit only, as the transit layer is; it clears the map as transit
- * does, keeping how it stood in `storeBeforeTransit` (the two are never on
- * together).
- */
-export const storedStreets = () => streetsOn;
-export const storedStreetsPlanned = () => streetsPlanned;
-export function storeStreets(on: boolean) {
-  streetsOn = on;
-  window.dispatchEvent(new Event(streetsEvent));
-}
-export function storeStreetsPlanned(planned: boolean) {
-  streetsPlanned = planned;
-  window.dispatchEvent(new Event(streetsEvent));
-}
-export function subscribeStreets(callback: () => void) {
-  window.addEventListener(streetsEvent, callback);
-  return () => window.removeEventListener(streetsEvent, callback);
-}
-
 const collapsedKey = "planfri-sidebar-collapsed";
 const collapsedEvent = "planfri-sidebar-collapsed";
 // Without browser storage, collapsing still lasts for this visit.

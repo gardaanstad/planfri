@@ -3581,8 +3581,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.getByRole("button", { name: "Kartlag", exact: true }).click();
     await page.getByRole("button", { name: "OpenStreetMap", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "osm");
+    // It says so before the tiles are asked for: idle till then as it was.
+    await expect.poll(() => asked.osm).toBeGreaterThan(0);
     await expect(basemap).toHaveAttribute("data-basemap", "idle");
-    expect(asked.osm).toBeGreaterThan(0);
     // The menu stays open while layers are compared.
     await page.getByRole("button", { name: "Oversiktskart", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "standard");

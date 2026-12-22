@@ -128,6 +128,18 @@ function boxLines(grid: BoxGrid, lines: readonly LineUp[], scale: number, left: 
   }
 }
 
+/** How far a street's name steps to either side of a project's line down the street, from the line's middle to its own, in pixels at 12 pixels' letters. */
+const besideStep = 1.15;
+/** Where a street's name, along its chain (half its letters' height, then points), may stand from where it was placed: there, then under it and over it as it reads. */
+function besideLine(chain: readonly number[]): [dx: number, dy: number][] {
+  const [half, x0, y0] = chain;
+  const [x1, y1] = [chain[chain.length - 2], chain[chain.length - 1]];
+  const length = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const step = half * besideStep + 6;
+  const [dx, dy] = [(-(y1 - y0) / length) * step, ((x1 - x0) / length) * step];
+  return [[0, 0], [dx, dy], [-dx, -dy]];
+}
+
 /** What some tiles take up together, as the boxes placed among their names are measured. */
 const frameOf = (tiles: readonly GpuTile[], scale: number, left: number, top: number): Box =>
   tiles.reduce<Box>(
@@ -502,10 +514,16 @@ export class LabelLayer {
         /** Placed, if nothing's in its way and its street's next is as far off as given. */
         const place = (apart: number) => {
           const same = named.get(name) ?? [];
-          if (!boxes.every((box) => grid.free(box)) || same.some((other) => Math.hypot(other[0] - x, other[1] - y) < apart)) return;
-          for (const box of boxes) grid.add(box);
-          named.set(name, [...same, [x, y]]);
-          wanted[label * 3] = 1;
+          if (same.some((other) => Math.hypot(other[0] - x, other[1] - y) < apart)) return;
+          // Down the street's middle; where a project's line lies there, beside that.
+          for (const [dx, dy] of besideLine(chain)) {
+            const moved = boxes.map(([x0, y0, x1, y1]): Box => [x0 + dx, y0 + dy, x1 + dx, y1 + dy]);
+            if (!moved.every((box) => grid.free(box) && lines.free(box))) continue;
+            for (const box of moved) grid.add(box);
+            named.set(name, [...same, [x, y]]);
+            wanted.set([1, dx, dy], label * 3);
+            return;
+          }
         };
         if (boxes.every((box) => crossings.free(box))) place(sameNameGap);
         else last.push(() => place(2 * sameNameGap));

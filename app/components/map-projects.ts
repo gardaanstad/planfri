@@ -247,7 +247,7 @@ const above = (a: number[], b: number[]) => {
 export function hitAt(
   at: XY,
   zoom: number,
-  candidates: Iterable<{ drawn: Drawn; shape: Tier; dot: Tier; grown: boolean; order: number }>,
+  candidates: Iterable<{ drawn: Drawn; shape: Tier; dot: Tier; grown: boolean; order: number; /** How far to each side of its line it reaches on the ground, in world pixels, drawn as its street. */ half?: number }>,
   reach: number,
 ): Hit | null {
   const scale = 2 ** zoom;
@@ -259,7 +259,7 @@ export function hitAt(
     const next = hit.part === "inside" ? [0, 0, ...own] : away <= on ? [2, 0, ...own] : [1, -away, ...own];
     if (!best || above(next, best.rank)) best = { hit, rank: next };
   };
-  for (const { drawn, shape, dot, grown, order } of candidates) {
+  for (const { drawn, shape, dot, grown, order, half = 0 } of candidates) {
     if (dot !== Tier.Hidden) {
       // The circle and its halo.
       const r = dotRadius(grown) + 1;
@@ -267,12 +267,12 @@ export function hitAt(
       if (middle <= Math.max(r, reach)) offer({ drawn, part: "dot" }, dot, order, middle - r);
     }
     if (shape === Tier.Hidden || !drawn.box) continue;
-    const near = (drawn.kind === "area" ? on : reach) / scale;
+    const near = Math.max((drawn.kind === "area" ? on : reach) / scale, half);
     const box = drawn.box;
     if (at[0] < box[0] - near || at[0] > box[2] + near || at[1] < box[1] - near || at[1] > box[3] + near) continue;
     const inside = drawn.kind !== "line" && insideRing(at, drawn.world);
     const edge = drawn.kind === "area" && inside ? 0 : distanceToPath(at, drawn.world, drawn.kind !== "line");
-    if (edge <= near) offer({ drawn, part: "shape" }, shape, order, edge * scale - bandWeight(drawn.project, false) / 2);
+    if (edge <= near) offer({ drawn, part: "shape" }, shape, order, edge <= half ? 0 : edge * scale - bandWeight(drawn.project, false) / 2);
     else if (inside) offer({ drawn, part: "inside" }, shape, order, 0);
   }
   return (best as { hit: Hit } | null)?.hit ?? null;

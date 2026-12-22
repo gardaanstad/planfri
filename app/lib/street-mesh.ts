@@ -21,6 +21,10 @@ export type StreetMesh = {
   ranges: { order: number; first: number; count: number }[];
   /** What's round in it, by order as `ranges` are: `roundBytes` each. */
   rounds?: { bytes: Uint8Array<ArrayBuffer>; ranges: StreetMesh["ranges"] };
+  /** What its outline is drawn in, where it isn't the accent: "#rrggbb". */
+  outline?: string;
+  /** Where it has an outline: the way each corner moves to draw that as broad on screen at every zoom, `spreadBytes` each: x and y in 127ths, then two to spare. None for the rest. */
+  spread?: Int8Array<ArrayBuffer>;
   /** The mesh's extent in world pixels: west, north, east, south. */
   box: Box;
 };
@@ -35,6 +39,8 @@ export type Box = [west: number, north: number, east: number, south: number];
 export const cornerBytes = 8;
 /** A round: a corner's bytes, the spare one how it's turned in 256ths of a circle, then how far it reaches in units (f32), less than 0 for a crown, not quite round. */
 export const roundBytes = 12;
+/** An outline's corner's way out. */
+export const spreadBytes = 4;
 const halfUnits = 32_000;
 
 /** Places from an origin, in a unit of their own, x and y in turn. */
@@ -105,4 +111,4 @@ export function cornerOf({ origin, unit, vertices }: Pick<StreetMesh, "origin" |
 }
 
 /** The buffers a mesh is made of, to be handed over with it. */
-export const buffersOf = ({ vertices, indices, rounds }: StreetMesh): ArrayBuffer[] => [vertices.buffer, indices.buffer, ...(rounds ? [rounds.bytes.buffer] : [])];
+export const buffersOf = ({ vertices, indices, rounds, spread }: StreetMesh): ArrayBuffer[] => [vertices.buffer, indices.buffer, ...(rounds ? [rounds.bytes.buffer] : []), ...(spread ? [spread.buffer] : [])];

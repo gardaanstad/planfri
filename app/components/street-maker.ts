@@ -1,7 +1,7 @@
 /**
- * Gatebilde's tiles made: read (`/api/gater`), laid out as meshes, and the
- * ground round them with them (gl-map/vector/ground.ts), from the base map's
- * tiles, which a map's own fetches have left in the browser's cache. In a
+ * The streets' tiles made: read (`/api/gater`) and laid out as meshes, by
+ * the houses and lawns round them (gl-map/vector/ground.ts), from the base
+ * map's tiles, which a map's own fetches have left in the browser's cache. In a
  * worker (street-worker.ts): a tile takes some tens of milliseconds on a
  * desktop and several times that on a phone. Where no worker's to be had,
  * on the page.
@@ -13,28 +13,26 @@
  */
 import { bakedBase } from "../lib/basemap";
 import type { Manifest } from "../lib/baked-tiles";
-import { groundKeyOf, groundZoom } from "../lib/ground-look";
 import { buffersOf } from "../lib/street-mesh";
 import { readStreets } from "../lib/street-pack";
 import { type Laying, laid } from "../lib/street-replaced";
 import { type LaidPlans, readTile, type StreetTileMesh } from "../lib/street-store";
-import { packedTileUrl } from "../lib/street-tiles";
+import { groundKeyOf, groundZoom, packedTileUrl } from "../lib/street-tiles";
 import { NoTile, readAt, sourceTile } from "./gl-map/source-tile";
-import { type GroundMesh, type TileGround, tileGround } from "./gl-map/vector/ground";
+import { type TileGround, tileGround } from "./gl-map/vector/ground";
 
 /** A tile of streets, by its key and place; `again`: the page has its mesh, from before the plans that show changed. */
 export type StreetTilePlace = { key: string; x: number; y: number; again?: boolean };
 export type ToStreets =
-  /** The tiles to make, all of them, those in view nearest first and then those ahead of it; and the base map's whose ground isn't drawn yet. `ground`: whether there's a base map to read. */
-  | { type: "want"; tiles: StreetTilePlace[]; ahead: StreetTilePlace[]; grounds: string[]; ground: boolean }
+  /** The tiles to make, all of them, those in view nearest first and then those ahead of it. `ground`: whether there's a base map to read. */
+  | { type: "want"; tiles: StreetTilePlace[]; ahead: StreetTilePlace[]; ground: boolean }
   /** The plans that show, the `round`th to: tiles made from here on leave out what they take the place of. */
   | { type: "replace"; plans: readonly Laying[]; round: number };
 export type FromStreets =
   /** A tile as it came, for the page to read its ways where it needs them; or it couldn't be had, and is asked for again in a while. */
   | { type: "read"; key: string; bytes: Uint8Array | null }
   /** Its mesh, none where it draws nothing, by which round of plans; `bare`: made before the ground it lies on was in, to be made again; `same`: it's as the page has it. */
-  | { type: "mesh"; key: string; mesh?: StreetTileMesh; round: number; bare: boolean; same?: boolean }
-  | { type: "ground"; key: string; meshes: GroundMesh[] };
+  | { type: "mesh"; key: string; mesh?: StreetTileMesh; round: number; bare: boolean; same?: boolean };
 
 /** Tiles read at once. */
 const concurrency = 6;
@@ -64,7 +62,7 @@ type Ground = {
   bytes: Uint8Array | null;
   /** It's in, or there's none there. */
   here: boolean;
-  shapes?: Omit<TileGround, "meshes">;
+  shapes?: TileGround;
 };
 
 /** The version of the tiles the map reads: what the overview was baked from, for its own fetches to be found in the browser's cache; none baked, the latest. */
@@ -87,7 +85,6 @@ export class StreetMaker {
   private planned = new Map<string, string>();
   private grounds = new Map<string, Ground>();
   private grounded = false;
-  private groundsDue = new Set<string>();
   private plans: LaidPlans = [];
   private round = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -101,7 +98,7 @@ export class StreetMaker {
     this.round = message.round;
   }
 
-  private want({ tiles, ahead, grounds, ground }: Extract<ToStreets, { type: "want" }>) {
+  private want({ tiles, ahead, ground }: Extract<ToStreets, { type: "want" }>) {
     this.inView = tiles.map(({ key }) => key);
     this.ahead = ahead.map(({ key }) => key);
     this.grounded = ground;
@@ -118,14 +115,13 @@ export class StreetMaker {
       this.tiles.set(place.key, tile);
     }
     for (const [key, tile] of before) if (!this.tiles.has(key)) tile.reading?.abort();
-    this.groundsDue = new Set(ground ? grounds : []);
     this.step();
   }
 
   /** Reads what's to be read, and makes the next that can be. */
   private step() {
     const now = performance.now();
-    if (this.grounded) for (const key of new Set([...this.groundsDue, ...[...this.tiles.values()].map(({ ground }) => ground)])) if (!this.grounds.has(key)) void this.readGround(key);
+    if (this.grounded) for (const key of this.under()) if (!this.grounds.has(key)) void this.readGround(key);
     this.letGo();
     const reading = [...this.tiles.values()].filter((tile) => tile.reading).length;
     const unread = (keys: string[]) => this.those(keys).filter((tile) => !tile.bytes && !tile.reading && tile.retryAt <= now);
@@ -134,12 +130,8 @@ export class StreetMaker {
 
     const tile = this.next(now);
     if (tile) this.make(tile);
-    // Ground no tile still to be made lies on, which would bring it.
-    const lies = new Set([...this.tiles.values()].flatMap(({ ground, bare }) => (bare ? [] : ground)));
-    const due = !tile && [...this.groundsDue].find((key) => this.grounds.get(key)?.here && !lies.has(key));
-    if (due) this.shapesOf(due);
     // Again at once if there's more to make, else when one waited for is due.
-    if (tile || due) return this.stepIn(0);
+    if (tile) return this.stepIn(0);
     const times = [...this.tiles.values()].map((tile) => (!tile.bytes ? (tile.reading ? Infinity : tile.retryAt) : tile.bare ? Infinity : tile.readAt + patience));
     const soonest = Math.min(Infinity, ...times.filter((at) => at > now));
     if (soonest < Infinity) this.stepIn(soonest - now);
@@ -240,30 +232,28 @@ export class StreetMaker {
     ground.here = true;
     this.step();
   }
-  /** A ground's houses and lawns, its meshes handed on where they're asked for. */
-  private shapesOf(key: string): Ground["shapes"] {
+  /** The base map's tiles those still to be made lie in. */
+  private under() {
+    return new Set([...this.tiles.values()].map(({ ground }) => ground));
+  }
+  /** A ground's houses and lawns, once it's in. */
+  private shapesOf(key: string): TileGround | undefined {
     const ground = this.grounds.get(key);
-    if (!ground?.here) return undefined;
-    const due = this.groundsDue.delete(key);
-    if (ground.bytes && (!ground.shapes || due)) {
+    if (ground?.bytes && !ground.shapes) {
       const [, x, y] = key.split("/").map(Number);
       try {
-        const { meshes, ...shapes } = tileGround(key, x, y, ground.bytes);
-        ground.shapes = shapes;
-        if (due) this.hear({ type: "ground", key, meshes }, meshes.flatMap((mesh) => [...buffersOf(mesh), mesh.out.buffer]));
-        return shapes;
+        ground.shapes = tileGround(x, y, ground.bytes);
       } catch (error) {
         // One that can't be read is as one there's none of.
         console.error(`Ground ${key}`, error);
-        ground.bytes = null;
       }
+      ground.bytes = null;
     }
-    if (due) this.hear({ type: "ground", key, meshes: [] }, []);
-    return ground.shapes;
+    return ground?.shapes;
   }
   /** Grounds nothing wants now go, but for the last few, and at once those still on their way. */
   private letGo() {
-    const wanted = new Set([...this.groundsDue, ...[...this.tiles.values()].map(({ ground }) => ground)]);
+    const wanted = this.under();
     const spare = [...this.grounds.values()].filter(({ key }) => !wanted.has(key));
     for (const { key, abort } of new Set([...spare.filter(({ here }) => !here), ...spare.slice(0, -groundsKept)])) {
       abort.abort();

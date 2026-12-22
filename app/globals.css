@@ -96,8 +96,6 @@
   --color-street-centre: #f6c62f;
   --color-street-rail: #4c514e;
   --color-street-tree: #7fa469;
-  --color-street-leaf: #98ba82;
-  --color-street-shade: #2c332c;
   --color-street-trunk: #5f7d4c;
   --color-street-figure: #8d9590;
   --color-street-figure-soft: #b7bdb9;
@@ -271,8 +269,15 @@
  * was last tapped, and some phones report `hover: hover`, so `hover:` (and
  * `group-hover:` and the like) also asks for a fine pointer.
  */
-/* A phone too short for a column of controls between its bar and its sheet. */
-@custom-variant short-phone (@media (width < 48rem) and (height < 40rem));
+/* A phone too short for a column of controls between its bar and its sheet: any this low, or one with more of them than there's room for (`data-in-row`, map-controls.tsx). */
+@custom-variant short-phone {
+  @media (width < 48rem) and (height < 40rem) {
+    @slot;
+  }
+  &:is([data-in-row], [data-in-row] *) {
+    @slot;
+  }
+}
 @custom-variant hover {
   @media (hover: hover) and (pointer: fine) {
     &:hover {
@@ -448,8 +453,6 @@
       --color-street-centre: #d4a92a;
       --color-street-rail: #8f9692;
       --color-street-tree: #3b6131;
-      --color-street-leaf: #4d7a40;
-      --color-street-shade: #000000;
       --color-street-trunk: #6d9459;
       --color-street-figure: #7a837e;
       --color-street-figure-soft: #4b524e;

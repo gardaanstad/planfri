@@ -96,7 +96,7 @@ function making() {
     waiting.get(place(dx).key)!(status === 200 ? new Response(packStreets({ ways: [way(dx)], trees: [] }) as Uint8Array<ArrayBuffer>) : new Response(null, { status }));
     await Bun.sleep(30);
   };
-  const want = (tiles: number[], ahead: number[] = []) => maker.tell({ type: "want", tiles: tiles.map(place), ahead: ahead.map(place), grounds: [], ground: false });
+  const want = (tiles: number[], ahead: number[] = []) => maker.tell({ type: "want", tiles: tiles.map(place), ahead: ahead.map(place), ground: false });
   const made = () => heard.flatMap((message) => (message.type === "mesh" ? [message.key] : []));
   return { maker, heard, asked, place, come, want, made };
 }
@@ -154,15 +154,15 @@ test("a plan's round goes with the tiles made without what it takes the place of
   want([0]);
   await Bun.sleep(30);
   maker.tell({ type: "replace", plans: [{ line: aside, reach: [-8, 8], paths: false }], round: 5 });
-  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], grounds: [], ground: false });
+  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], ground: false });
   await Bun.sleep(30);
   const last = heard.at(-1)!;
   expect(last.type === "mesh" && [last.round, last.same, last.mesh]).toEqual([5, undefined, expect.anything()]);
   maker.tell({ type: "replace", plans: [{ line: aside.map(([lat, lng]) => [lat + 1, lng]), reach: [-8, 8], paths: false }], round: 6 });
-  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], grounds: [], ground: false });
+  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], ground: false });
   maker.tell({ type: "replace", plans: [], round: 7 });
   await Bun.sleep(30);
-  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], grounds: [], ground: false });
+  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], ground: false });
   await Bun.sleep(30);
   const same = heard.at(-1)!;
   expect(same.type === "mesh" && [same.round, same.same, same.mesh]).toEqual([7, true, undefined]);

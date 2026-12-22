@@ -130,7 +130,7 @@
   cursor: grabbing;
 }
 
-/* Over a street in Gatebilde, which a press opens. */
+/* Over a street, which a press opens. */
 [data-project-map] .is-over-street :is(.maplibregl-canvas-container, .map-canvas-container) {
   cursor: pointer;
 }

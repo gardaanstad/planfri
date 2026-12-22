@@ -535,13 +535,13 @@ export const takesJunctions = (project: Streetish) => Boolean(project.junctions?
 export const lacksSections = (project: Streetish & { programme?: boolean; geometry: readonly unknown[] }) =>
   !project.programme && project.geometryType === "line" && project.geometry.length > 1 && takesSections(project) && !project.crossSections?.some(hasLayout);
 
-/** Every street project's planned layouts, and today's they're compared with, as `/api/gater/planer` serves them. */
+/** Every street project's planned layouts, as `/api/gater/planer` serves them. */
 export type StreetPlans = {
   projectId: string;
   title: string;
   /** None for an area. */
   line: Point[];
-  /** Those with a planned layout, each by its letter among the project's own. */
-  sections: { id: string; letter: string; at?: Point; bearing?: number; from?: Point; before?: Lane[]; beforeDecks?: Deck[]; after?: Lane[]; afterDecks?: Deck[] }[];
+  /** Those with a planned layout. */
+  sections: { id: string; at?: Point; bearing?: number; from?: Point; after?: Lane[]; afterDecks?: Deck[] }[];
   junctions: { id: string; at: Point; after: JunctionLayout }[];
 }[];

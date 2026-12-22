@@ -40,8 +40,6 @@ export const streetPaints = [
   "rail",
   "zebra",
   "tree",
-  "leaf",
-  "shade",
   "cast",
   "wall",
   "guard",
@@ -57,9 +55,9 @@ export type StreetPaint = (typeof streetPaints)[number];
  * street under it): raised strips, kerbs a little broader than the
  * carriageway, its asphalt over them, so they show along its edges alone,
  * its coloured lanes, lines, the small things, what's written in the lanes,
- * and trees over all, their shadows under every crown.
+ * trees, and over all a plan's outline.
  */
-export const streetPhases = ["ground", "kerb", "asphalt", "paint", "lines", "detail", "marks", "shade", "trees", "leaves"] as const;
+export const streetPhases = ["ground", "kerb", "asphalt", "paint", "lines", "detail", "marks", "trees", "outline"] as const;
 export type StreetPhase = (typeof streetPhases)[number];
 /** The zoom (the app's) a phase is drawn from: finer marks only close in. */
 export const phaseMinZoom: Record<StreetPhase, number> = {
@@ -70,9 +68,8 @@ export const phaseMinZoom: Record<StreetPhase, number> = {
   lines: 16.5,
   detail: 17,
   marks: 18.25,
-  shade: 16.75,
   trees: 16.25,
-  leaves: 17.25,
+  outline: 0,
 };
 const phaseCount = streetPhases.length;
 /** The lowest layer a street is drawn in, under all others. */
@@ -83,7 +80,7 @@ export const planLayer = 4;
 export const orderOf = (layer: number, phase: StreetPhase) => (layer - layerFloor) * phaseCount + streetPhases.indexOf(phase);
 /** Steps' treads: as fine as a detail, but on their own strip, so a house over them covers both. */
 export const treadsOrder = (layer: number) => orderOf(layer, "ground") + 0.125;
-/** The grass along a fast road: on the ground, under the base map's water and rails, as its lawns are (ground-look.ts). */
+/** The grass along a fast road: on the ground, under the base map's water and rails, as its lawns are. */
 export const vergeOrder = -0.5;
 /** The shadow a bridge casts: over all that's under it. */
 export const castOrder = (layer: number) => orderOf(layer, "ground") - 0.125;
@@ -125,8 +122,6 @@ export const streetPalette: Record<StreetTone, Record<StreetPaint, string>> = {
     rail: "#4c514e",
     zebra: "#ffffff",
     tree: "#7fa469",
-    leaf: "#98ba82",
-    shade: "#2c332c",
     cast: "#1f2a24",
     wall: "#8f8a7e",
     guard: "#6d7571",
@@ -162,8 +157,6 @@ export const streetPalette: Record<StreetTone, Record<StreetPaint, string>> = {
     rail: "#8f9692",
     zebra: "#dfe4e1",
     tree: "#3b6131",
-    leaf: "#4d7a40",
-    shade: "#000000",
     cast: "#000000",
     wall: "#7d7c72",
     guard: "#8a928e",
@@ -186,15 +179,8 @@ export const sectionPalette = {
   head: "#f7f3dc",
 };
 
-/** A street's name over its lanes, in ink on a firm halo where the base map's is quiet on its pale roads: 0–1 RGBA. */
-export const streetNames: Record<StreetTone, { ink: Rgba; halo: Rgba }> = {
-  light: { ink: [0.13, 0.16, 0.15, 1], halo: [1, 1, 1, 0.92] },
-  dark: { ink: [0.93, 0.95, 0.94, 1], halo: [0.04, 0.05, 0.05, 0.92] },
-};
-type Rgba = [number, number, number, number];
-
 /** What the ground shows through: a tree's crown, a road in a tunnel under it, a driveway where it crosses a sidewalk, and each of the few layers a bridge's shadow and the dark in a tunnel's mouth are made of. */
-export const strength: Partial<Record<StreetPaint, number>> = { tree: 0.9, shade: 0.18, tunnel: 0.16, driveover: 0.45, cast: 0.085, mouth: 0.085 };
+export const strength: Partial<Record<StreetPaint, number>> = { tree: 0.9, tunnel: 0.16, driveover: 0.45, cast: 0.085, mouth: 0.085 };
 
 /** Each paint's colour as 0–1 RGBA, premultiplied, in `streetPaints` order. */
 export function paletteRgba(tone: StreetTone, order: readonly StreetPaint[]) {

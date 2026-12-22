@@ -131,7 +131,7 @@ import { isTransitProject } from "../lib/transit-routes";
 import { useTransit } from "./use-transit";
 import { useProjectTracks } from "./use-project-tracks";
 import { TransitBar } from "./transit-bar";
-import { useStreets } from "./use-streets";
+import { useStreets, useStreetsWith } from "./use-streets";
 import { metresApart } from "../lib/mercator";
 import { chooseStreet, onStreetChosen, streetChoice, streetChoiceIn, streetChoiceParams, useOpenStreet } from "../lib/street-view";
 import ProjectCard, { type CardTarget } from "./project-card";
@@ -462,6 +462,8 @@ const controlsSlotClasses = cx(
   "data-covered:invisible data-covered:opacity-0",
   "[&_[data-map-controls]]:bottom-[15px]!",
 );
+/** What the map shows of its streets now, as that's changed. */
+const sayStreets = (planned: boolean) => notify(planned ? "Viser planlagte gater" : "Viser gatene slik de er i dag", { info: true });
 /** Hides the map controls in a slot while its drawer would cover them. */
 const rowKey = (project: ListProject) => project.id;
 
@@ -663,11 +665,8 @@ const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
 // A transit station's departures, or a stretch of line's frequencies, once
 // the layer is on.
 const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.TransitPanel));
-// Gatebilde's bar and hints, and the cross-section of a street picked in
-// it, once the mode is on.
+// The cross-section of a street picked on the map.
 const StreetPanel = dynamic(() => import("./street-panel"));
-const StreetBar = dynamic(() => import("./street-bar").then((m) => m.StreetBar));
-const StreetHint = dynamic(() => import("./street-bar").then((m) => m.StreetHint));
 // An open project: its code (with the discussion, relations and the
 // editor's state) loads ahead while the page is idle (`panelModules`), or
 // with the page when the URL opens one: the server preloads it, and this
@@ -1284,13 +1283,15 @@ export default memo(function Explorer({
     if (transit.on) void import("./transit-panel");
   }, [transit.on]);
 
-  // Gatebilde, and an open project's street: a street pressed opens as a
-  // panel in a project's place, as a station does; a project's "Vis i
-  // kartet" brings the map in close over where its section is cut.
+  // The map's streets, close in: one pressed opens as a panel in a
+  // project's place, as a station does, but not over an open project, whose
+  // the map is; a project's "Vis i kartet" brings the map in close over
+  // where its section is cut.
   const [streetSnap, setStreetSnap] = useState<DrawerSnapPoint>(middleSnapPoint);
   const streetPicked = useRef<(at: Point) => void>(() => {});
   const showOnStreet = useRef<(places: Point[]) => void>(() => {});
   const streets = useStreets({
+    pressable: !postId,
     onPick: ({ on }) => streetPicked.current(on.foot),
     onShow: useCallback((places: Point[]) => showOnStreet.current(places), []),
   });
@@ -1349,10 +1350,6 @@ export default memo(function Explorer({
     [transit.layer, projects, tracks, markedProject],
   );
 
-  // Gatebilde's streets, with the projects shown over them: a line along a
-  // street laid out steps aside for its lanes.
-  const streetLayer = useMemo(() => streets.layer && { ...streets.layer, projects }, [streets.layer, projects]);
-
   // Transit clears the map for itself: turned on, projects go off and the
   // list steps aside (on phones, folds down); its bar's Prosjekter brings
   // the transit projects back on the map, and turned off, all is as it was.
@@ -1367,7 +1364,6 @@ export default memo(function Explorer({
     },
     [isMobile, osmFocus, collapsedPref],
   );
-  // Gatebilde does the same: its lanes are what's to see.
   const clearMap = useCallback(
     (clear: boolean) => {
       if (clear) {
@@ -1388,17 +1384,9 @@ export default memo(function Explorer({
     clearMap(!transit.on);
     transit.toggle();
   }, [transit, clearMap]);
-  const toggleStreets = useCallback(() => {
-    clearMap(!streets.on);
-    streets.toggle();
-  }, [streets, clearMap]);
   const toggleProjects = useCallback(() => {
     storeProjectsHidden(!projectsHidden);
-    // In Gatebilde, the sidebar comes and goes with them; transit's are
-    // those of its own on the map. A phone's sheet stays as it is: it would
-    // cover the map they're on.
-    if (!isMobile && streets.on) setListOpen(projectsHidden);
-  }, [projectsHidden, isMobile, streets.on, setListOpen]);
+  }, [projectsHidden]);
 
   const transitBar = (
     <TransitBar
@@ -1412,42 +1400,6 @@ export default memo(function Explorer({
       onVehicles={transit.toggleVehicles}
       onClose={toggleTransit}
       phone={isMobile}
-      className="animate-backdrop-in"
-    />
-  );
-
-  const streetBar = (
-    <StreetBar
-      planned={streets.planned}
-      onPlanned={streets.setPlanned}
-      projects={!projectsHidden}
-      onProjects={toggleProjects}
-      onClose={toggleStreets}
-      phone={isMobile}
-      className="animate-backdrop-in"
-    />
-  );
-  /** The planned street nearest the map's middle: a section's cut, or an intersection. */
-  function showNearestPlan() {
-    const view = mapViewRef.current;
-    if (!view) return;
-    const away = (place: Point) => metresApart(view.center, place);
-    const places = streets.plans.flatMap(({ line, sections, junctions }) => [
-      ...sections.map(({ at }) => at ?? line[Math.floor(line.length / 2)]),
-      ...junctions.map(({ at }) => at),
-    ]);
-    const nearest = places.reduce((a, b) => (away(b) < away(a) ? b : a));
-    withMap((api) => api.show({ center: nearest, zoom: Math.max(view.zoom, 17.5) }));
-  }
-  const streetHint = (
-    <StreetHint
-      status={streets.status}
-      nonePlanned={streets.nonePlanned}
-      onNearest={streets.plans.length ? showNearestPlan : undefined}
-      onCloser={() => {
-        const view = mapViewRef.current;
-        if (view) withMap((api) => api.show({ center: view.center, zoom: 17.5 }));
-      }}
       className="animate-backdrop-in"
     />
   );
@@ -1476,14 +1428,12 @@ export default memo(function Explorer({
     [projectsHidden, toggleProjects],
   );
   // The map's modes, one at a time, each a button over the map. Turning one
-  // on turns off the one that was; between two that clear the map (`flip`),
-  // it stays so.
+  // on turns off the one that was.
   const mapModes = useMemo(() => {
-    type Mode = { label: string; icon: ReactNode; on: boolean; toggle: () => void; flip?: () => void };
+    type Mode = { label: string; icon: ReactNode; on: boolean; toggle: () => void };
     const modes: Mode[] = [
       { label: "Tidsreise", icon: <CalendarClock size={20} aria-hidden="true" />, on: timeTravel.on, toggle: timeTravel.toggle },
-      { label: "Kollektivtransport", icon: <TramFront size={20} aria-hidden="true" />, on: transit.on, toggle: toggleTransit, flip: transit.toggle },
-      { label: "Gatebilde", icon: <Road size={20} aria-hidden="true" />, on: streets.on, toggle: toggleStreets, flip: streets.toggle },
+      { label: "Kollektivtransport", icon: <TramFront size={20} aria-hidden="true" />, on: transit.on, toggle: toggleTransit },
       ...(osm.allowed
         ? [{ label: "Nye veier og baner", icon: <Construction size={20} aria-hidden="true" />, on: osm.on, toggle: osm.toggle }]
         : []),
@@ -1493,17 +1443,30 @@ export default memo(function Explorer({
       icon: mode.icon,
       on: mode.on,
       onToggle: () => {
-        const other = mode.on ? undefined : modes.find((one) => one.on);
-        if (other?.flip && mode.flip) {
-          other.flip();
-          mode.flip();
-          return;
-        }
-        other?.toggle();
+        if (!mode.on) modes.find((one) => one.on)?.toggle();
         mode.toggle();
       },
     }));
-  }, [timeTravel.on, timeTravel.toggle, transit.on, transit.toggle, toggleTransit, streets.on, streets.toggle, toggleStreets, osm.allowed, osm.on, osm.toggle]);
+  }, [timeTravel.on, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
+
+  // Over them, close in: planned streets, or today's. With none in sight, a
+  // press says so and offers the way to the nearest.
+  const planSwitch = streets.switch;
+  const showNearestPlan = useRef(() => {});
+  const streetSwitch = useMemo(
+    () =>
+      planSwitch && {
+        label: "Planlagte gater",
+        icon: <Road size={20} aria-hidden="true" />,
+        on: planSwitch.on,
+        onToggle() {
+          if (!planSwitch.inView) return notify("Ingen planlagte gater her", { info: true, action: { label: "Vis nærmeste", run: () => showNearestPlan.current() } });
+          planSwitch.toggle();
+          sayStreets(!planSwitch.on);
+        },
+      },
+    [planSwitch],
+  );
 
   const openSearch = useCallback(() => {
     if (
@@ -1568,8 +1531,10 @@ export default memo(function Explorer({
     const project = projects.find((item) => item.id === id);
     // Clear of the panel, over the map's left edge (`leftInset`), once
     // the panel is drawn.
+    // One drawn as the street it plans is framed as near as that shows well.
+    const maxZoom = streets.plans.some(({ projectId }) => projectId === id) ? 17.5 : undefined;
     if (frame && project)
-      afterPaint(() => mapApi.current?.fit(framePoints(project, projects)));
+      afterPaint(() => mapApi.current?.fit(framePoints(project, projects), { maxZoom }));
   }
   /** Desktop: how far over the map's left edge the sidebar reaches. */
   function sidebarCover() {
@@ -1831,6 +1796,18 @@ export default memo(function Explorer({
   // The map takes what it shows at low priority: what opens (an entry, its
   // list) paints first, the map's marks after.
   const mapShownProjects = useDeferredValue(shownMapProjects);
+  const streetLayer = useStreetsWith(streets.layer, mapShownProjects, projects);
+  useEffect(() => {
+    showNearestPlan.current = () => {
+      const view = mapViewRef.current;
+      const places = streetLayer.plans.flatMap(({ line, sections, junctions }) => [...sections.map(({ at }) => at ?? line[Math.floor(line.length / 2)]), ...junctions.map(({ at }) => at)]);
+      if (!view || !places.length) return;
+      const away = (place: Point) => metresApart(view.center, place);
+      if (!streets.planned) sayStreets(true);
+      streets.showPlanned();
+      withMap((api) => api.fit([places.reduce((a, b) => (away(b) < away(a) ? b : a))], { bottom: isMobile ? middleMapInset() : undefined, maxZoom: 17.5 }));
+    };
+  });
   // The map opens on Norway, as its still shows it (lib/map-still.ts): the
   // map's own address, with nothing in its query and the map in sight.
   const [stillFirst] = useState(
@@ -4803,8 +4780,6 @@ export default memo(function Explorer({
                 key={panelStreet.id}
                 pick={panelStreet}
                 plans={streets.plans}
-                side={streets.planned ? "after" : "before"}
-                onSide={(side) => streets.setPlanned(side === "after")}
                 onProject={(id) => openPost(id, {}, true)}
               />
             </Panel>
@@ -5361,6 +5336,8 @@ export default memo(function Explorer({
               }
               overlays={mapOverlays}
               modes={mapModes}
+              // None anywhere (or the projects off): nothing to change.
+              view={streetLayer.plans.length || streetLayer.open ? streetSwitch : undefined}
             />
               </div>
             )}
@@ -5439,7 +5416,7 @@ export default memo(function Explorer({
             />
             )}
             {!isMobile &&
-              (transit.on || timeTravel.on || streets.on) && (
+              (transit.on || timeTravel.on) && (
                 // Over the map's top, clear of the sidebar and of a
                 // panel (under the bar for new roads and railways while
                 // that's on): the bar of the mode that's on.
@@ -5460,11 +5437,9 @@ export default memo(function Explorer({
                 >
                   {transit.on && transitBar}
                   {timeTravel.on && timeTravelBar}
-                  {streets.on && streetBar}
-                  {streets.on && streetHint}
                 </div>
               )}
-            {isMobile && (transit.on || timeTravel.on || streets.on) && (
+            {isMobile && (transit.on || timeTravel.on) && (
               <div
                 className={cx(
                   "pointer-events-none absolute inset-x-2 z-[640] flex flex-col items-center gap-2 *:pointer-events-auto",
@@ -5477,7 +5452,7 @@ export default memo(function Explorer({
                     : "top-[calc(8px+env(safe-area-inset-top))]",
                 )}
               >
-                {transit.on ? transitBar : streets.on ? <>{streetBar}{streetHint}</> : timeTravelBar}
+                {transit.on ? transitBar : timeTravelBar}
               </div>
             )}
             {osm.on && (

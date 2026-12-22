@@ -293,20 +293,36 @@ and "Åpne prosjektet". The trains follow under a heading of their own,
 `text-xs muted` under it, and last the other projects on the stretch, planned
 ones too.
 
-**Gatebilde** (its button beside Kollektivtransport's, over Kartlag; one mode at a time):
-OpenStreetMap's streets drawn to scale, lane by lane, from zoom 15.5
-(whole by 16, `streetZoom`): each strip at its width in metres along its
-way, so it is as wide on the map as on the ground at every zoom. In order:
+## Streets, close in
 
-- **The ground as a plan** (`lib/ground-look.ts`, its colours apart from the
-  base map's, which stays as it is without Gatebilde; read from the base
-  map's tiles by `gl-map/vector/ground.ts`): lawns, woods, beds and pitches
-  in greens, under the base map's water and rails. Houses white (a lifted
-  grey in dark), with a hairline along their walls, 0.6–1.3 px at any zoom,
-  and a soft shadow 2.2 m to the south-east. They lie over sidewalks,
-  paths and steps, which so tuck in under their walls, and under kerbs,
-  roads and bridges. A house mapped in parts is its outline alone. It comes
-  in with the streets, on OpenFreeMap's map only.
+**One map, getting more detailed** (Gatebilde, in the code). From zoom 15.5
+the overview is OpenStreetMap's streets drawn to scale, lane by lane (whole
+by 16, `streetZoom`): each strip at its width in metres along its way, so
+it is as wide on the map as on the ground at every zoom. There's no mode to
+turn on, and nothing changes colour, width or place on the way in:
+
+- **The same colours** (`street-palette.ts`, made from `map-palette.ts`).
+  A carriageway starts as the base map's road and deepens to a pale asphalt
+  by zoom 17 (`deepens`), for its lines to be seen on; sidewalks are near
+  white (a step up from the ground in dark), verges the parks' green. Cycle
+  and bus lanes keep Oslo's red and a slate blue, but so faint that a
+  project's status is the only strong colour in sight: try a change under a
+  Planlegges line along a bus lane, in both tones. `streetPalette`, the
+  strong colours, is for plans and cross-sections alone.
+- **The same houses, parks and water**: the base map's own, drawn over the
+  sidewalks, which tuck in under their walls, and under kerbs and asphalt.
+  Flat, as the land is: no shadow under a house or a tree.
+- **The same widths and names.** The base map's roads are to scale from
+  zoom 15.5 too (`toScale`), and deepen to the same asphalt; its street
+  names firm up on a halo of that, beside a project's line where one runs
+  down the street.
+- **Where there are no streets to draw** (not in yet, or not to be had),
+  the base map's own roads stand, and nothing is said of it: it's the same
+  map with less on it. A tile's streets fade in over it as they come (250ms,
+  at once where motion is reduced).
+
+What's drawn, in order:
+
 - **The ground between** (`street-fill.ts`): gaps up to some 8 m wide
   between a street and what runs along it, and small holes, are filled, so
   a street has no empty patches at its corners and refuges. By a sidewalk
@@ -361,8 +377,8 @@ way, so it is as wide on the map as on the ground at every zoom. In order:
   their own bed. A street ends
   with a kerb at a pedestrian street's edge. Through a house it's faint, its
   edges dashed.
-- **Its coloured lanes**: Oslo's red for cycle lanes, slate blue for bus
-  lanes, a lighter grey for parking, which stops 5 m short of a junction. A
+- **Its coloured lanes**: cycle lanes, bus lanes, and a paler grey for
+  parking, which stops 5 m short of a junction. A
   street that comes in on one side breaks only that side's; past a lesser
   street a cycle lane runs on, the line by it broken. One that isn't in the
   street past the junction ends before it, at its crossing if it has one; a
@@ -384,11 +400,11 @@ way, so it is as wide on the map as on the ground at every zoom. In order:
   gives way, and where a ramp ends in a road. From 18.25 a bicycle in cycle
   lanes and "BUSS" in bus lanes, every 40 m.
 - **Trees** over all (from 16.25), each where OpenStreetMap has it but one
-  just inside a kerb we guess at, which stands on the sidewalk; crowns of
-  seven sizes, lit from the north-west (`leaf`), their shadow on the ground
-  (`shade`). A row standing in the asphalt with room for a lane to both
-  sides stands in a planted strip with round ends; nearer the kerb than that,
-  or one by itself, they stand past it.
+  just inside a kerb we guess at, which stands on the sidewalk; flat crowns
+  of seven sizes, a little darker than the grass. A row standing in the
+  asphalt with room for a lane to both sides stands in a planted strip with
+  round ends; nearer the kerb than that, or one by itself, they stand past
+  it.
 
 **A fast road** (`fastRoad` in `lib/osm-lanes.ts`: a motorway, its ramps,
 one signed for 60 or more, a trunk road mapped as its two ways where no one
@@ -419,8 +435,9 @@ as a street:
 
 Depth is told from straight above, by order, edges and shade, never by
 relief or tilt. A bridge lies over what it crosses, a parapet along each
-edge (none across a street that comes in on it), and casts a shadow to the south-east on all that's under it (`cast`),
-farther the more layers up it is, none where it comes down to the ground. A
+edge (none across a street that comes in on it), and casts a faint shadow to the south-east on all that's under it (`cast`),
+farther the more layers up it is, none where it comes down to the ground:
+the only shadow on the map. A
 road in a tunnel shows through the ground: its width faintly (`tunnel`),
 its edges dashed (`portal`), under everything on the ground, and pressed
 only where nothing lies over it; the road grows dark in towards its mouth
@@ -428,42 +445,30 @@ only where nothing lies over it; the road grows dark in towards its mouth
 interchange are drawn the same, on the map and on the page.
 
 Widths OpenStreetMap doesn't give are what such a strip usually is on such a
-street, and what it doesn't tag isn't drawn. The colours are the ground's,
-not a status's (`lib/street-look.ts`, mirrored as `street-*` in
-globals.css): in both tones a sidewalk is paler than the asphalt. The base
-map's roads step back under them, and its street names turn to ink on a
-firm halo, to be read on the asphalt, a fifth larger all the way in;
-projects lie over all.
+street, and what it doesn't tag isn't drawn. Projects lie over all.
 
-From zoom 16.5 street names are repeated along their streets, with or
-without Gatebilde (`gl-map/vector/labels.ts`'s `alongStreets`): the middle
+From zoom 16.5 street names are repeated along their streets (`gl-map/vector/labels.ts`'s `alongStreets`): the middle
 first, then to both sides, 330 to 660 px apart, the same name never within
 260, and where one is taken, between two of them. None turns a corner, or
 lies on a zebra unless its street would have none for 520, and each stays
 put as the map nears it.
 
-Turned on, it clears the map as the transit layer does (projects off, the
-sidebar collapsed or the sheet folded, back as they were when it's off;
-on for the visit only); from one of the two to the other, it stays
-cleared. Its bar stands where transit's does, built the same: "I dag" /
-"Planlagt" (`tileSegmentedFrame`), the second laying every street
-project's planned layout along its stretch of its line over today's,
-outlined in `accent`; "Prosjekter"; a hairline and ✕. Under it, a
-`mapTile` hint while the streets aren't there to see: zoomed out past them
-("Zoom inn for å se kjørefelt, fortau og sykkelfelt" with "Gå nærmere",
-which zooms to 17.5), on their way for more than half a second,
-OpenStreetMap not answering, or "Planlagt" with no plan in view ("Ingen
-planlagte gater her" with "Vis nærmeste"). A hint without a button has as
-much room on its right as on its left.
+**Only on the overview.** OpenStreetMap's own map shows its own streets,
+and of ours only a project's planned one. Preview maps keep the base map's
+roads. The transit layer lies over the streets as over the rest, and takes
+every press while it's on.
 
-A street under the pointer is named in a tooltip as a project is (its
-name, then what it holds: "2 sykkelfelt · 2 kjørefelt"), a sidewalk or an
-unnamed path along it as the street it's beside; pressed, the tooltip goes,
-it's outlined in `accent`, its cut marked across it as a project's is but
-without letters, and it opens as a **panel** in a
-project's place, as a station does (a sidebar layer; on phones a sheet at
-`middle` or `full`, a tap on the map away closing it), the map moving the
-street clear where the panel would cover it: its name in the
+**A street pressed.** From zoom 16.5, where lanes can be told apart, a
+street the pointer rests on (350ms: they're half the map, so none is named
+in passing) is named in a tooltip as a project is (its name, then what it
+holds: "2 sykkelfelt · 2 kjørefelt"), a sidewalk or an unnamed path along it
+as the street it's beside. Projects come first: one within reach takes the
+press, and while one is open no street does, so a press beside it is still
+the map's. Pressed, the tooltip goes, the street is outlined in `accent`,
+its cut marked across it as a project's is but without letters, and it opens
+as a **panel** in a project's place, as a station does (a sidebar layer; on
+phones a sheet at `middle` or `full`, a tap on the map away closing it), the
+map moving the street clear where the panel would cover it: its name in the
 `PanelHeader`, "Gatesnitt etter OpenStreetMap" in `text-xs muted`, and its
 cross-section where it was pressed (the drawing of the project page),
 cut across every way within 30 m that runs along it (its own lanes, the
@@ -473,28 +478,42 @@ the kerb, since the map paves the ground there; what else lies between is
 "Annet". A tram's track in a lane is that lane's ("kjørefelt med trikk"),
 one tram to a lane, never a strip beside it. A sidewalk between traffic and
 the tram or a bus lane is a stop's platform, and a tunnel or a bridge over
-5 m off to the side isn't the street's.
-Where a project plans the street (its line within 15 m, or on its plan),
-its section nearest the press is there to compare; "I dag" / "Planlagt" is
-the bar's own choice, so either changes both. Today's is then the
-project's too, where it has it ("Gatesnitt fra prosjektet"), since the two
-are measured alike; where it hasn't, OpenStreetMap's stands and the table
-tells the one shown alone. In "Planlagt" the street a plan has taken the
-place of is still pressed, the plan's ground outlined. The project is a
-link away. Last, a note on estimated widths and a
-link to the way on OpenStreetMap.
+5 m off to the side isn't the street's. Where a project plans the street, a
+link to it: its page has today's and the planned to compare. Last, a note on
+estimated widths and a link to the way on OpenStreetMap.
+
+**A planned street** is what its project's line opens into. Further out a
+road is two lines in its status's colour round a core; from zoom 16 the two
+part to the planned street's edges, as broad on screen as before, and
+between them lies its layout, each section along the stretch nearest its
+cut, in the streets' full colours on the pale map. Pressed anywhere on it,
+its project opens, framed no further out than shows it. A finished one is
+today's street, as OpenStreetMap has it; in Tidsreise, one finished by then
+shows as planned.
+
+**Planned or today's**: "Planlagte gater", a button at the top of the map's
+controls, over the modes and a hairline, there while the map is in close
+enough for streets (15.5) and any project on it has a planned one. Planned
+streets are on from the start, and the button is washed with its dot while
+one of them shows. Pressed, every one in sight changes to today's, with its
+project's line over it, and back, for the visit, and a toast says which
+shows now ("Viser planlagte gater", "Viser gatene slik de er i dag"): an
+icon alone can't. With none in sight it's plain, and the toast is "Ingen
+planlagte gater her" with "Vis nærmeste", which goes to the nearest: hidden
+there instead, it was looked for in vain. Over an open project's street it's
+that one's too: it and "I dag" / "Planlagt" on the page follow one another,
+while the page's own choice changes that street alone.
 
 **A project's street**: while a project's page shows its sections or
-intersections, the map draws the streets round it as Gatebilde does, close
-in, and its own as planned: each section along the stretch nearest its cut, outlined in
-`accent`, its sidewalks and green stopping for the streets that cross it,
+intersections, its street is drawn as planned, outlined in its status's
+colour (in `accent` on the map it's drawn on): its sidewalks and green stopping for the streets that cross it,
 its strips led into the next section's where one takes over from the other
 and into an intersection's arms, as today's streets are from way to way.
 The project's own line, which would lie over the street's middle, isn't
 drawn while its street is, planned or as it is today; nor is another's that
 runs along it, within 10 m for most of what shows of it, unless it's open
 or hovered. While a plan shows,
-here or in Gatebilde's "Planlagt", today's streets are drawn without what
+today's streets are drawn without what
 it takes the place of (`street-replaced.ts`): what lies where it's laid,
 sidewalks and cycleways along it where it has its own, and the road the
 project is about, by the number or street name in its title, wherever that

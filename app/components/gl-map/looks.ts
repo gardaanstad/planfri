@@ -13,7 +13,6 @@
  * halo's edge and that edge's softness, and its ink's.
  */
 import { type BatchDef, colorAt, sampleAt, type Tone } from "../../lib/baked-tiles";
-import { streetNames } from "../../lib/street-look";
 import type { GroundDashes } from "./dashes";
 import { newTexture, premultiply, type Rgba, bindTexture } from "./gl";
 
@@ -84,9 +83,16 @@ export type BaseLook = {
   dashes: GroundDashes;
   /** How strong a layer's lines or names are, where others lie over them (1, its own strength); a layer at 0 doesn't show. */
   strength: (layer: string) => number;
-  /** How far streets drawn to scale cover the base map's roads (0–1): their names lie on those then. */
-  onStreets: number;
 };
+
+/**
+ * Where the base map's layers lie among streets drawn to scale: the land
+ * and what grows on it (0) under a road's verges; water and squares (1)
+ * over those, under sidewalks and paths; houses, and the rails and borders
+ * after them (2), over these and under the carriageways, so a sidewalk
+ * tucks in under a house's walls.
+ */
+const levelOf = (layer: string) => (/^(background|landcover|landuse)/.test(layer) ? 0 : /^(building|railway|boundary)/.test(layer) ? 2 : 1);
 
 /** A source of tiles' batches as looks, and which of them show at the zoom. */
 export class BatchLooks {
@@ -98,21 +104,21 @@ export class BatchLooks {
     this.looks = new Looks(gl);
   }
 
-  shows = (batch: number) => this.shown[batch];
+  /** Its level among streets drawn to scale (`levelOf`). */
+  private levels: number[] = [];
 
-  update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength, onStreets }: BaseLook) {
+  shows = (batch: number) => this.shown[batch];
+  /** Which show of those from a level to another; of all, not told. */
+  showsIn = (levels?: readonly [from: number, to: number]) => (levels ? (batch: number) => this.shown[batch] && this.levels[batch] >= levels[0] && this.levels[batch] <= levels[1] : this.shows);
+
+  update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength }: BaseLook) {
     for (const [row, batch] of batches.entries()) {
       const shown = (this.shown[row] = zoom >= batch.minzoom && zoom < batch.maxzoom && strength(batch.layer) > 0);
+      this.levels[row] = levelOf(batch.layer);
       if (!shown || batch.kind === "background") continue;
       const paint = batch.paint[tone];
       const number = (name: string, at = zoom) => sampleAt(paint[name] as number[], at);
-      const color = (name: string, opacity: number, on?: readonly number[]) => {
-        const own = colorAt(paint[name] as number[][], zoom);
-        return premultiply(on && over ? own.map((part, i) => part + (on[i] - part) * over) : own, opacity);
-      };
-      // A street's name on its lanes: firmer, to be read there, and a little larger as they grow.
-      const over = batch.layer.startsWith("highway_name") ? onStreets : 0;
-      const names = streetNames[tone];
+      const color = (name: string, opacity: number) => premultiply(colorAt(paint[name] as number[][], zoom), opacity);
       if (batch.kind === "fill") this.looks.set(row, color("fill-color", number("fill-opacity")));
       else if (batch.kind === "line") {
         this.looks.set(
@@ -126,13 +132,13 @@ export class BatchLooks {
         );
       } else {
         // MapLibre's signed-distance text: its halo and gamma.
-        const size = (number("text-size") / 24) * (1 + 0.2 * over * Math.max(0, Math.min(1, (zoom - 16) / 2)));
-        const halo = number("text-halo-width") * (1 + over);
+        const size = number("text-size") / 24;
+        const halo = number("text-halo-width");
         const edge = 0.105 / dpr;
         const opacity = number("text-opacity") * strength(batch.layer);
         this.looks.set(row, [
-          ...color("text-color", opacity, names.ink),
-          ...color("text-halo-color", halo > 0 ? opacity : 0, names.halo),
+          ...color("text-color", opacity),
+          ...color("text-halo-color", halo > 0 ? opacity : 0),
           size,
           (6 - halo / size) / 8,
           ((number("text-halo-blur") * 1.19) / 8 + edge) / size,

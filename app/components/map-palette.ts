@@ -33,8 +33,9 @@ export type Palette = {
   buildingEdge: string;
   /** Squares, platforms and piers. */
   paved: string;
-  /** What's between a road's two lines, and in a tunnel's. */
+  /** What's between a road's two lines, and in a tunnel's; and what a road deepens to close in, for its lanes' lines to be seen on (street-palette.ts). */
   road: string;
+  asphalt: string;
   tunnel: string;
   /** The two lines of a road, by its class. */
   edge: { main: string; primary: string; secondary: string; street: string };
@@ -46,9 +47,11 @@ export type Palette = {
   border: string;
   county: string;
   /** Names, and the ground they're lifted off. */
-  ink: { city: string; town: string; village: string; part: string; hamlet: string; country: string; street: string; water: string; peak: string; airport: string; station: string; nature: string; abroad: string };
+  ink: { city: string; town: string; village: string; part: string; hamlet: string; country: string; street: string; /** Close in, on its asphalt. */ onStreet: string; water: string; peak: string; airport: string; station: string; nature: string; abroad: string };
   halo: string;
   waterHalo: string;
+  /** Of a street's name close in: its asphalt. */
+  streetHalo: string;
 };
 
 export const palettes: Record<BaseTone, Palette> = {
@@ -71,6 +74,7 @@ export const palettes: Record<BaseTone, Palette> = {
     buildingEdge: "#c9c4b8",
     paved: "#f7f5f0",
     road: "#ffffff",
+    asphalt: "#d0d2ce",
     tunnel: "#f1efe9",
     edge: { main: "#a5a196", primary: "#b9b5aa", secondary: "#cbc7bd", street: "#dcd8ce" },
     far: { main: "#b0ab9f", primary: "#c3bfb4", secondary: "#d2cec4", street: "#ffffff" },
@@ -87,6 +91,7 @@ export const palettes: Record<BaseTone, Palette> = {
       hamlet: "#7c827c",
       country: "#a3a79f",
       street: "#7b7d76",
+      onStreet: "#4f544f",
       water: "#6c8e9c",
       peak: "#857f70",
       airport: "#6d7980",
@@ -96,6 +101,7 @@ export const palettes: Record<BaseTone, Palette> = {
     },
     halo: "rgba(248,247,243,0.9)",
     waterHalo: "rgba(200,219,226,0.7)",
+    streetHalo: "rgba(208,210,206,0.92)",
   },
   dark: {
     land: "#1a1f1c",
@@ -116,6 +122,7 @@ export const palettes: Record<BaseTone, Palette> = {
     buildingEdge: "#3c413d",
     paved: "#252926",
     road: "#333834",
+    asphalt: "#3d433f",
     tunnel: "#1e2220",
     edge: { main: "#74776f", primary: "#575a54", secondary: "#444843", street: "#313531" },
     far: { main: "#565a53", primary: "#434741", secondary: "#3a3e39", street: "#2b2f2c" },
@@ -132,6 +139,7 @@ export const palettes: Record<BaseTone, Palette> = {
       hamlet: "#7c827d",
       country: "#5f6662",
       street: "#868b85",
+      onStreet: "#b9beb8",
       water: "#55717d",
       peak: "#8c8778",
       airport: "#7f8c93",
@@ -141,5 +149,6 @@ export const palettes: Record<BaseTone, Palette> = {
     },
     halo: "rgba(18,22,20,0.88)",
     waterHalo: "rgba(11,22,29,0.8)",
+    streetHalo: "rgba(61,67,63,0.92)",
   },
 };

@@ -14,6 +14,7 @@ import { type MapFont, mapSigns } from "../lib/map-fonts";
 import type { BaseTone } from "./base-style";
 import { palettes } from "./map-palette";
 import { roadSignLayer } from "./road-style";
+import { deepens } from "./street-palette";
 
 type Expression = ExpressionSpecification;
 type Values = Record<string, unknown>;
@@ -53,6 +54,9 @@ const byClass = ({ main, primary, secondary, tertiary, minor, service }: ByClass
  * Seen from far off a road is one line; from where its core has room, it
  * opens into two.
  */
+const metres: ByClass<number> = { main: 11, primary: 9, secondary: 8, tertiary: 7.5, minor: 6.5, service: 3.6 };
+/** As wide as they are on the ground in southern Norway, from where streets come in drawn to scale (street-palette.ts): neither jumps as one takes over from the other. */
+const toScale = (zoom: number) => Object.fromEntries(Object.entries(metres).map(([of, width]) => [of, (width * 512 * 2 ** zoom) / (40_075_017 * Math.cos((60.5 * Math.PI) / 180))])) as ByClass<number>;
 const widthAt: [zoom: number, width: ByClass<number>, edge: number][] = [
   [5, { main: 1, primary: 0, secondary: 0, tertiary: 0, minor: 0, service: 0 }, 1],
   [7, { main: 1.4, primary: 0.8, secondary: 0, tertiary: 0, minor: 0, service: 0 }, 1],
@@ -61,9 +65,8 @@ const widthAt: [zoom: number, width: ByClass<number>, edge: number][] = [
   [11, { main: 4, primary: 3.1, secondary: 1.9, tertiary: 1.3, minor: 0.6, service: 0 }, 1],
   [12, { main: 5.2, primary: 4.2, secondary: 3.2, tertiary: 2.4, minor: 1.2, service: 0.4 }, 1],
   [13, { main: 6.6, primary: 5.5, secondary: 4.6, tertiary: 3.7, minor: 2.4, service: 1 }, 1],
-  [14, { main: 9, primary: 7.6, secondary: 6.4, tertiary: 5.4, minor: 4.2, service: 2 }, 1.1],
-  [16, { main: 19, primary: 16, secondary: 14, tertiary: 12.5, minor: 10.5, service: 5.5 }, 1.3],
-  [19, { main: 66, primary: 58, secondary: 52, tertiary: 48, minor: 42, service: 24 }, 1.8],
+  [14, { main: 7.6, primary: 6.2, secondary: 5.6, tertiary: 5, minor: 4, service: 2 }, 1],
+  ...[14.5, 15, 16, 17, 18, 19].map((zoom): [number, ByClass<number>, number] => [zoom, toScale(zoom), 1]),
 ];
 /** Ramps are narrower than the road they leave. */
 const ramp = (width: Expression) => ["*", width, ["case", is("ramp", 1), 0.62, 1]] as Expression;
@@ -109,7 +112,7 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
     add({ id, type: "fill", source, "source-layer": of, ...zooms(min, max), filter, paint });
   const stroke = ({ id, of, filter = line as FilterSpecification, min, max, layout = round }: Drawn, paint: Values) =>
     add({ id, type: "line", source, "source-layer": of, ...zooms(min, max), filter, layout, paint });
-  const name = ({ id, of, filter, min, max, layout }: Drawn, ink: string, halo: { color?: string; width?: number } = {}) =>
+  const name = ({ id, of, filter, min, max, layout }: Drawn, ink: string | Expression, halo: { color?: string | Expression; width?: number } = {}) =>
     add({
       id,
       type: "symbol",
@@ -179,15 +182,15 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
     { "line-color": c.road, "line-width": byZoom(1.5, [11, 1.6], [17, 47]) },
   );
 
-  // Buildings, squares, piers.
+  // Squares and piers, and the buildings on them.
+  fill({ id: "road_area_pier", of: "transportation", filter: all(area, is("class", "pier")) }, { "fill-color": c.paved });
+  fill({ id: "road_area_square", of: "transportation", filter: all(area, is("class", "path", "minor", "service")), min: 13 }, { "fill-color": c.paved });
+  stroke({ id: "road_pier", of: "transportation", filter: all(line, is("class", "pier")) }, { "line-color": c.paved, "line-width": byZoom(1.2, [13, 0.8], [17, 4]) });
   const [low, middle, tall] = c.building;
   fill(
     { id: "building", of: "building", min: 13 },
     { "fill-color": ["step", ["coalesce", get("render_height"), 0], low, 18, middle, 38, tall], "fill-opacity": byZoom(1, [13, 0], [13.8, 1]) },
   );
-  fill({ id: "road_area_pier", of: "transportation", filter: all(area, is("class", "pier")) }, { "fill-color": c.paved });
-  fill({ id: "road_area_square", of: "transportation", filter: all(area, is("class", "path", "minor", "service")), min: 13 }, { "fill-color": c.paved });
-  stroke({ id: "road_pier", of: "transportation", filter: all(line, is("class", "pier")) }, { "line-color": c.paved, "line-width": byZoom(1.2, [13, 0.8], [17, 4]) });
   stroke({ id: "building_edge", of: "building", filter: area as FilterSpecification, min: 14 }, { "line-color": c.buildingEdge, "line-width": byZoom(1, [14, 0.5], [17, 1]), "line-opacity": byZoom(1, [14, 0], [15, 1]) });
 
   // Roads: those in tunnels, dashed; then all the others, each class's two
@@ -201,7 +204,7 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
     "line-color": byZoom(1, [9, single], [11, byClass({ main: faint(edge.main), primary: faint(edge.primary), secondary: faint(far.secondary), tertiary: faint(far.secondary), minor: far.street, service: far.street })], [13, lines]),
     "line-width": roadWidth(false),
   };
-  const roadCore = (colour: string) => ({ "line-color": colour, "line-width": roadWidth(true) });
+  const roadCore = (colour: string | Expression) => ({ "line-color": colour, "line-width": roadWidth(true) });
   const butt = { "line-cap": "butt", "line-join": "round", "line-sort-key": roadOrder };
   const joined = { ...round, "line-sort-key": roadOrder };
   const inTunnel = is("brunnel", "tunnel");
@@ -213,7 +216,9 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
     { "line-color": c.path, "line-width": byZoom(1.3, [13, 0.6], [16, 1.1], [19, 2.4]), "line-dasharray": [3, 1.6], "line-opacity": byZoom(1, [13, 0], [14.5, 0.9]) },
   );
   stroke({ id: "road_lines", of: "transportation", filter: all(line, drawn, not(inTunnel)), min: 4, layout: joined }, roadLines);
-  stroke({ id: "road_core", of: "transportation", filter: all(line, drawn, not(inTunnel)), min: 9, layout: joined }, roadCore(c.road));
+  // Close in, as pale asphalt.
+  const surface = byZoom(1, [deepens.from - 1, c.road], [deepens.to - 1, c.asphalt]);
+  stroke({ id: "road_core", of: "transportation", filter: all(line, drawn, not(inTunnel)), min: 9, layout: joined }, roadCore(surface));
 
   // Railways: thin from far off, then a band with light dashes; sidings and
   // yards a thin line each, so a station's tracks don't make a grey field.
@@ -235,7 +240,7 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
     { "line-color": c.railGap, "line-width": byZoom(1.3, [12, 0], [13, 0.8], [15, 1.2], [16, 1.6], [19, 4.4]), "line-dasharray": [5, 5] },
   );
   stroke({ id: "bridge_lines", of: "transportation", filter: all(line, drawn, onBridge), min: 13, layout: butt }, roadLines);
-  stroke({ id: "bridge_core", of: "transportation", filter: all(line, drawn, onBridge), min: 13, layout: joined }, roadCore(c.road));
+  stroke({ id: "bridge_core", of: "transportation", filter: all(line, drawn, onBridge), min: 13, layout: joined }, roadCore(surface));
 
   // Borders, on land: a country's is a line down a soft band, a county's
   // dashed.
@@ -250,8 +255,10 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
   // it. Ranked by weight and ink rather than size alone.
   const street = { "text-font": font("Plex Sans Regular"), "symbol-placement": "line", "text-rotation-alignment": "map", "text-pitch-alignment": "viewport" };
   name(
-    { id: "highway_name_other", of: "transportation_name", filter: all(line, not(is("class", "motorway"))), min: 13, layout: { ...street, "symbol-spacing": 350, "text-max-angle": 30, "text-size": byZoom(1, [13, 10], [16, 12], [19, 14]) } },
-    c.ink.street,
+    { id: "highway_name_other", of: "transportation_name", filter: all(line, not(is("class", "motorway"))), min: 13, layout: { ...street, "symbol-spacing": 350, "text-max-angle": 30, "text-size": byZoom(1, [13, 10], [16, 12], [17, 13], [19, 15.5]) } },
+    // On its road: firmer as that deepens, on a halo of the same, which a line painted down it stops short of.
+    byZoom(1, [deepens.from - 1, c.ink.street], [deepens.to - 1, c.ink.onStreet]),
+    { color: byZoom(1, [deepens.from - 1, c.halo], [deepens.to - 1, c.streetHalo]) },
   );
   /**
    * A sign on the place itself, and its name beside it, on whichever side is

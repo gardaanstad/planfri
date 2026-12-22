@@ -1,5 +1,5 @@
 {
-  "inputs": "94b67dbe82f997ad",
+  "inputs": "bc9266d639c29368",
   "ground": {
     "light": "#f5f4ef",
     "dark": "#1a1f1c"
@@ -69,11 +69,11 @@
       "files": {
         "light": {
           "1": "/map-still/desktop-6.5-light@1x.6d0fe9c8e2.avif",
-          "2": "/map-still/desktop-6.5-light@2x.914385fc4d.avif"
+          "2": "/map-still/desktop-6.5-light@2x.6f6bdd8e79.avif"
         },
         "dark": {
           "1": "/map-still/desktop-6.5-dark@1x.eec7005684.avif",
-          "2": "/map-still/desktop-6.5-dark@2x.9be415f8a3.avif"
+          "2": "/map-still/desktop-6.5-dark@2x.897a6b5369.avif"
         }
       }
     },
@@ -89,7 +89,7 @@
           "2": "/map-still/phone-3.5-light@2x.813660bc43.avif"
         },
         "dark": {
-          "2": "/map-still/phone-3.5-dark@2x.60a328b776.avif"
+          "2": "/map-still/phone-3.5-dark@2x.f15a1fcdcc.avif"
         }
       }
     },
@@ -102,7 +102,7 @@
       "height": 380,
       "files": {
         "light": {
-          "2": "/map-still/phone-4-light@2x.935d0cd06a.avif"
+          "2": "/map-still/phone-4-light@2x.6745bec782.avif"
         },
         "dark": {
           "2": "/map-still/phone-4-dark@2x.7ff1bc710f.avif"
@@ -118,7 +118,7 @@
       "height": 460,
       "files": {
         "light": {
-          "2": "/map-still/phone-4.5-light@2x.bbdca2f1e0.avif"
+          "2": "/map-still/phone-4.5-light@2x.4628869818.avif"
         },
         "dark": {
           "2": "/map-still/phone-4.5-dark@2x.a6366ee1b7.avif"

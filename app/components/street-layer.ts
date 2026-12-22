@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef } from "react";
 import "./street-marks.css";
-import type { Point } from "../lib/data";
+import { type Point, type Status, statuses } from "../lib/data";
 import { type SectionLayout, kindLabel, lanesText, layoutOf, sectionLetter, turned } from "../lib/street";
 import type { StreetMesh } from "../lib/street-draw";
 import type { JunctionLayout } from "../lib/junction";
@@ -30,23 +30,29 @@ import { streetWays } from "./street-ways";
 
 const noPlans: StreetPlan[] = [];
 
+/** The zoom streets answer the pointer from: where their lanes can be told apart. Further out a press is the map's. */
+const answersFrom = 16.5;
+/** How long the pointer rests on a street before it's named, in milliseconds. */
+const restFor = 350;
+
 /** A plan's mesh, made again only as the plan changes, or as more streets that cross it are read. */
 const plansMade = new Map<string, { signature: string; mesh: StreetMesh | undefined }>();
-type Stretch = Pick<PlanStretch<unknown>, "line" | "portals" | "joins"> & { key: string; layout: SectionLayout };
-type PlannedJunction = { key: string; at: Point; layout: JunctionLayout };
-function made(key: string, of: unknown, make: () => StreetMesh | undefined) {
-  const signature = JSON.stringify(of);
+type Stretch = Pick<PlanStretch<unknown>, "line" | "portals" | "joins"> & { key: string; status?: Status; layout: SectionLayout };
+type PlannedJunction = { key: string; status?: Status; at: Point; layout: JunctionLayout };
+function made(key: string, status: Status | undefined, of: unknown, make: () => StreetMesh | undefined) {
+  const signature = JSON.stringify([status, of]);
   const before = plansMade.get(key);
   if (before?.signature === signature) return before.mesh;
-  const mesh = make();
+  const plain = make();
+  const mesh = plain && status ? { ...plain, outline: statuses[status].color } : plain;
   plansMade.set(key, { signature, mesh });
   // Kept for a few dozen plans at most.
   if (plansMade.size > 64) plansMade.delete(plansMade.keys().next().value!);
   return mesh;
 }
-function stretchMesh({ key, line, layout, portals, joins }: Stretch, places: readonly W[], junctions: readonly PlannedJunction[]) {
+function stretchMesh({ key, status, line, layout, portals, joins }: Stretch, places: readonly W[], junctions: readonly PlannedJunction[]) {
   const round = { crossed: planCrossings(line, layout.lanes, streetWays.netRound(places, placesApart)), portals, joins, taken: junctionsOn(line, junctions) };
-  return made(key, [line, layout, round], () => planMesh(`plan:${key}`, line, layout, round));
+  return made(key, status, [line, layout, round], () => planMesh(`plan:${key}`, line, layout, round));
 }
 /** Places along a line, this many metres apart at most: close enough that no tile of streets it passes is missed, as one knows them some way past its edge, nor any street that crosses it. */
 const placesApart = 120;
@@ -73,7 +79,7 @@ function junctionsOn(points: readonly Point[], junctions: readonly PlannedJuncti
     return [{ from: middle - reach + 0.3, to: middle + reach - 0.3, before: armAt(middle - reach, 180), after: armAt(middle + reach, 0) }];
   });
 }
-const plannedMesh = ({ key, at, layout }: PlannedJunction) => made(key, [at, layout], () => junctionMesh(`plan:${key}`, at, layout));
+const plannedMesh = ({ key, status, at, layout }: PlannedJunction) => made(key, status, [at, layout], () => junctionMesh(`plan:${key}`, at, layout));
 
 /** A street's name in a tooltip: its own, or what its first strip is, and its lanes. How wide it is, its section says, sidewalks drawn beside it and all. */
 function streetTooltip(line: StreetLine) {
@@ -81,10 +87,15 @@ function streetTooltip(line: StreetLine) {
   const name = document.createElement("strong");
   name.className = "block font-medium";
   name.textContent = line.tags.name ?? (line.lanes[0] ? kindLabel(line.lanes[0]) : "Gate");
-  const lanes = document.createElement("span");
-  lanes.className = "block text-muted tabular-nums";
-  lanes.textContent = lanesText(line.lanes);
-  tooltip.append(name, lanes);
+  tooltip.append(name);
+  // Not what it is over again, where that's its name.
+  const held = lanesText(line.lanes);
+  if (held.toLocaleLowerCase("nb") !== name.textContent.toLocaleLowerCase("nb")) {
+    const lanes = document.createElement("span");
+    lanes.className = "block text-muted tabular-nums";
+    lanes.textContent = held;
+    tooltip.append(lanes);
+  }
   return tooltip;
 }
 
@@ -105,13 +116,18 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
   // them, whenever there are any.
   // Their projects' own lines step aside while they show close in, and the
   // open project's for its street as it is today, once that's there; so do
-  // other projects' lines that run along one, which would lie over its lanes.
+  // other projects' lines that run along the open one's, which would lie
+  // over its lanes.
   const open = streets.open;
-  const plans = useMemo(() => [...(open?.side === "after" ? [open] : []), ...(streets.plans ?? noPlans)], [open, streets.plans]);
+  // In its status's colour as the others are; in the accent on the map it's drawn on, which has no other projects.
+  const status = open && streets.projects?.find(({ id }) => id === open.projectId)?.status;
+  const others = streets.planned === false ? noPlans : streets.plans;
+  const plans = useMemo((): StreetPlan[] => [...(open?.side === "after" ? [{ ...open, status }] : []), ...others], [open, status, others]);
   const plansKey = JSON.stringify(
-    plans.map(({ projectId, title, line, sections, junctions }) => [
+    plans.map(({ projectId, title, status, line, sections, junctions }) => [
       projectId,
       title,
+      status,
       line,
       sections.map(({ id, at, bearing, from, after, afterDecks }) => [id, at, bearing, from, after, afterDecks]),
       junctions.map(({ id, at, after }) => [id, at, after]),
@@ -127,11 +143,11 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
   useEffect(() => {
     const surface = sink ? getSurface.current() : null;
     if (!sink || !surface || (plansKey === "[]" && !own)) return;
-    const stretches = plansRef.current.flatMap(({ projectId, line, sections }) =>
-      planStretches(line, sections).map(({ section, ...stretch }): Stretch => ({ ...stretch, key: `${projectId}:${section.id}`, layout: layoutOf(section, "after")! })),
+    const stretches = plansRef.current.flatMap(({ projectId, status, line, sections }) =>
+      planStretches(line, sections).map(({ section, ...stretch }): Stretch => ({ ...stretch, status, key: `${projectId}:${section.id}`, layout: layoutOf(section, "after")! })),
     );
-    const junctions = plansRef.current.flatMap(({ projectId, junctions }) =>
-      junctions.flatMap(({ id, at, after }): PlannedJunction[] => (after ? [{ key: `${projectId}:${id}`, at, layout: after }] : [])),
+    const junctions = plansRef.current.flatMap(({ projectId, status, junctions }) =>
+      junctions.flatMap(({ id, at, after }): PlannedJunction[] => (after ? [{ key: `${projectId}:${id}`, status, at, layout: after }] : [])),
     );
     // Those unchanged keep their meshes, uploaded once. A stretch is laid
     // out again only as streets that may cross it come, and with the lanes
@@ -152,8 +168,11 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
       if (changed) sink.set("plan", [...along.flatMap(({ mesh }) => mesh ?? []), ...junctions.flatMap((one) => plannedMesh(one) ?? [])]);
     };
     // A line planned at its junctions alone shows between them.
-    const planned = plansRef.current.filter(({ sections }) => sections.some((section) => layoutOf(section, "after"))).map(({ projectId }) => projectId);
-    const laid = stretches.filter(({ layout }) => layout.lanes.length).map(({ line }) => groundOf(line));
+    const planned = plansRef.current.flatMap(({ projectId, line, sections }): [string, number][] => {
+      const layouts = sections.flatMap((section) => layoutOf(section, "after") ?? []);
+      return layouts.length && line.length ? [[projectId, Math.max(...layouts.flatMap(layoutReach).map(Math.abs)) / metresPerWorld(line[0][0])]] : [];
+    });
+    const laid = stretches.filter(({ key, layout }) => own && key.startsWith(`${own}:`) && layout.lanes.length).map(({ line }) => groundOf(line));
     const ownLine = JSON.parse(ownKey) as Point[];
     /** Those along the streets laid out in view, as the map last came to rest. */
     let beside: string[] = [];
@@ -169,7 +188,7 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     const step = () => {
       const close = surface.zoom() >= streetZoom.whole;
       const today = close && own && lanes && streetSource.drawsIn(viewOn(surface));
-      const ids: LaidOut = new Map([...(close && (planned.length || today) ? beside.map((id) => [id, "beside"] as const) : []), ...[...(close ? planned : []), ...(today ? [own] : [])].map((id) => [id, "own"] as const)]);
+      const ids: LaidOut = new Map<string, number | "beside">([...(close && own ? beside.map((id) => [id, "beside"] as const) : []), ...(today ? [[own, 0] as const] : []), ...(close ? planned : [])]);
       const now = [...ids].join(" ");
       if (now === aside) return;
       aside = now;
@@ -196,18 +215,19 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     };
   }, [sink, plansKey, own, ownKey, lanes, projects]);
 
-  // Whether any of the plans shown lies in view, where someone asks.
+  // Whether any plan lies in view, drawn or not, where someone asks.
   const asked = Boolean(streets.onPlansInView);
+  const all = streets.plans;
   useEffect(() => {
     const surface = sink ? getSurface.current() : null;
-    if (!sink || !surface || !active || !asked) return;
-    const places = plansRef.current.flatMap(({ line, sections, junctions }) => [
+    if (!surface || !active || !asked) return;
+    const places = [...(open ? [open] : []), ...all].flatMap(({ line, sections, junctions }) => [
       ...planStretches(line, sections).map(({ line }) => groundOf(line).points),
       ...junctions.flatMap(({ at, after }) => (after ? [[worldOf(at)]] : [])),
     ]);
     const look = () => {
-      const { box } = viewOn(surface);
-      handlers.current.onPlansInView?.(places.some((points) => meetsBox(points, box)));
+      const { zoom, box } = viewOn(surface);
+      handlers.current.onPlansInView?.(zoom < streetZoom.from ? undefined : places.some((points) => meetsBox(points, box)));
     };
     look();
     surface.on("moveend", look);
@@ -216,7 +236,7 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
       surface.off("moveend", look);
       surface.off("resize", look);
     };
-  }, [sink, active, asked, plansKey]);
+  }, [sink, active, asked, open, all]);
 
   // Today's streets without what the plans take the place of, while they show.
   useEffect(() => {
@@ -226,34 +246,22 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     return () => streetWays.replace(id, null);
   }, [sink, lanes, plansKey]);
 
-  // The picked way outlined, a few pixels wide at the zoom the map rests at,
-  // or the plan laid out where it was picked.
+  // The picked way outlined, or the plan laid out where it was picked.
   const picked = streets.picked ?? null;
   useEffect(() => {
-    const surface = sink ? getSurface.current() : null;
-    if (!sink || !surface || !picked) return;
+    if (!sink || !picked) return;
     const { way, at } = picked;
-    let made: { line: Outlined; zoom: number } | null = null;
+    let made: Outlined | undefined;
     const build = () => {
       const line = outlined(way, at);
-      const zoom = Math.round(surface.zoom() * 2) / 2;
-      if (!line) {
-        if (made) sink.set("pick", []);
-        made = null;
-        return;
-      }
-      if (made?.line === line && made.zoom === zoom) return;
-      made = { line, zoom };
-      // 2.5 CSS pixels, in metres where the way is.
-      const width = Math.max(0.4, (2.5 * metresPerWorld(at[0])) / 2 ** zoom);
-      sink.set("pick", [outlineMesh(`pick:${way}`, line, width)]);
+      if (line === made) return;
+      made = line;
+      sink.set("pick", line ? [outlineMesh(`pick:${way}`, line)] : []);
     };
     build();
     const stop = streetSource.subscribe(build);
-    surface.on("moveend", build);
     return () => {
       stop();
-      surface.off("moveend", build);
       sink.set("pick", []);
     };
   }, [sink, picked]);
@@ -305,6 +313,20 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     const tip = mapTooltip(surface, { className: "project-tooltip", offset: -10 });
     let moving = false;
     let pressedKey: string | undefined;
+    // Streets are half the map: one is named once the pointer rests on it, not as it passes.
+    let resting = 0;
+    let waiting: string | undefined;
+    const rested = (key: string | undefined, show?: () => void) => {
+      if (key === waiting && key) return;
+      window.clearTimeout(resting);
+      waiting = key;
+      if (show)
+        resting = window.setTimeout(() => {
+          waiting = undefined;
+          show();
+        }, restFor);
+    };
+    let last: XY | null = null;
     // They answer from now, their code having come after the streets; for tests.
     element.dataset.streetsPressable = "";
     const worldAt = ([x, y]: XY): [number, number] => {
@@ -314,12 +336,14 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     const over = (on: boolean) => element.classList.toggle("is-over-street", on);
     pointerRef.current = {
       hover(point) {
-        const at = point && !moving && !coarse ? worldAt(point) : undefined;
+        last = point;
+        const at = point && !moving && !coarse && surface.zoom() >= answersFrom ? worldAt(point) : undefined;
         const way = at && streetWays.streetAt(at, surface.zoom(), 3);
         // A sidewalk is its street's.
         const line = way && streetWays.streetOf(way, at);
-        over(Boolean(line));
         if (!line || !point) {
+          rested(undefined);
+          over(false);
           tip.hide();
           return false;
         }
@@ -330,13 +354,22 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
           tip.hide();
           return true;
         }
-        if (tip.key === key) tip.move(surface.unproject(point));
-        else tip.show(key, () => streetTooltip(line), surface.unproject(point));
+        if (tip.key === key) {
+          tip.move(surface.unproject(point));
+          return true;
+        }
+        over(false);
+        tip.hide();
+        rested(key, () => {
+          over(true);
+          tip.show(key, () => streetTooltip(line), surface.unproject(last!));
+        });
         return true;
       },
       press(point) {
         const onPress = handlers.current.onPress;
-        if (!onPress) return false;
+        if (!onPress || surface.zoom() < answersFrom) return false;
+        rested(undefined);
         const line = streetWays.streetAt(worldAt(point), surface.zoom(), coarse ? 10 : 4);
         if (!line) return false;
         tip.hide();
@@ -349,6 +382,7 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     const move = () => {
       if (moving) return;
       moving = true;
+      rested(undefined);
       tip.hide();
       over(false);
     };
@@ -362,6 +396,7 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     return () => {
       delete element.dataset.streetsPressable;
       pointerRef.current = null;
+      window.clearTimeout(resting);
       surface.off("move", move);
       surface.off("moveend", rest);
       surface.off("resize", rest);
@@ -386,7 +421,7 @@ type StreetCut = {
   /** How far the cut reaches each side, metres: left (negative) and right. */
   from: number;
   to: number;
-  /** Its letter, "A"; none for a street picked in Gatebilde, marked where it's cut alone. */
+  /** Its letter, "A"; none for a street picked on the map, marked where it's cut alone. */
   label?: string;
   /** The section shown now: drawn in ink, the others muted. */
   current: boolean;

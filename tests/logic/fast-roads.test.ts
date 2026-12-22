@@ -120,7 +120,7 @@ test("a road with both ways keeps its middle lanes past a ramp, and gives way wh
 });
 
 test("a bridge's shadow lies over all that's under it, and grass under the rest", () => {
-  expect(castOrder(1)).toBeGreaterThan(orderOf(0, "leaves"));
+  expect(castOrder(1)).toBeGreaterThan(orderOf(0, "trees"));
   expect(castOrder(1)).toBeLessThan(orderOf(1, "ground"));
   expect(vergeOrder).toBeLessThan(orderOf(-2, "ground"));
   for (const order of [castOrder(1), vergeOrder]) expect(phaseMinZoom[phaseOfOrder(order)]).toBe(0);

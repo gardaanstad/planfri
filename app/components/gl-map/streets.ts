@@ -1,48 +1,51 @@
 /**
- * Streets drawn to scale (lib/street-geometry.ts) on either map:
- * the ground round them (`ground`: vector/ground.ts), its lawns under the
- * base map's shapes (`drawLand`) and its houses among the streets, over
- * their sidewalks and under their asphalt; Gatebilde's tiles of
- * OpenStreetMap's streets (`osm`), projects' planned layouts over them (`plan`) and the picked way's outline over all
- * (`pick`). Each mesh is kept on the GPU by its key, uploaded once; a frame
- * draws, group by group, each draw order across every mesh in view in
- * turn (orders outer, meshes inner), so one tile's markings never lie
- * under the next one's asphalt. Finer marks fade in as the map zooms in to
- * them (`phaseMinZoom`), and each group fades in as the map comes in to
- * the streets (`streetZoom`); while it does, it's drawn whole into a layer of its own
- * and laid over the map at its strength, so where its strips overlap
- * (a junction, a sidewalk by its road) they don't show through each other.
+ * Streets drawn to scale (lib/street-geometry.ts) on either map: today's,
+ * by OpenStreetMap's tiles (`osm`), as the base map close in; projects'
+ * planned layouts over them (`plan`) and the picked way's outline over all
+ * (`pick`). Today's are drawn in two parts, for the base map's own houses
+ * to lie between: what lies on the ground (sidewalks, paths, paving), then
+ * the carriageways and all on them. They're in the base map's colours
+ * (street-palette.ts), a plan in its own (lib/street-look.ts).
+ *
+ * Each mesh is kept on the GPU by its key, uploaded once; a frame draws,
+ * group by group, each draw order across every mesh in view in turn (orders
+ * outer, meshes inner), so one tile's markings never lie under the next
+ * one's asphalt. Finer marks fade in as the map zooms in to them
+ * (`phaseMinZoom`), and the streets fade in as the map comes in to them
+ * (`streetZoom`) and as a tile of them comes (`sets`): drawn whole into a
+ * layer of its own, then laid over the map at a strength (`through`), so
+ * what overlaps doesn't show through.
  *
  * No DOM: it draws in the map's own renderer, in its worker too
- * (renderer.ts), and in MapLibre's context as a custom layer
- * (map-streets.ts), which always draws through the layer, multisampled,
+ * (renderer.ts), and in MapLibre's context as custom layers
+ * (map-streets.ts), which always draw through the layer, multisampled,
  * MapLibre's own canvas having none.
  */
 import { metresPerWorld, pointOf } from "../../lib/street-line";
-import { cornerBytes, roundBytes, type StreetMesh } from "../../lib/street-mesh";
+import { type Box, cornerBytes, roundBytes, spreadBytes, type StreetMesh } from "../../lib/street-mesh";
 import type { StreetTileMesh } from "../../lib/street-store";
-import { groundPaints, groundRgba, underBase } from "../../lib/ground-look";
 import type { GoneRoad } from "../../lib/street-gone";
-import type { GroundMesh } from "./vector/ground";
-import { paletteRgba, phaseMinZoom, phaseOfOrder, streetPaints, streetStrength, type StreetTone, streetZoom } from "../../lib/street-look";
+import { orderOf, paletteRgba, phaseMinZoom, phaseOfOrder, streetPaints, streetStrength, type StreetTone } from "../../lib/street-look";
+import { todayRgba } from "../street-palette";
 
-export type StreetGroup = "ground" | "osm" | "plan" | "pick";
-/** Drawn in this order, the last on top; those of a layer together, order by order. */
-const layers: StreetGroup[][] = [["ground", "osm"], ["plan"], ["pick"]];
+export type StreetGroup = "osm" | "plan" | "pick";
+/** Drawn over today's streets in this order, the last on top. */
+const laidOver: StreetGroup[] = ["plan", "pick"];
 
 /** How a finer mark fades in past the zoom it's drawn from. */
 const phaseFade = 0.5;
 
-/** How broad the line along a house's walls is, in CSS pixels, from the zoom streets are whole at to three further in. */
-const wallWidth = [0.6, 1.3];
+/** How long a tile of streets takes to fade in as it comes, in milliseconds. */
+const arrival = 250;
 
-/**
- * How the base map's roads show under the lanes: stepped back once the
- * lanes cover them; gone where plans take the place of some, with the
- * plates of the roads those are. `ground`: the ground round the streets
- * shows, in place of the base map's own.
- */
-export type StreetLook = { roadsBack: boolean; gone?: readonly GoneRoad[]; ground?: boolean };
+/** Where an order lies among the base map's own: on its land, under its water (below zero), on the ground, under its houses, or over them. */
+type StreetPart = "land" | "under" | "over";
+const partOf = (order: number): StreetPart => (order < 0 ? "land" : order < orderOf(0, "kerb") ? "under" : "over");
+
+/** What a map is to know of the streets besides their meshes: the roads a plan takes the place of, whose plates go too, and whether all those in view are in (`whole`). */
+export type StreetLook = { gone?: readonly GoneRoad[]; whole?: boolean };
+/** Tiles of today's streets that show equally strongly (0–1). */
+export type StreetSet = { keys: ReadonlySet<string>; strength: number };
 
 /** Where a frame looks: the app's zoom, its extent on the world (world pixels) and each mesh's matrix to clip space. */
 export type StreetFrame = {
@@ -50,11 +53,14 @@ export type StreetFrame = {
   box: [west: number, north: number, east: number, south: number];
   /** Writes the mesh's matrix (its units to clip space), column by column. */
   place: (mesh: Pick<StreetMesh, "origin" | "unit">, out: Float32Array) => void;
-  /** Whether the ground round the streets shows. */
-  ground?: boolean;
   /** The framebuffer drawn into: the canvas's (null) for both maps. */
   target?: WebGLFramebuffer | null;
 };
+
+/** How far an outline spreads to each side of what it is on the ground, in CSS pixels: about as broad as the two lines a road project is drawn with further out, which it goes on from. */
+const outlineSpread = 1.1;
+/** Where in a palette the outline's colour is. */
+const outlineAt = streetPaints.indexOf("outline") * 4;
 
 // A corner as lib/street-mesh.ts packs it: whole units, then its paint, and
 // the units' 256ths. Read as whole numbers: as floats, such small ones are
@@ -62,14 +68,14 @@ export type StreetFrame = {
 const vertex = `#version 300 es
 layout(location = 0) in ivec2 a_pos;
 layout(location = 1) in uvec4 a_rest;
-// How far out past its place a house's wall's line reaches, in shares of u_reach (vector/ground.ts).
-layout(location = 2) in vec2 a_out;
+// Where an outline's corner moves for it to be as broad at every zoom, by u_spread in the mesh's units.
+layout(location = 2) in vec2 a_spread;
 uniform mat4 u_matrix;
-uniform float u_reach;
+uniform float u_spread;
 flat out int v_paint;
 void main() {
   v_paint = int(a_rest.x);
-  gl_Position = u_matrix * vec4(vec2(a_pos) + vec2(a_rest.yz) / 256.0 + a_out / 63.0 * u_reach, 0.0, 1.0);
+  gl_Position = u_matrix * vec4(vec2(a_pos) + vec2(a_rest.yz) / 256.0 + a_spread * u_spread, 0.0, 1.0);
 }`;
 
 /** A round (`packPlaces`), its middle and as many corners round it as u_sides, by the vertex's number; a crown bulges as `crownShape` (lib/street-draw.ts) has it. */
@@ -95,7 +101,7 @@ const roundness = 0.25;
 
 const fragment = `#version 300 es
 precision mediump float;
-uniform vec4 u_palette[${streetPaints.length + groundPaints.length}];
+uniform vec4 u_palette[${streetPaints.length}];
 uniform float u_opacity;
 flat in int v_paint;
 out vec4 color;
@@ -128,6 +134,8 @@ type Uploaded = {
   mesh: Kept;
   /** As it was given, where that's compared (`set`). */
   given?: StreetMesh;
+  /** What its outline is drawn in, where it isn't the palette's. */
+  outline?: Float32Array;
   vao: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
   /** What its indices are: 16 or 32 bits. */
@@ -155,7 +163,7 @@ const layerUnit = 5;
 export class StreetPainter {
   private meshes = new Map<StreetGroup, Map<string, Uploaded>>();
   private program: WebGLProgram;
-  private u: Uniforms & { reach: WebGLUniformLocation | null };
+  private u: Uniforms & { spread: WebGLUniformLocation | null; outline: WebGLUniformLocation | null };
   private roundProgram: WebGLProgram;
   private ru: Uniforms & { sides: WebGLUniformLocation | null };
   /** The rounds' indices, by how many sides, and where each starts in it. */
@@ -164,9 +172,13 @@ export class StreetPainter {
   private lu: { layer: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
   private emptyVao: WebGLVertexArrayObject;
   private tone: StreetTone = "light";
-  private palette: Float32Array;
-  /** Programs that haven't been told the palette yet. */
-  private paletteDue = new Set<WebGLProgram>();
+  /** Today's colours, by the zoom they were worked out for, and a plan's. */
+  private today = { zoom: Number.NaN, rgba: new Float32Array(streetPaints.length * 4) };
+  private planned: Float32Array;
+  /** Tiles come but not yet faded in: since when (none until those before them are in). */
+  private arriving = new Map<string, number | null>();
+  /** Tiles come at once, rather than fade in. */
+  reducedMotion = false;
   /** Each mesh in view's matrix this frame, kept from frame to frame. */
   private matrices: Float32Array[] = [];
   private layer: Layer | null = null;
@@ -178,7 +190,7 @@ export class StreetPainter {
     private alwaysLayer = false,
   ) {
     this.program = link(gl, vertex, fragment);
-    this.u = { ...uniformsOf(gl, this.program), reach: gl.getUniformLocation(this.program, "u_reach") };
+    this.u = { ...uniformsOf(gl, this.program), spread: gl.getUniformLocation(this.program, "u_spread"), outline: gl.getUniformLocation(this.program, `u_palette[${outlineAt / 4}]`) };
     this.roundProgram = link(gl, roundVertex, fragment);
     this.ru = { ...uniformsOf(gl, this.roundProgram), sides: gl.getUniformLocation(this.roundProgram, "u_sides") };
     this.fans = gl.createBuffer()!;
@@ -189,8 +201,7 @@ export class StreetPainter {
     this.layerProgram = link(gl, layerVertex, layerFragment);
     this.lu = { layer: gl.getUniformLocation(this.layerProgram, "u_layer"), opacity: gl.getUniformLocation(this.layerProgram, "u_opacity") };
     this.emptyVao = gl.createVertexArray()!;
-    this.palette = this.paletteOf("light");
-    this.paletteDue = new Set([this.program, this.roundProgram]);
+    this.planned = planColours("light");
   }
 
   /** Whether it has anything to draw. */
@@ -202,12 +213,8 @@ export class StreetPainter {
   setTone(tone: StreetTone) {
     if (tone === this.tone) return;
     this.tone = tone;
-    this.palette = this.paletteOf(tone);
-    this.paletteDue = new Set([this.program, this.roundProgram]);
-  }
-
-  private paletteOf(tone: StreetTone) {
-    return new Float32Array([...paletteRgba(tone, streetPaints), ...groundRgba(tone)].flat());
+    this.planned = planColours(tone);
+    this.today.zoom = Number.NaN;
   }
 
   /** A group's meshes: those not given go, those new or changed (another object) are uploaded. */
@@ -231,16 +238,18 @@ export class StreetPainter {
       if (!wanted.has(key)) {
         this.drop(uploaded);
         kept.delete(key);
+        if (group === "osm") this.arriving.delete(key);
       }
     for (const mesh of fresh) {
       const before = kept.get(mesh.key);
       if (before) this.drop(before);
+      else if (group === "osm") this.arriving.set(mesh.key, null);
       kept.set(mesh.key, this.upload(mesh));
     }
   }
 
   /** A mesh's buffers made, and how its corners are read from them set. */
-  private upload(mesh: StreetMesh | GroundMesh): Uploaded {
+  private upload(mesh: StreetMesh): Uploaded {
     const gl = this.gl;
     const buffers: WebGLBuffer[] = [];
     const filled = (target: number, data: ArrayBufferView<ArrayBuffer>) => {
@@ -260,10 +269,10 @@ export class StreetPainter {
     gl.bindVertexArray(vao);
     filled(gl.ARRAY_BUFFER, mesh.vertices);
     places(cornerBytes);
-    if ("out" in mesh) {
-      filled(gl.ARRAY_BUFFER, mesh.out);
+    if (mesh.spread) {
+      filled(gl.ARRAY_BUFFER, mesh.spread);
       gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 2, gl.BYTE, false, 4, 0);
+      gl.vertexAttribPointer(2, 2, gl.BYTE, true, spreadBytes, 0);
     }
     filled(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
     const rounds: Uploaded["rounds"] = new Map();
@@ -287,6 +296,7 @@ export class StreetPainter {
     const short = mesh.indices.BYTES_PER_ELEMENT === 2;
     return {
       mesh: { key, origin, unit, box, zebras },
+      ...(mesh.outline && { outline: new Float32Array([...[1, 3, 5].map((i) => Number.parseInt(mesh.outline!.slice(i, i + 2), 16) / 255), 1]) }),
       vao,
       buffers,
       type: short ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
@@ -310,88 +320,142 @@ export class StreetPainter {
   }
 
   /**
-   * Draws the groups in view, over what's drawn and under what's drawn
-   * after (the labels). Leaves blending on (premultiplied), the scissor
-   * test off, and no vertex array or framebuffer of its own bound.
+   * The tiles of today's streets in view by how strongly they show: those
+   * all there, and those just come, fading in together (`fading`: another
+   * frame is to follow). Where there's none, the base map is as it is
+   * without streets.
    */
-  draw(frame: StreetFrame) {
+  sets(frame: StreetFrame): { sets: StreetSet[]; fading: boolean } {
+    const strength = streetStrength(frame.zoom);
+    if (strength <= 0) {
+      // Come while the map's too far out for them, they're there as it nears.
+      this.arriving.clear();
+      return { sets: [], fading: false };
+    }
+    const now = performance.now();
+    const fade = this.reducedMotion ? 0 : arrival;
+    const settled = new Set<string>();
+    const coming = new Set<string>();
+    // Those that come as others fade wait for them.
+    let since: number | null = null;
+    for (const [key, at] of this.arriving) {
+      if (at === null) continue;
+      if (now - at >= fade) this.arriving.delete(key);
+      else since = at;
+    }
+    if (since === null && this.arriving.size) {
+      since = now;
+      for (const key of this.arriving.keys()) this.arriving.set(key, now);
+    }
+    for (const { mesh } of this.inView("osm", frame)) {
+      const at = this.arriving.get(mesh.key);
+      if (at === undefined) settled.add(mesh.key);
+      else if (at !== null) coming.add(mesh.key);
+    }
+    const share = since === null || !fade ? 1 : (now - since) / fade;
+    return {
+      sets: [
+        { keys: settled, strength },
+        { keys: coming, strength: strength * share },
+      ].filter(({ keys }) => keys.size),
+      fading: this.arriving.size > 0,
+    };
+  }
+
+  /** Whether today's streets in some tiles have anything on the land, under the base map's water; or, with none given, the plans in view. */
+  hasLand(frame: StreetFrame, keys?: ReadonlySet<string>) {
+    return this.inView(keys ? "osm" : "plan", frame).some(({ mesh, byOrder }) => (!keys || keys.has(mesh.key)) && [...byOrder.keys()].some((order) => order < 0));
+  }
+
+  /** What of the plans lies on the land, their verges: over all in view, or within some boxes alone (device pixels, from the bottom left). */
+  drawPlannedLand(frame: StreetFrame, within?: readonly Box[]) {
+    const { gl } = this;
+    const shown = this.inView("plan", frame);
+    const draw = () => this.drawGroup(shown, frame, this.planned, (order) => partOf(order) === "land", streetStrength(frame.zoom));
+    this.ready();
+    if (!within) return draw();
+    gl.enable(gl.SCISSOR_TEST);
+    for (const [x0, y0, x1, y1] of within) {
+      if (x1 <= x0 || y1 <= y0) continue;
+      gl.scissor(x0, y0, x1 - x0, y1 - y0);
+      draw();
+    }
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
+  /** Today's streets in some tiles, one part of them. */
+  drawToday(frame: StreetFrame, keys: ReadonlySet<string>, part: StreetPart) {
+    const { today } = this;
+    if (today.zoom !== frame.zoom) {
+      today.zoom = frame.zoom;
+      todayRgba(this.tone, frame.zoom, today.rgba);
+    }
+    this.ready();
+    this.drawGroup(
+      this.inView("osm", frame).filter(({ mesh }) => keys.has(mesh.key)),
+      frame,
+      today.rgba,
+      (order) => partOf(order) === part,
+    );
+  }
+
+  /** The plans and what's picked, over all that's drawn before; their verges too, but where those were drawn on the land (`drawPlannedLand`). */
+  drawOver(frame: StreetFrame, landDrawn = false) {
     const strength = streetStrength(frame.zoom);
     if (strength <= 0 || this.empty) return this.dropLayer();
-    const gl = this.gl;
+    for (const group of laidOver) {
+      const shown = this.inView(group, frame);
+      if (!shown.length) continue;
+      this.through(strength, frame.target ?? null, () => {
+        this.ready();
+        this.drawGroup(shown, frame, this.planned, (order) => !landDrawn || order >= 0);
+      });
+    }
+    // A layer no longer drawn through for a while goes.
+    if (this.layer && !this.alwaysLayer && performance.now() - this.layerUsed > 3000) this.dropLayer();
+    this.gl.bindVertexArray(null);
+  }
+
+  /**
+   * Draws at a strength: straight to the target at its whole (but where a
+   * map always goes through the layer), else into the layer, transparent
+   * where nothing's drawn, which is then laid over the target. Leaves
+   * blending on (premultiplied), and no vertex array or framebuffer bound.
+   */
+  through(strength: number, target: WebGLFramebuffer | null, draw: () => void) {
+    if (strength <= 0) return;
+    const { gl } = this;
+    const layer = this.alwaysLayer || strength < 1 ? this.layerFor(gl.drawingBufferWidth, gl.drawingBufferHeight) : null;
+    if (!layer) return draw();
+    this.layerUsed = performance.now();
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
+    gl.viewport(0, 0, layer.width, layer.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    draw();
+    gl.disable(gl.SCISSOR_TEST);
+    this.lay(layer, target, strength);
+  }
+
+  /** The context as the streets are drawn with it. */
+  private ready() {
+    const { gl } = this;
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const target = frame.target ?? null;
-    const now = performance.now();
-    // The grass along fast roads lies with what grows, where that shows.
-    const bare = !frame.ground || !this.landAt(frame.zoom);
-    for (const groups of layers) {
-      const shown = groups.flatMap((group) => (group === "ground" && !frame.ground ? [] : this.inView(group, frame)));
-      if (!shown.length) continue;
-      const layered = this.alwaysLayer || strength < 1;
-      const layer = layered ? this.layerFor(gl.drawingBufferWidth, gl.drawingBufferHeight) : null;
-      if (layer) {
-        this.layerUsed = now;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
-        gl.viewport(0, 0, layer.width, layer.height);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-      }
-      this.drawGroup(shown, frame, layer ? 1 : strength, (order) => bare || !underBase(order));
-      if (layer) this.lay(layer, target, strength);
-    }
-    // A layer no longer drawn through for a while goes.
-    if (this.layer && !this.alwaysLayer && now - this.layerUsed > 3000) this.dropLayer();
-    gl.bindVertexArray(null);
   }
 
   private inView(group: StreetGroup, { box: view }: StreetFrame) {
     return [...(this.meshes.get(group)?.values() ?? [])].filter(({ mesh: { box } }) => box[2] >= view[0] && box[0] <= view[2] && box[3] >= view[1] && box[1] <= view[3]);
   }
 
-  /** The land's own colour while its ground shows, for a map to clear to: how far it's to go from the base map's (0–1), and to what. */
-  landAt(zoom: number): { share: number; color: ArrayLike<number> } | null {
-    const share = this.meshes.get("ground")?.size ? streetStrength(zoom) : 0;
-    return share > 0 ? { share, color: this.palette.subarray(streetPaints.length * 4, streetPaints.length * 4 + 4) } : null;
-  }
-
-  /**
-   * What grows, the grass along fast roads with it, over the bare land and
-   * under all of the base map's shapes.
-   * Always layered (MapLibre's), the land's own colour goes under it.
-   */
-  drawLand(frame: StreetFrame) {
-    const land = this.landAt(frame.zoom);
-    if (!land) return;
-    const gl = this.gl;
-    const shown = (["ground", "osm", "plan"] as const).flatMap((group) => this.inView(group, frame));
-    const layer = this.alwaysLayer ? this.layerFor(gl.drawingBufferWidth, gl.drawingBufferHeight) : null;
-    gl.disable(gl.SCISSOR_TEST);
-    if (layer) {
-      gl.disable(gl.STENCIL_TEST);
-      gl.disable(gl.CULL_FACE);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this.layerUsed = performance.now();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
-      gl.viewport(0, 0, layer.width, layer.height);
-      gl.clearColor(land.color[0], land.color[1], land.color[2], 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    }
-    this.drawGroup(shown, frame, layer ? 1 : land.share, underBase);
-    if (!layer) return;
-    // MapLibre draws its opaque shapes, water among them, ahead of this and
-    // tells them apart by depth: those over the land stay over it.
-    gl.enable(gl.DEPTH_TEST);
-    this.lay(layer, frame.target ?? null, land.share);
-    gl.disable(gl.DEPTH_TEST);
-  }
-
-  /** Meshes' draws, those of the orders asked for. */
-  private drawGroup(shown: Uploaded[], frame: StreetFrame, strength: number, drawn: (order: number) => boolean) {
+  /** Meshes' draws in a palette, those of the orders asked for. */
+  private drawGroup(shown: Uploaded[], frame: StreetFrame, palette: Float32Array, drawn: (order: number) => boolean, strength = 1) {
+    if (!shown.length) return;
     const gl = this.gl;
     const matrices = shown.map((uploaded, index) => {
       const matrix = (this.matrices[index] ??= new Float32Array(16));
@@ -399,35 +463,37 @@ export class StreetPainter {
       return matrix;
     });
     const orders = [...new Set(shown.flatMap(({ byOrder, rounds }) => [...byOrder.keys(), ...rounds.keys()]))].filter(drawn).sort((a, b) => a - b);
-    // A mesh without it reaches out nowhere.
+    // A mesh without an outline spreads nowhere.
     gl.vertexAttrib2f(2, 0, 0);
-    const reach = (wallWidth[0] + (wallWidth[1] - wallWidth[0]) * Math.max(0, Math.min(1, (frame.zoom - streetZoom.whole) / 3))) / 2 / 2 ** frame.zoom;
-    const round = this.fanAt(shown[0]?.mesh, frame);
-    /** The program in use, and the strength each has been told. */
+    const spread = outlineSpread / 2 ** frame.zoom;
+    const round = this.fanAt(shown[0].mesh, frame);
+    /** The program in use, and the strength each has been told, with the palette the first time. */
     let program: WebGLProgram | null = null;
     const told = new Map<WebGLProgram, number>();
-    const ready = (next: WebGLProgram, { palette, opacity }: Uniforms, fade: number) => {
+    const ready = (next: WebGLProgram, u: Uniforms, fade: number) => {
       if (program !== next) gl.useProgram((program = next));
-      // Uniforms stay with the program: the palette is set again only as the tone changes.
-      if (this.paletteDue.delete(next)) gl.uniform4fv(palette, this.palette);
-      if (told.get(next) !== fade) gl.uniform1f(opacity, fade);
+      if (!told.has(next)) gl.uniform4fv(u.palette, palette);
+      if (told.get(next) !== fade) gl.uniform1f(u.opacity, fade);
       told.set(next, fade);
     };
     let bound = -1;
+    /** The colour outlines are drawn in now: the palette's, where a mesh has none. */
+    let outline: Uploaded["outline"];
     for (const order of orders) {
-      const fade = (underBase(order) ? 1 : Math.max(0, Math.min(1, (frame.zoom - phaseMinZoom[phaseOfOrder(order)]) / phaseFade))) * strength;
+      const fade = strength * (order < 0 ? 1 : Math.max(0, Math.min(1, (frame.zoom - phaseMinZoom[phaseOfOrder(order)]) / phaseFade)));
       if (fade <= 0) continue;
-      for (const [index, { byOrder, vao, mesh, type }] of shown.entries()) {
-        const range = byOrder.get(order);
+      for (const [index, uploaded] of shown.entries()) {
+        const range = uploaded.byOrder.get(order);
         if (!range?.count) continue;
         ready(this.program, this.u, fade);
         if (bound !== index) {
-          gl.bindVertexArray(vao);
+          gl.bindVertexArray(uploaded.vao);
+          if (uploaded.outline !== outline) gl.uniform4fv(this.u.outline, (outline = uploaded.outline) ?? palette.subarray(outlineAt, outlineAt + 4));
           gl.uniformMatrix4fv(this.u.matrix, false, matrices[index]);
-          gl.uniform1f(this.u.reach, reach * mesh.unit);
+          gl.uniform1f(this.u.spread, spread * uploaded.mesh.unit);
           bound = index;
         }
-        gl.drawElements(gl.TRIANGLES, range.count, type, range.from);
+        gl.drawElements(gl.TRIANGLES, range.count, uploaded.type, range.from);
       }
       for (const [index, { rounds }] of shown.entries()) {
         const own = rounds.get(order);
@@ -443,8 +509,8 @@ export class StreetPainter {
     gl.bindVertexArray(null);
   }
   /** The rounds' shape at a zoom: as few sides as look round for the broadest. */
-  private fanAt(mesh: Kept | undefined, { zoom, box }: StreetFrame) {
-    const metres = mesh ? metresPerWorld(pointOf(mesh.origin)[0]) : 1;
+  private fanAt(mesh: Kept, { zoom, box }: StreetFrame) {
+    const metres = metresPerWorld(pointOf(mesh.origin)[0]);
     const pixels = (broadest / metres) * 2 ** zoom * (this.gl.drawingBufferWidth / ((box[2] - box[0]) * 2 ** zoom));
     const enough = pixels > roundness ? Math.PI / Math.acos(1 - roundness / pixels) : 0;
     const sides = roundSides.find((sides) => sides >= enough) ?? roundSides[roundSides.length - 1];
@@ -528,6 +594,8 @@ export class StreetPainter {
     this.gl.deleteProgram(this.layerProgram);
   }
 }
+
+const planColours = (tone: StreetTone) => new Float32Array(paletteRgba(tone, streetPaints).flat());
 
 type Uniforms = Record<"matrix" | "palette" | "opacity", WebGLUniformLocation | null>;
 const uniformsOf = (gl: WebGL2RenderingContext, program: WebGLProgram): Uniforms => ({

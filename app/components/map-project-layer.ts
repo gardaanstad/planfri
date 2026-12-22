@@ -315,8 +315,10 @@ export function createProjectLayer(
   // What's under the pointer: a project's dot, its shape, or a district's
   // inside, among those shown.
   const candidates = function* () {
-    for (const entry of drawn.values())
-      yield { drawn: entry, shape: entry.shape.tier || (showsShape(entry) ? Tier.Base : Tier.Hidden), dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order };
+    for (const entry of drawn.values()) {
+      const half = laidOut.get(entry.project.id);
+      yield { drawn: entry, shape: entry.shape.tier || (showsShape(entry) ? Tier.Base : Tier.Hidden), dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order, half: typeof half === "number" ? half : 0 };
+    }
   };
   let hovered: Hit | null = null;
   // A project opened under the pointer, whose tooltip waits for the
@@ -482,7 +484,7 @@ export function createProjectLayer(
     const emphasized = selected || id === highlightedId || id === pointedId;
     const up = isUp(id, entry.project);
     const focused = id === focusedId;
-    const aside = !focused && (laidOut.get(id) === "own" || (laidOut.get(id) === "beside" && !emphasized));
+    const aside = !focused && laidOut.has(id) && !(laidOut.get(id) === "beside" && emphasized);
     // Hovered, an alignment or dot brightens too; open, it keeps its colour.
     const lit = emphasized && !selected;
     setShape(entry, {

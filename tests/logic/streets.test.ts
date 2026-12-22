@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import Pbf from "pbf";
 import { alongStreets, type Candidate } from "../../app/components/gl-map/vector/labels";
 import { tileGround } from "../../app/components/gl-map/vector/ground";
-import { groundOrder } from "../../app/lib/ground-look";
 import { evened, isEven, movedLane, pulledEdge, withKind, withNew } from "../../app/lib/lanes-edit";
 import { lanesPainted, osmLanes, turnsOf } from "../../app/lib/osm-lanes";
 import { placeForNew, toCorner, withTakeovers } from "../../app/lib/section-places";
@@ -14,7 +13,9 @@ import { needsArrow } from "../../app/lib/street-draw";
 import { planCrossings, planMesh, planStretches, streetLine, streetTileMesh } from "../../app/lib/street-geometry";
 import { cornerOf } from "../../app/lib/street-mesh";
 import { groundLine, lengthOf, nearest, pointOf, sectionStretches, worldOf } from "../../app/lib/street-line";
-import { sectionPalette, streetPalette } from "../../app/lib/street-look";
+import { sectionPalette, streetPaints, streetPalette, streetZoom } from "../../app/lib/street-look";
+import { palettes } from "../../app/components/map-palette";
+import { deepens, todayRgba } from "../../app/components/street-palette";
 import { isGone } from "../../app/lib/street-gone";
 import { goneRoads, laid, layings, replacedOn } from "../../app/lib/street-replaced";
 import { slotsOf } from "../../app/lib/street-slots";
@@ -224,8 +225,8 @@ test("streets are laid out to scale, their marks kept clear of the streets they 
     expect(east >= mesh.box[0] - 1e-9 && east <= mesh.box[2] + 1e-9 && south >= mesh.box[1] - 1e-9 && south <= mesh.box[3] + 1e-9).toBe(true);
   }
   expect(mesh.box[2] - mesh.box[0]).toBeLessThan(0.03);
-  // The tree, its shadow and its lit side, each one round.
-  expect(mesh.rounds?.ranges.map(({ count }) => count)).toEqual([1, 1, 1]);
+  // The tree, round.
+  expect(mesh.rounds?.ranges.map(({ count }) => count)).toEqual([1]);
   expect(mesh.ranges.map((range) => range.order)).toEqual([...mesh.ranges.map((range) => range.order)].sort((a, b) => a - b));
 
   // A plan's own strips stop for the street that crosses it, a metre clear of it, in two parts then.
@@ -458,19 +459,13 @@ function vectorTile(layers: Record<string, Polygon[]>) {
   return pbf.finish();
 }
 
-test("the ground round the streets: houses once each, no wall along a tile's edge", () => {
+test("the ground round the streets: houses and lawns, on the world, their holes with them", () => {
   const square = (x: number, y: number, side: number) => [[x, y], [x + side, y], [x + side, y + side], [x, y + side]];
-  const ground = (building: Polygon[], landcover: Polygon[] = []) => tileGround("t", 8681, 4764, vectorTile({ building, landcover }));
-  const drawn = ({ meshes }: ReturnType<typeof ground>, paint: keyof typeof groundOrder) =>
-    meshes.reduce((sum, { ranges }) => sum + (ranges.find(({ order }) => order === groundOrder[paint])?.count ?? 0) / 3, 0);
-
-  const plain = ground([{ properties: {}, ring: square(100, 100, 200) }], [{ properties: { class: "grass", subclass: "park" }, ring: square(500, 500, 300) }]);
-  expect([drawn(plain, "house"), drawn(plain, "wall"), drawn(plain, "shadow"), drawn(plain, "lawn")]).toEqual([2, 8, 4, 2]);
-  // Its storeys, mapped apart, lie in its outline.
-  const parts = ground([{ properties: { hide_3d: true }, ring: square(100, 100, 200) }, { properties: {}, ring: square(120, 120, 50) }]);
-  expect(drawn(parts, "house")).toBe(2);
-  // One that runs on into the next tile has no wall along the edge between them.
-  expect(drawn(ground([{ properties: {}, ring: square(-50, 100, 200) }]), "wall")).toBe(6);
+  const { walls, lawns } = tileGround(8681, 4764, vectorTile({ building: [{ properties: {}, ring: square(100, 100, 200) }], landcover: [{ properties: { class: "grass" }, ring: square(500, 500, 300) }, { properties: { class: "sand" }, ring: square(0, 0, 50) }] }));
+  expect([walls.length, lawns.length]).toEqual([1, 1]);
+  const unit = 256 / 2 ** 14 / 4096;
+  expect(walls[0].box[0]).toBeCloseTo(8681 * (256 / 2 ** 14) + 100 * unit, 9);
+  expect(walls[0].box[2] - walls[0].box[0]).toBeCloseTo(200 * unit, 9);
 });
 
 test("a street's name is repeated along it, its ways read as one", () => {
@@ -488,7 +483,15 @@ test("a street's name is repeated along it, its ways read as one", () => {
   expect(new Set(alongStreets([way([[0, 100], [1500, 100]]), way([[1500, 100], [1500, 900]])]).map(({ line }) => line)).size).toBe(2);
 });
 
-test("the map's streets and the section's drawing have the same colours", () => {
+test("a street comes in as the base map draws its road, and deepens to the asphalt that does", () => {
+  const hex = (rgba: Float32Array, paint: (typeof streetPaints)[number]) => `#${[0, 1, 2].map((i) => Math.round(rgba[streetPaints.indexOf(paint) * 4 + i] * 255).toString(16).padStart(2, "0")).join("")}`;
+  for (const tone of ["light", "dark"] as const) {
+    const at = (zoom: number) => hex(todayRgba(tone, zoom, new Float32Array(streetPaints.length * 4)), "asphalt");
+    expect([at(streetZoom.from), at(deepens.to), at(19)]).toEqual([palettes[tone].road, palettes[tone].asphalt, palettes[tone].asphalt]);
+  }
+});
+
+test("a planned street's and the section's drawing have the same colours", () => {
   const css = readFileSync("app/globals.css", "utf8");
   const [light, dark] = css.split("--color-street-walk:").slice(1).map((part) => `--color-street-walk:${part}`);
   for (const [tone, part] of [["light", light], ["dark", dark]] as const)

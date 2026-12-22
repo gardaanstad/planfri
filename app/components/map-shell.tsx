@@ -31,7 +31,9 @@ import type { EngineProps, MapEngine, MapOverlay, MapViewChange } from "./map-ap
 import { worldOf } from "./map-view";
 import { takeWarmed } from "./gl-map/engine";
 import { hasWebGL, maplibreChosen } from "../lib/renderer-choice";
+import { streetZoom } from "../lib/street-look";
 import type { MapLayer } from "./base-style";
+import { useTheme } from "./theme-toggle";
 import PlanfriMap from "./planfri-map";
 
 type Props = Omit<EngineProps, "layer" | "docked" | "openAt" | "onIdle" | "onFail" | "standby"> & {
@@ -52,6 +54,8 @@ type Props = Omit<EngineProps, "layer" | "docked" | "openAt" | "onIdle" | "onFai
    * Kartlag, pressed while it's on.
    */
   modes?: MapOverlay[];
+  /** A button over those, close in: the planned streets or today's. */
+  view?: MapOverlay;
   /** What the statuses' colours and lines mean, in the top-left corner. */
   legend?: boolean;
   /** How far the legend steps in, past what lies over the map's corner. */
@@ -66,6 +70,9 @@ const MapLibreMap = dynamic(() => import("./project-map"), { ssr: false });
 type Engine = "own" | "maplibre";
 /** The engine in use, the one coming up under it to take over, and the one fading away over it once it has. */
 type Engines = { active: Engine; incoming: Engine | null; fading: Engine | null };
+
+/** The zoom the map settles at from which streets are near enough for their code to load: three steps out, so it's there as they come. */
+const streetsNear = streetZoom.from - 3;
 
 /** How long a map coming up to take over is waited for: one that can't come up says so itself then. */
 const takeoverDeadline = 8000;
@@ -85,6 +92,7 @@ export default function MapShell({
   foldCredits = false,
   overlays = noOverlays,
   modes = noOverlays,
+  view,
   legend = false,
   legendOffset,
   legendUncertain = false,
@@ -92,6 +100,7 @@ export default function MapShell({
   ...props
 }: Props) {
   const { initialView = null, onViewChange, onReady, onUserMove, onGestureStart } = props;
+  const theme = useTheme();
   // A drawing map draws on OpenStreetMap's own map, which shows what's being built.
   const [layer, setLayer] = useState<MapLayer>(props.draw ? "osm" : "standard");
   // The zoom the map last settled at, for whether the own renderer draws it.
@@ -273,8 +282,19 @@ export default function MapShell({
       </div>
     );
   };
+  // The overview alone is streets close in: on OpenStreetMap's own map only
+  // a project's planned one shows. What draws them loads as the map nears
+  // them.
+  const [near, setNear] = useState(false);
+  if (!near && zoom >= streetsNear) setNear(true);
+  const given = props.streets;
+  const streets = useMemo(() => {
+    if (!given || !(near || given.open)) return undefined;
+    if (layer === "standard") return given;
+    return given.open || given.plans.length ? { ...given, lanes: false, onPress: undefined } : undefined;
+  }, [given, near, layer]);
   /** What either engine is given alike. */
-  const alike = { ...props, layer, docked, onGestureStart: gesture, onUserMove: userMove };
+  const alike = { ...props, streets, layer, docked, onGestureStart: gesture, onUserMove: userMove };
   const attribution = (layer === "osm" ? osmAttribution : mapAttribution) + (props.transit ? ` · ${enturCredit}` : "");
   const controls = (
     <MapControls
@@ -282,6 +302,7 @@ export default function MapShell({
       onLayer={setLayer}
       overlays={overlays}
       modes={modes}
+      view={view}
       compact={compact}
       draw={props.draw}
       onZoomIn={() => {
@@ -323,7 +344,7 @@ export default function MapShell({
       )}
       {blocked && <MapBlocked docked={docked} />}
       {legend && !compact && !blocked && (
-        <MapLegend offset={legendOffset} uncertain={legendUncertain} streets={Boolean(props.streets?.onPress)} />
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} streets={Boolean(streets?.lanes) && zoom >= streetZoom.from} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
       )}
       {controlsContainer === undefined
         ? controls

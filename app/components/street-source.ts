@@ -1,5 +1,5 @@
 /**
- * OpenStreetMap's streets for Gatebilde, whichever map draws them: the
+ * OpenStreetMap's streets for the map close in, whichever draws it: the
  * zoom-15 tiles (`/api/gater`, lib/street-tiles.ts) the views in use show,
  * and those the map may move on to next. They're read and laid out as meshes
  * in a worker (street-maker.ts), which is told what's wanted as the views
@@ -13,14 +13,12 @@
  * a street: more code than this, and none that it takes to show them.
  */
 import { basemapEnabled } from "../lib/basemap";
-import { groundKeyOf } from "../lib/ground-look";
 import { streetZoom } from "../lib/street-look";
 import type { Box } from "../lib/street-mesh";
 import type { GoneRoad } from "../lib/street-gone";
 import type { Laying } from "../lib/street-replaced";
 import type { StreetTileMesh } from "../lib/street-store";
 import { streetTilesIn, tileKey, tileWorld } from "../lib/street-tiles";
-import type { GroundMesh } from "./gl-map/vector/ground";
 import type { StreetStatus } from "./map-api";
 import type { FromStreets, StreetTilePlace, ToStreets } from "./street-maker";
 
@@ -67,8 +65,6 @@ class StreetSource {
   private round = 0;
   private gone: readonly GoneRoad[] = [];
   private views = new Map<symbol, StreetView | null>();
-  /** The ground under the tiles kept, by the base map's tile: null until it has come. */
-  private grounds = new Map<string, GroundMesh[] | null>();
   /** What was last asked for. */
   private asked = "";
   private listeners = new Set<() => void>();
@@ -124,11 +120,6 @@ class StreetSource {
   /** Every tile's mesh made so far. */
   meshes(): StreetTileMesh[] {
     return [...this.tiles.values()].flatMap(({ mesh }) => mesh ?? []);
-  }
-
-  /** The houses and lawns round them read so far. */
-  surroundings(): GroundMesh[] {
-    return [...this.grounds.values()].flatMap((meshes) => meshes ?? []);
   }
 
   /** The plans that show, for the tiles in `boxes` (world pixels) to be made again without what they take the place of (street-ways.ts works out what that is, and the roads they're instead of). */
@@ -194,24 +185,16 @@ class StreetSource {
     if (this.want(nearestFirst(inView), nearestFirst(ahead)) || version !== this.version || read !== this.read) this.changed();
   }
 
-  /** Asks for tiles to be made, and the ground under those kept; false where that's nothing new. */
+  /** Asks for tiles to be made; false where that's nothing new. */
   private want(tiles: StreetTilePlace[], ahead: StreetTilePlace[]) {
-    const under = new Set(basemapEnabled() ? [...this.tiles.values()].map(groundKeyOf) : []);
-    for (const [key, meshes] of this.grounds) {
-      if (under.has(key)) continue;
-      this.grounds.delete(key);
-      if (meshes) this.version++;
-    }
-    for (const key of under) if (!this.grounds.has(key)) this.grounds.set(key, null);
-    const grounds = [...this.grounds].flatMap(([key, meshes]) => (meshes ? [] : [key]));
-    const asked = [tiles.map(({ key }) => key), ahead.map(({ key }) => key), grounds].join("|");
+    const asked = [tiles.map(({ key }) => key), ahead.map(({ key }) => key)].join("|");
     if (asked === this.asked) return false;
     this.asked = asked;
     this.start(tiles.length);
     // Each to the maker with least to do, and still to that one as the map moves.
     const before = this.askedOf;
     this.askedOf = new Map();
-    const shares = this.makers.map(() => ({ tiles: [] as StreetTilePlace[], ahead: [] as StreetTilePlace[], grounds: [] as string[] }));
+    const shares = this.makers.map(() => ({ tiles: [] as StreetTilePlace[], ahead: [] as StreetTilePlace[] }));
     if (!shares.length) return true;
     for (const [kind, places] of [
       ["tiles", tiles],
@@ -223,8 +206,6 @@ class StreetSource {
         this.askedOf.set(place.key, maker);
         shares[maker][kind].push(place);
       }
-    // Its ground from one that needs it anyway.
-    for (const key of grounds) (shares.find((share) => [...share.tiles, ...share.ahead].some((place) => groundKeyOf(place) === key)) ?? shares[0]).grounds.push(key);
     for (const [i, share] of shares.entries()) this.makers[i]({ type: "want", ...share, ground: basemapEnabled() });
     return true;
   }
@@ -284,12 +265,6 @@ class StreetSource {
   }
 
   private heard(message: FromStreets) {
-    if (message.type === "ground") {
-      if (!this.grounds.has(message.key)) return;
-      this.grounds.set(message.key, message.meshes);
-      this.version++;
-      return this.changed();
-    }
     const tile = this.tiles.get(message.key);
     if (!tile) return;
     if (message.type === "read") {

@@ -2,23 +2,27 @@ import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { statuses, statusOrder } from "../lib/data";
 import { proposedDashes, railDashes } from "./map-projects";
+import type { BaseTone } from "./base-style";
+import { todayPalette } from "./street-palette";
 
 /**
  * What the map's colours and lines mean: a status each, its line as the map
  * draws it (proposed dashed, the rest solid); then the
- * kinds of line, and the forms a project takes, drawn in a neutral grey.
- * The transit layer's key is in its own bar (transit-bar.tsx).
+ * kinds of line, and the forms a project takes, drawn in a neutral grey;
+ * close in, last, the streets' ground. The transit layer's key is in its own bar (transit-bar.tsx).
  */
 export default function MapLegend({
   offset,
   uncertain,
   streets = false,
+  tone,
 }: {
   offset?: { top?: number | string; left?: number | string };
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
-  /** Gatebilde is on: last, what the streets' ground is. */
+  /** Close in, where streets are drawn lane by lane: last, what their ground is. */
   streets?: boolean;
+  tone: BaseTone;
 }) {
   // A sample of a line as the map draws it (see `projectLayers`): a road a
   // double line, a railway a band with dashes down its middle, in the
@@ -170,35 +174,35 @@ export default function MapLegend({
           </span>
         ))}
       </span>
-      {streets && <StreetKey />}
+      {streets && <StreetKey tone={tone} />}
     </div>
   );
 }
 
-/** Gatebilde's key: the streets' ground, as the lanes are drawn on it, and a planned street's outline. */
-function StreetKey() {
+/** The streets' key, close in: their ground as the map draws it, and a planned street, between two lines in its project's colour. */
+function StreetKey({ tone }: { tone: BaseTone }) {
+  const colours = todayPalette[tone];
   const grounds: [string, string][] = [
-    ["Fortau", "bg-street-walk"],
-    ["Sykkelfelt", "bg-street-cycle"],
-    ["Kollektivfelt", "bg-street-bus"],
-    ["Kjørefelt", "bg-street-asphalt"],
-    ["Parkering", "bg-street-parking"],
-    ["Grønt", "bg-street-green"],
+    ["Fortau", colours.walk],
+    ["Sykkelfelt", colours.cycle],
+    ["Kollektivfelt", colours.bus],
+    ["Kjørefelt", colours.asphalt],
+    ["Parkering", colours.parking],
   ];
   return (
     <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-streets="">
-      {grounds.map(([label, fill]) => (
+      {grounds.map(([label, background]) => (
         <span key={label} className="flex items-center gap-2">
-          <span className={cx("h-2.5 w-[26px] shrink-0 rounded-xs ring-1 ring-ink/10 ring-inset", fill)} aria-hidden="true" />
+          <span className="h-2.5 w-[26px] shrink-0 rounded-xs ring-1 ring-ink/15 ring-inset" style={{ background }} aria-hidden="true" />
           {label}
         </span>
       ))}
       <span className="flex items-center gap-2">
-        <span className="h-2.5 w-[26px] shrink-0 border-y border-dashed border-street-wall bg-street-asphalt/15" aria-hidden="true" />
+        <span className="h-2.5 w-[26px] shrink-0 border-y border-dashed" style={{ borderColor: colours.portal }} aria-hidden="true" />
         Tunnel
       </span>
       <span className="flex items-center gap-2">
-        <span className="h-2.5 w-[26px] shrink-0 rounded-xs border-y-2 border-accent bg-street-asphalt/40" aria-hidden="true" />
+        <span className="h-2.5 w-[26px] shrink-0 border-y-2 border-status-planned bg-street-asphalt" aria-hidden="true" />
         Planlagt gate
       </span>
     </span>
