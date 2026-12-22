@@ -38,6 +38,8 @@ export type LogoPick = {
   crop?: [number, number, number, number];
   /** A ground to stand on, for a logo made for a dark one: `#1c2420`. */
   ground?: string;
+  /** The colour its page draws it in, for an SVG that leaves it to the page. */
+  ink?: string;
 };
 export type FoundLogo = LogoPick & {
   /** What it is: "site icon 180×180", "Wikidata: coat of arms". */
@@ -141,10 +143,20 @@ async function fromIcon(bytes: Uint8Array) {
 
 type Pixels = { data: Buffer; width: number; height: number; /** Its own size, if it isn't drawn in lines. */ own?: number };
 
-async function pixels(bytes: Uint8Array): Promise<Pixels> {
+/** An SVG in the colour its page gives it: for `currentColor`, and for what has none. */
+function inked(svg: string, ink: string) {
+  const own = svg.replaceAll(/currentColor/gi, ink);
+  const [root = ""] = own.match(/<svg\b[^>]*>/i) ?? [];
+  return /\sfill=/i.test(root) ? own : own.replace(/<svg\b/i, `<svg fill="${ink}"`);
+}
+
+async function pixels(bytes: Uint8Array, ink?: string): Promise<Pixels> {
   let read = (await fromIcon(bytes)) ?? bytes;
   // An SVG that says it's XML 1.1 is refused for it alone.
-  if (read[0] === 0x3c) read = Buffer.from(Buffer.from(read).toString("utf8").replace(/^<\?xml[^>]*\?>/, ""));
+  if (read[0] === 0x3c) {
+    const svg = Buffer.from(read).toString("utf8").replace(/^<\?xml[^>]*\?>/, "");
+    read = Buffer.from(ink ? inked(svg, ink) : svg);
+  }
   const meta = await sharp(read, { limitInputPixels: false }).metadata();
   const long = Math.max(meta.width ?? 0, meta.height ?? 0);
   if (!long) throw new Error("not a picture sharp can read");
@@ -282,7 +294,7 @@ export type LogoTile = {
 
 /** A logo drawn on its square tile (see above). */
 export async function logoTile(pick: LogoPick): Promise<LogoTile> {
-  let image = await pixels(await fetchBytes(pick.url));
+  let image = await pixels(await fetchBytes(pick.url), pick.ink);
   const issues: string[] = [];
   const whole = { left: 0, top: 0, width: image.width, height: image.height };
   let part = whole;
@@ -511,15 +523,24 @@ export async function findLogos(developer: { slug: string; name: string; website
   const site: FoundLogo[] = [];
   const hosts = new Set<string>();
   for (const website of websites) {
-    const host = new URL(website).host.replace(/^www\./, "");
-    if (hosts.has(host)) continue;
-    hosts.add(host);
-    site.push(
-      ...(await fromSite(website).catch((error) => {
-        failed.push(`${website}: ${because(error)}`);
-        return [];
-      })),
-    );
+    const { origin, host, href } = new URL(website);
+    const name = host.replace(/^www\./, "");
+    if (hosts.has(name)) continue;
+    hosts.add(name);
+    let read = false;
+    // A page that has moved: the site's first one instead.
+    for (const page of new Set([href, `${origin}/`]))
+      try {
+        site.push(...(await fromSite(page)));
+        read = true;
+        break;
+      } catch (error) {
+        failed.push(`${page}: ${because(error)}`);
+      }
+    // A site that shows scripts no pages may still show them its icons.
+    if (!read)
+      for (const path of ["/apple-touch-icon.png", "/favicon.ico"])
+        site.push({ url: `${origin}${path}`, what: "site's icon", source: `${origin}/` });
   }
   const candidates = [...known.logos, ...site].filter(
     (logo, i, all) => !unfree(logo.url) && all.findIndex((other) => other.url === logo.url) === i,

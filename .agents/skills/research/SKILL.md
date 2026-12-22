@@ -353,12 +353,13 @@ Nothing good among the finds: `logos <developer> --site <its own site>`, or
 name the picture yourself: `logo <developer> <url> --source <page>`, with
 `--crop left,top,right,bottom` in percent to take the symbol alone, and
 `--ground <#hex>` for a pale logo made for a dark ground (the colour its own
-site has under it). Add `--out <png>` to look before sending. Take them only
+site has under it), `--ink <#hex>` for one drawn black because its page
+gives it its colour (that colour). Add `--out <png>` to look before sending. Take them only
 from the developer's own pages or Wikimedia Commons, never a logo
 collection, and never draw, recolour or put one together. With none to be
 had, the initials stand: a company set up for one project often has no logo
-of its own, and its owner's isn't its. `logo <developer> --remove` takes
-one away.
+of its own, and its owner's isn't its (a municipality's agency or KF does
+go by the municipality's). `logo <developer> --remove` takes one away.
 
 ## Fields
 

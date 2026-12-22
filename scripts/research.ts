@@ -12,7 +12,7 @@
  *   bun scripts/research.ts inks <url|file> x,y... [--page N]
  *   bun scripts/research.ts photos <page url> [--out <jpg>]
  *   bun scripts/research.ts logos [<developer>...] [--missing] [--site <url>] [--out <png>] [--local]
- *   bun scripts/research.ts logo <developer>=<number>... | <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--out <png>] | <developer> --remove [--local]
+ *   bun scripts/research.ts logo <developer>=<number>... | <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--ink <#hex>] [--out <png>] | <developer> --remove [--local]
  *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
  *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--replace] [--local]
  *   bun scripts/research.ts feedback [--days <n>] [--local]
@@ -62,8 +62,9 @@
  * knows none or another's). `logo` puts the ones picked on Planfri at once
  * (`/api/agent/logos`): by number, several developers in one call, or by a
  * picture's address or file with the page it's from, cropped (`--crop`, in
- * percent) or on a ground of its own (`--ground`), which `--out` only
- * draws, to look at first. `--remove` takes a developer's logo away.
+ * percent), on a ground of its own (`--ground`) or, for an SVG that leaves
+ * its colour to the page, in the one the page gives it (`--ink`), which
+ * `--out` only draws, to look at first. `--remove` takes a developer's logo away.
  *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what breaks the skill's rules, each with what to do: a quote not
@@ -1430,13 +1431,13 @@ async function logosCommand(args: string[]) {
 async function logoCommand(args: string[]) {
   const usage = () => {
     console.error(
-      "Usage: logo <developer>=<number>... | logo <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--out <png>] | logo <developer> --remove",
+      "Usage: logo <developer>=<number>... | logo <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--ink <#hex>] [--out <png>] | logo <developer> --remove",
     );
     process.exit(1);
   };
   const site = await siteFor(args.includes("--local"));
   const developers = await logoDevelopers(site);
-  const names = named(args, ["--source", "--crop", "--ground", "--out"]);
+  const names = named(args, ["--source", "--crop", "--ground", "--ink", "--out"]);
   if (!names.length) usage();
   const picks: { developer: LogoDeveloper; pick: LogoPick | null }[] = [];
   if (args.includes("--remove"))
@@ -1457,6 +1458,7 @@ async function logoCommand(args: string[]) {
     const source = option(args, "--source");
     const crop = option(args, "--crop")?.split(",").map(Number);
     const ground = option(args, "--ground");
+    const ink = option(args, "--ink");
     if (!url || more.length || !source || (crop && (crop.length !== 4 || crop.some(Number.isNaN)))) return usage();
     const blocked = unfree(url) ?? unfree(source);
     if (blocked) {
@@ -1465,7 +1467,7 @@ async function logoCommand(args: string[]) {
     }
     picks.push({
       developer: knownDeveloper(developers, who),
-      pick: { url, source, ...(crop && { crop: crop as LogoPick["crop"] }), ...(ground && { ground }) },
+      pick: { url, source, ...(crop && { crop: crop as LogoPick["crop"] }), ...(ground && { ground }), ...(ink && { ink }) },
     });
   }
   const out = option(args, "--out");
