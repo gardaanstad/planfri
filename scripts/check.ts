@@ -8,7 +8,8 @@
  * 2. Lists the spec lines that mention text this branch removed or changed:
  *    labels, roles' names, `data-*` attributes. Those specs may need updating;
  *    they are not run here.
- * 3. Prints this worktree's preview address (scripts/preview.ts), its dev
+ * 3. Prints this worktree's preview address (scripts/preview.ts): the
+ *    Tailscale one, or this machine's own where there is no Tailscale. Its dev
  *    server started and the map's page compiled meanwhile, so the first look
  *    is quick.
  *
@@ -157,8 +158,8 @@ if (hits.size) {
 const remote = remoteUrl(dir);
 console.log(
   (await preview)
-    ? `\nLocal: ${worktreeUrl(dir)}/${remote ? `\nRemote: ${remote}` : ""}`
-    : `\nLocal: port 3000 is held by an older worktree's Preview; ${worktreeUrl(dir)} works once it stops.`,
+    ? `\nPreview: ${remote || `${worktreeUrl(dir)}/`}`
+    : `\nPreview: port 3000 is held by an older worktree's Preview; ${worktreeUrl(dir)} works once it stops.`,
 );
 
 process.exit(results.every((r) => r.ok) ? 0 : 1);
