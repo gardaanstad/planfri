@@ -9,6 +9,7 @@ import { CommunityProvider } from "../../app/components/community-provider";
 import { UnreadProvider } from "../../app/components/unread-provider";
 import ExplorerShell from "../../app/components/explorer-shell";
 import UsernamePrompt from "../../app/components/username-prompt";
+import { DayContext } from "../../app/components/relative-time";
 import NotFound from "./not-found";
 import { decodeList, type WireList } from "../../app/lib/project-wire";
 import type { CommunityData } from "../../app/lib/community";
@@ -32,6 +33,8 @@ export type ExploreProps = {
   /** The full record of the page's project, which the list leaves short. */
   records?: ComponentProps<typeof CommunityProvider>["initialRecords"];
   mobileHint: boolean;
+  /** The day it is in Norway as the page is drawn (see `DayContext`). */
+  day: string;
   /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
   reading?: boolean;
   /** The page everyone shares, kept by the CDN (see `lib/shared-page.ts`). */
@@ -61,13 +64,15 @@ export default function ExplorePage(props: ExploreProps) {
       live={props.live}
     >
       <UnreadProvider initialUnread={props.unread} initialUserId={props.member}>
-        <ExplorerShell
-          mobileHint={props.mobileHint}
-          reading={props.reading}
-          routeProject={props.routeProject}
-          notFound={props.notFound}
-          still={props.still}
-        />
+        <DayContext value={props.day}>
+          <ExplorerShell
+            mobileHint={props.mobileHint}
+            reading={props.reading}
+            routeProject={props.routeProject}
+            notFound={props.notFound}
+            still={props.still}
+          />
+        </DayContext>
         {props.notFound && <NotFound />}
         <UsernamePrompt />
       </UnreadProvider>

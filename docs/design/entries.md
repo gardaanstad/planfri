@@ -29,7 +29,8 @@ its initials on a tone, `DeveloperMark`: the logo on a square tile of its
 own, white or its own ground, the same in both themes; a category's
 icon); one muted line of what it is and what holds it (a city's county, a
 subcategory's main), dots between, none for a list or Tall, whose title
-says it; how its projects stand (`StatusShare`: a bar shared out in the
+says it; a place's "Følg Oslo" / "Følger Oslo" (`FollowPlace`, a
+`keptButton` with a bell), for alerts of what's new there; how its projects stand (`StatusShare`: a bar shared out in the
 statuses' colours, from proposed to done, and under it each one's dot, how
 many and its name, two by two where narrow); its figures
 (`FigurePlate`: two side by side, of three the first across both): what
@@ -44,8 +45,8 @@ neither listing itself); its projects with their timelines
 they scroll; and a quiet foot linking the lists.
 
 **Lesemodus** (`reading-mode.tsx`) is the quicker, lighter way through
-them, never the default: switched on from an entry's or project's header
-(`BookOpen`), the account's card or the settings, it's a plain page. One
+them, never the default: switched on from an entry's header
+(`BookOpen`), a project's ⋯ menu, the account's card or the settings, it's a plain page. One
 bar across the top (`data-reading-nav`, under a hairline): the mark and
 name, the search (its results over whatever is open), then "Vis kartet",
 Lagret, Varsler, the settings and the account; no card under the sheet,

@@ -49,6 +49,7 @@ import DeveloperMark from "./developer-mark";
 import DriftTable from "./drift-table";
 import EntrySections, { SectionHead } from "./entry-sections";
 import FigurePlate, { type PlateFigure } from "./figure-plate";
+import { FollowPlace } from "./follow-place";
 import { PanelHeader, PanelHeaderButton } from "./panel";
 import { readingLabel, useReading } from "./reading-mode";
 import ProjectTimelines from "./project-timelines";
@@ -531,6 +532,7 @@ export default memo(function EntryPanel({
             <Dotted items={lead} />
           </p>
         )}
+        {entry.kind === "place" && !reading && <FollowPlace place={entry.title} className="mt-3" />}
         {own && rows.length > 0 && <StatusShare projects={rows} className="mt-4" />}
 
         {drift && drift.length > 0 && <FigurePlate figures={drift} className="mt-5" />}

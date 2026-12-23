@@ -216,6 +216,9 @@ pressing anywhere in the run is on one of them.
 | `textButton`          | Accent text, 44px, underlines on hover                  |
 | `textLink`            | Inline link in text: faint underline that darkens       |
 | `pillButton`          | Outlined pill, 36px, `text-ui`: a project's actions, beside filter pills |
+| `keptButton`          | `pillButton` for something kept on or off (Lagre, Følg Oslo): on, its icon in the accent, a bookmark filled, and its label says so ("Lagret", "Følger Oslo"), its tooltip what pressing does |
+| `answerPill`          | `pillButton` on the paper, for a choice in a box on a wash (the question's "Ja") |
+| `keyHint`             | The keys that do what a control does, at its end ("Ctrl K"); for a fine pointer alone |
 | `iconButton`          | 44px, borderless, muted icon                            |
 | `tileCell`, `cellWash`, `tileButton` | A control in a tile or the sidebar's bar and foot: its hit area its cell, a 36px `rounded-lg` wash under the pointer |
 | `segmentedOption`     | Two or three options side by side (Prosjekt / Program): the chosen one a raised pill in a `surface-muted` track (`segmentedFrame`); `SegmentedChoice` is the whole control, with the arrows' stepping |
@@ -361,8 +364,8 @@ variant); never use `@media (hover)` by hand.
   projects): a switch (`SwitchTrack`) at the row's end, in menus and
   drawers alike. Never a check.
 - **A state an action toggles** (saving): in menus and sheets the label
-  says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark. On a
-  card, the save toggle may name its state ("Lagret", accent, icon filled),
+  says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark. A
+  `keptButton`, and a card's save toggle, name the state ("Lagret", accent, icon filled),
   its tooltip saying what pressing does.
 - **Settings rows** (Innstillinger): one setting per row, 48px, its name
   in `text-body`, its control at the end: a segmented control (`segmentedFrame`,

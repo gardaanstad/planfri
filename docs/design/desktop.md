@@ -44,7 +44,10 @@
   Where the chips don't fit, they scroll sideways (the wheel too) and fade
   out 16px short of the sort, no rule between; with room for all, no fade. The search is
   its own part of the bar: washed faintly under the pointer and a step more
-  while typing. Escape empties it, then leaves it.
+  while typing. Escape empties it, then leaves it. "/" or Ctrl K (⌘K) goes to
+  it from anywhere, over an open panel too, on a sheet of its own over the
+  panels; the keys stand at its end (`keyHint`) while it's empty and not in
+  use, but in a narrow sidebar.
 - **Search results** take the list's place under the bar as soon as
   something is typed (`SearchResults`): "Steder", the places "Sted" offers,
   each with its county and count, which go there as "Sted" does, then
@@ -69,6 +72,11 @@
   search as it was. The search reads words in any order, ignores
   accents (Tromso, Alesund) and, when a word matches nothing, allows a
   typo (`lib/search.ts`; the list and "Last ned data" match the same way).
+  Words for where a project stands or when ("under bygging", "på is",
+  "ferdig 2027", "byggestart 2028", "forsinket", "dyrere") hold for the
+  projects of which they're true (`lib/search-facts.ts`), the largest first,
+  and the heading says how they were read ("Prosjekter · Under bygging ·
+  Ferdig 2027").
 - The **foot** is 52px, its controls 8px in from its edges. At its start,
   the avatar and name, washed under the pointer in a 36px box rounded
   concentric with the card's corner (`rounded-md`, 14px less 8); it opens a card up from it previewing one's profile
@@ -84,7 +92,8 @@
   its icon filled while it shows, a second press leaving it. Varsler puts
   an accent dot on the bell while there's something new and opens an inbox
   up from it (`AlertsPopover`, built as `FilterPopover` is): a row opens
-  its project and closes it. The alerts are fetched as the pointer comes
+  its project and closes it. What it tells is under
+  [Alerts](account.md#alerts). The alerts are fetched as the pointer comes
   to the bell, so it opens at its full height. Innstillinger's menu holds,
   top to bottom, the list's view (see [the view
   switch](README.md#selected-pressed-set)), Tegnforklaring, Mørk modus and
@@ -124,8 +133,9 @@
 - **A project's header** is a panel's (`PanelHeader`'s build, in
   `project-post-header.tsx`): floating over its scroll, the title wrapping
   to three lines (a longer one is set a size down, `text-title`, on four
-  at most: `data-long`), then save (a bookmark; on phones, in the ⋯
-  sheet instead), ⋯ and ✕,
+  at most: `data-long`), then save by its name ("Lagre", "Lagret":
+  `keptButton`, its icon alone in a narrow sidebar; on phones a bookmark
+  beside ⋯), as it's what brings one back, ⋯ (Lesemodus in it) and ✕,
   staying at the top as the title wraps.
 - One's own profile edits in place in its panel: a "Rediger profil" view
   with back, wherever the profile was opened from.

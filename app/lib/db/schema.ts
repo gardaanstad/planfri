@@ -234,16 +234,22 @@ export const alert = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
-    projectId: text("project_id")
-      .notNull()
-      .references(() => project.id, { onDelete: "cascade" }),
-    /** What it is about, by kind: a reply's comment id. */
+    /** None for a suggested project turned down: there's none to open. */
+    projectId: text("project_id").references(() => project.id, {
+      onDelete: "cascade",
+    }),
+    /**
+     * What it is about, by kind: a reply's comment, a suggestion, or the
+     * save that changed the project.
+     */
     subjectId: text("subject_id").notNull(),
     /** Who caused it, if anyone; their alerts go with their account. */
     actorId: text("actor_id").references(() => user.id, {
       onDelete: "cascade",
     }),
     milestone: integer("milestone").notNull().default(0),
+    /** What it says besides, by kind: a figure before and after, say. */
+    data: text("data", { mode: "json" }).$type<import("../alerts").AlertData>(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     /** Shown in the opened list: no longer on the badge. */
     seenAt: integer("seen_at", { mode: "timestamp_ms" }),
@@ -259,6 +265,26 @@ export const alert = sqliteTable(
     ),
     index("alert_user_idx").on(t.userId, t.createdAt),
     index("alert_subject_idx").on(t.subjectId),
+    // The unseen ones a new change is told with, and those a project's going takes.
+    index("alert_project_idx").on(t.projectId),
+  ],
+);
+/**
+ * Places a member follows, by the name the site lists each under
+ * (`lib/places.ts`): new projects there, and those that move on, alert them.
+ */
+export const placeFollow = sqliteTable(
+  "place_follow",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    place: text("place").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.place] }),
+    index("place_follow_place_idx").on(t.place),
   ],
 );
 /** Images moderators upload; served from /api/uploads/[id]. */

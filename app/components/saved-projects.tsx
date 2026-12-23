@@ -9,6 +9,7 @@ import { cx } from "../lib/cn";
 import { sortChoiceFlush, underHeader, panelScroll } from "../lib/ui";
 import ChoiceSelect from "./choice-select";
 import EmptyState from "./empty-state";
+import { FollowedPlaces } from "./follow-place";
 import { PanelHeader } from "./panel";
 import ProjectCard from "./project-card";
 
@@ -83,12 +84,13 @@ export default function SavedProjects({
         data-saved-scroll=""
         data-drawer-scroll
       >
+        <FollowedPlaces className="pt-1 pb-3" />
         {sorted.length === 0 ? (
           <EmptyState
             level={2}
             icon={<Bookmark size={24} />}
             title="Ingen lagrede prosjekter"
-            description="Trykk på bokmerket ved et prosjekt."
+            description="Lagre et prosjekt, så finner du det her og får vite når noe endrer seg."
           />
         ) : (
           <ol aria-label="Lagrede prosjekter" className="relative" data-sheet-rules="">

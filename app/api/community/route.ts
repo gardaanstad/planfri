@@ -8,6 +8,7 @@ import {
   deleteProject,
   readCommunity,
   saveProject,
+  setFollow,
   setSaved,
   throttle,
 } from "@/app/lib/server/community";
@@ -78,6 +79,10 @@ export function POST(request: Request) {
       case "save":
         await setSaved(member.id, body.projectId, body.saved);
         result = { action: "save", projectId: body.projectId, saved: body.saved };
+        break;
+      case "follow":
+        await setFollow(member.id, body.place, body.following);
+        result = { action: "follow", place: body.place, following: body.following };
         break;
       case "comment":
         result = {

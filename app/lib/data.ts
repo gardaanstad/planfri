@@ -2,7 +2,8 @@ export type Status = "proposed" | "planned" | "construction" | "completed";
 // Categories live in their own module; see there for adding or changing one.
 export * from "./categories";
 import type { Category } from "./categories";
-import { osloDay } from "./consultations";
+import { monthNames, osloDay } from "./consultations";
+import type { CheckSilence } from "./project-checks";
 import type { Junction } from "./junction";
 import type { CrossSection } from "./street";
 import { insidePolygon } from "./geometry";
@@ -237,6 +238,12 @@ export type Project = {
    */
   contributors?: string[];
   /**
+   * When someone last looked its facts over and found them right (a moment),
+   * and the questions of its page a moderator has settled. Added on read
+   * from Ettersyn's "Godkjenn", never stored with it.
+   */
+  looked?: { at?: string; settled?: CheckSilence[] };
+  /**
    * Its page's address after `/prosjekt/`, from its title. Set by the
    * server, kept in a column of its own and added on read; none on a
    * project not yet saved. See `lib/db/slugs.ts`.
@@ -255,7 +262,7 @@ export type ListUpdate = Omit<ProjectUpdate, "body" | "sourceUrl"> & {
  * What a project's own page reads, below its first lines, and the list,
  * the map and the filters don't.
  */
-export const recordOnly = ["description", "descriptionSource", "crossSections", "junctions"] as const;
+export const recordOnly = ["description", "descriptionSource", "crossSections", "junctions", "looked"] as const;
 /** A step as the list carries it: where its date is from is the record's. */
 export type ListStep = Omit<PhaseStep, "source">;
 /**
@@ -804,6 +811,11 @@ function dateParts(date: string) {
 export function formatDate(date: string) {
   const { month, day } = dateParts(date);
   return `${day}. ${nbMonthsShort[month - 1]}`;
+}
+/** The day with its month in full, as it reads in a sentence: "18. november". */
+export function formatDayMonth(date: string) {
+  const { month, day } = dateParts(date);
+  return `${day}. ${monthNames[month - 1]}`;
 }
 export function formatDateYear(date: string) {
   const { year, month, day } = dateParts(date);

@@ -12,7 +12,7 @@ import {
 } from "../project-checks";
 import { HttpError } from "./http";
 import { serverNow } from "./clock";
-import { projectSnapshot } from "./project-snapshot";
+import { projectSnapshot, projectsWritten } from "./project-snapshot";
 
 export type Silences = Record<string, CheckSilence[]>;
 
@@ -99,6 +99,7 @@ export async function silenceCheck(
       target: [checkSilence.projectId, checkSilence.check],
       set: values,
     });
+  projectsWritten();
 }
 
 /** Takes a "Ser riktig ut" back. */
@@ -108,4 +109,5 @@ export async function unsilenceCheck(projectId: string, check: CheckId) {
     .where(
       and(eq(checkSilence.projectId, projectId), eq(checkSilence.check, check)),
     );
+  projectsWritten();
 }

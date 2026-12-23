@@ -32,6 +32,22 @@ export const pillButton = [
   "[&>svg]:shrink-0",
 ].join(" ");
 
+/** A `pillButton`'s reach and wash under a finger: 44px, half the 8px to its neighbours. */
+const pillTouch =
+  "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1 pointer-coarse:active:bg-surface-muted";
+/** A `pillButton` on a wash (a notice's box): on the paper, for a finger too. */
+export const answerPill = cx(pillButton, pillTouch, "bg-surface");
+
+/**
+ * `pillButton` for something kept on or off (saving a project, following a
+ * place): on, its icon fills in the accent; its label says it's so.
+ */
+export const keptButton = cx(
+  pillButton,
+  "[&>svg]:text-muted hover:[&>svg]:text-ink aria-pressed:[&>svg]:text-accent",
+  pillTouch,
+);
+
 /**
  * A `ChoiceSelect` as a bare word, not a field: no frame or fill, washed
  * under the pointer, its menu at its end. Add the trigger's height,
@@ -179,6 +195,13 @@ export const lockedCursor = "data-locked:cursor-not-allowed";
  * pixels: a fill on a fractional scale (125%) smears over two.
  */
 export const menuSeparator = "-mx-1.5 my-1.5 h-0 border-t border-border";
+
+/**
+ * The keys that do what a control does, set quietly at its end (the search's
+ * "Ctrl K"): for a fine pointer alone, where there's a keyboard.
+ */
+export const keyHint =
+  "pointer-events-none shrink-0 font-sans text-xs leading-none whitespace-nowrap text-muted pointer-coarse:hidden";
 
 /** A count on an accent pill, such as unseen suggestions. */
 export const countBadge =

@@ -1,7 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 import { cx } from "../lib/cn";
+import { osloDay } from "../lib/consultations";
 import {
   formatDate,
   formatDateYear,
@@ -33,6 +34,23 @@ const getServerNow = () => null;
 /** Current time, ticking each minute; null during SSR and hydration. */
 export function useNow() {
   return useSyncExternalStore(subscribe, getNow, getServerNow);
+}
+
+/**
+ * The day it was in Norway as the server drew the page (`2026-12-23`), sent
+ * with its data: what the page hydrates with, so what hangs on the day (a
+ * list row's news) stands in the first HTML and nothing moves as it comes
+ * alive. A page kept by the CDN may be some days old; the reader's own day
+ * takes over at once.
+ */
+export const DayContext = createContext<string | null>(null);
+
+const getToday = () => osloDay(getNow());
+
+/** Today in Norway; the server's day until hydrated, null where it says none. */
+export function useToday() {
+  const drawn = use(DayContext);
+  return useSyncExternalStore(subscribe, getToday, () => drawn);
 }
 
 type Mode = "auto" | "relative";

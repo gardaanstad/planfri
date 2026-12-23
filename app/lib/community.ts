@@ -21,6 +21,8 @@ export type CommunityData = {
   suggestions: number;
   /** The member's alerts not yet seen in "Varsler": the avatar's badge. */
   alerts: number;
+  /** The places the member follows, by name, the latest last. */
+  follows: string[];
   /** Moderators: projects with a serious issue in Ettersyn. */
   checks?: number;
 };
@@ -35,6 +37,7 @@ export type MutationResult =
     }
   | { action: "vote"; commentId: string; value: number; votes: number }
   | { action: "save"; projectId: string; saved: boolean }
+  | { action: "follow"; place: string; following: boolean }
   | {
       action: "project";
       project: Project;

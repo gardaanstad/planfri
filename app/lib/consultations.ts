@@ -94,7 +94,7 @@ export function openConsultations<P extends ListProject>(
 /** Within this many days of its deadline, a consultation is closing soon. */
 export const closingSoonDays = 7;
 
-const months = [
+export const monthNames = [
   "januar",
   "februar",
   "mars",
@@ -112,7 +112,7 @@ const months = [
 /** "15. januar", with the year when it isn't this one: "15. januar 2028". */
 export function formatDay(day: string, today?: string) {
   const [year, month, date] = day.split("-").map(Number);
-  const text = `${date}. ${months[month - 1]}`;
+  const text = `${date}. ${monthNames[month - 1]}`;
   return today && today.slice(0, 4) === day.slice(0, 4)
     ? text
     : `${text} ${year}`;

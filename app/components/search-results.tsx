@@ -7,7 +7,7 @@ import { type Category, categoryLabels, type ListProject, type Point, projectPla
 import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
 import { parentCategory } from "../lib/landing";
-import { matchRanges, searchOptionId } from "../lib/search";
+import { askedFacts, matchRanges, searchOptionId } from "../lib/search";
 import { quietAction, statusTone } from "../lib/ui";
 import CategoryIcon from "./category-icon";
 import DeveloperMark from "./developer-mark";
@@ -244,6 +244,9 @@ export default function SearchResults({
   }, [active]);
 
   const found = options.length > 0;
+  // What the words asked for besides names, said over the projects found.
+  const facts = askedFacts(query);
+  const projectsHeading = ["Prosjekter", ...facts].join(" · ");
   const row = cx(
     "relative flex cursor-pointer items-center text-left",
     mobile
@@ -393,8 +396,8 @@ export default function SearchResults({
         return (
           <Fragment key={option.key}>
             {headingOf(before) !== headingOf(option) && (
-              <div aria-hidden="true" className={heading}>
-                Prosjekter
+              <div aria-hidden="true" className={heading} data-search-facts={facts.length || undefined}>
+                {projectsHeading}
               </div>
             )}
             <div

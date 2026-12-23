@@ -10,6 +10,7 @@ export type LoginIntent =
   | { type: "comment"; projectId: string }
   | { type: "tip"; projectId: string }
   | { type: "edit"; projectId: string }
+  | { type: "follow"; place: string }
   /** Account settings, after confirming the Google account again. */
   | { type: "account" };
 

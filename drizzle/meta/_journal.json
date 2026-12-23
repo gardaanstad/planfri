@@ -134,6 +134,13 @@
       "when": 1798200000000,
       "tag": "0018_developer_logos",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798300000000,
+      "tag": "0019_place_follows",
+      "breakpoints": true
     }
   ]
 }

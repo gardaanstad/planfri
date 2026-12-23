@@ -1563,3 +1563,83 @@ test("an agent uploads photos, the same picture once, and adds them to a project
   const saved = await readProject(request, project.id);
   expect(saved).toMatchObject({ image: src, imageCredit: "Bane NOR", imageSource: "https://www.banenor.no/nordby/", imageDate: "2024" });
 });
+
+test("a project whose date is up asks whoever reads it, and the answer comes back to them", async ({
+  page,
+  context,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const moderator = await newModerator();
+  const person = await member({ username: uniqueName() });
+  const project = {
+    ...apart(seedProjects[0]),
+    id: `asked-${randomUUID().slice(0, 8)}`,
+    ...phased({ status: "construction", year: "2024", phaseDates: { construction: "2020" } }),
+  };
+  await createProject(request, project, moderator);
+  const path = await addressOf(project.id);
+  const box = page.locator("[data-project-question]");
+  // A guest sees it, and is asked to log in to answer.
+  await page.goto(path);
+  await expect(box).toContainText("Ferdig var ventet 2024");
+  await box.getByRole("button", { name: "Ja", exact: true }).click();
+  await expect(page.locator(".toast")).toContainText("logget inn for å svare");
+
+  await signIn(context, person);
+  await page.goto(path);
+  await expect(box.getByRole("heading")).toHaveText("Er det ferdig?");
+  await box.getByRole("button", { name: "Ikke ennå" }).click();
+  await expect(box.getByRole("heading")).toHaveText("Når ventes det ferdig?");
+  const year = box.getByRole("button", { name: /^20\d\d$/ }).last();
+  const due = (await year.textContent())!;
+  await year.click();
+  // A source is optional, but has to be one.
+  await box.getByLabel("Lenke til kilden, om du har en").fill("tull");
+  await box.getByRole("button", { name: "Send svaret" }).click();
+  await expect(box.getByRole("alert")).toHaveText("Bruk en https-lenke som kilde");
+  await box.getByLabel("Lenke til kilden, om du har en").fill("example.org/ferdig");
+  await shot(page, "project-question");
+  await box.getByRole("button", { name: "Send svaret" }).click();
+  await expect(box).toContainText("En moderator ser over svaret");
+  // Answered here, it isn't asked again.
+  await page.reload();
+  await expect(page.locator("[data-freshness]")).toBeVisible();
+  await expect(box).toHaveCount(0);
+
+  const [sent] = (await lists(request, person)).mine;
+  expect(sent).toMatchObject({ kind: "correction", status: "pending", note: `Er det ferdig? Ikke ennå, ventes ${due}. Kilde: https://example.org/ferdig` });
+  const review = (data: Record<string, unknown>) => mutation(request, "/api/suggestions", data, moderator);
+  expect((await review({ action: "approve", id: sent.id })).ok()).toBe(true);
+  // A new project turned down has no page to open: its name and why.
+  const own = { ...apart(seedProjects[0]), id: "forslag" };
+  expect((await mutation(request, "/api/suggestions", { action: "submit", suggestion: { kind: "project", project: own } }, person)).status()).toBe(201);
+  const [idea] = (await lists(request, person)).mine;
+  expect((await review({ action: "reject", id: idea.id, reason: "Finnes alt." })).ok()).toBe(true);
+
+  const alerts = await (await request.get("/api/alerts", { headers: cookieHeaders(person) })).json();
+  expect(alerts.alerts).toMatchObject([
+    { kind: "rejected", projectTitle: own.title, data: { about: "Nytt prosjekt", reason: "Finnes alt." } },
+    { kind: "approved", projectId: project.id, data: { about: "Rettelse" } },
+  ]);
+  expect(alerts.alerts[0].projectId).toBeUndefined();
+  await page.reload();
+  await expect(page.locator("[data-project-plate]")).toContainText(due);
+});
+
+test("a project says when it was last looked over", async ({ page, context, request }) => {
+  const moderator = await newModerator();
+  const project = { ...apart(seedProjects[0]), id: `looked-${randomUUID().slice(0, 8)}`, ...phased({ status: "planned", year: "2040" }) };
+  await createProject(request, project, moderator);
+  await signIn(context, moderator);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(await addressOf(project.id));
+  const line = page.locator("[data-freshness]");
+  await expect(line).toContainText("Sist oppdatert");
+  await line.getByRole("button", { name: "Merk som sjekket" }).click();
+  await expect(line).toContainText("Sist sjekket");
+  // Said today, there's nothing more to say; what changed when is a press away.
+  await expect(line.getByRole("button", { name: "Merk som sjekket" })).toHaveCount(0);
+  await line.getByRole("button", { name: "Historikk" }).click();
+  await expect(page.getByRole("heading", { name: "Historikk" })).toBeVisible();
+});

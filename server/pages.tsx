@@ -47,6 +47,7 @@ import { pageIsPhone, sharedHeaders } from "./shared-page";
 import { stillMarks, stillScript } from "../app/lib/server/map-still";
 import type { ListProject } from "../app/lib/data";
 import { liveUpdates } from "../app/lib/server/live";
+import { osloDay } from "../app/lib/consultations";
 
 export type PageResult = {
   page: PageName;
@@ -249,6 +250,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       records: project && snapshot ? [snapshot.record(project.id)?.project].filter((item) => !!item) : undefined,
       // Phones get the mobile layout in the first HTML, so it doesn't swap after load.
       mobileHint: phone,
+      day: osloDay(Date.now()),
       // Lesemodus, chosen in this browser: rendered so, the map not loaded.
       reading: readingAsked(jar.get(readingCookie)?.value),
       shared: shared || undefined,

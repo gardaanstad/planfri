@@ -4333,3 +4333,25 @@ test.describe("the first visit", () => {
       await shot(page, `welcome-${width}`);
     });
 });
+
+test("the search is a key away over any panel, and knows where projects stand", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const built = seedProjects.find((project) => project.status === "construction")!;
+  await page.goto(await addressOf(built.id));
+  const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  // Out of it, the project is there as it was.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-search-over]")).toHaveCount(0);
+  await expect(page.locator("#project-card-title")).toHaveText(built.title);
+
+  await page.keyboard.press("Control+k");
+  await search.fill("under bygging");
+  const results = page.locator("[data-search-results]");
+  await expect(results.locator("[data-search-facts]")).toHaveText("Prosjekter · Under bygging");
+  const found = results.locator("[data-search-project]");
+  await expect(found.first()).toBeVisible();
+  for (const row of await found.all()) await expect(row).toContainText("Under bygging");
+  await shot(page, "search-facts");
+});

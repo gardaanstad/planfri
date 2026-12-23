@@ -335,6 +335,12 @@ export const mutationSchema = z.discriminatedUnion("action", [
     saved: z.boolean(),
   }),
   z.object({
+    action: z.literal("follow"),
+    /** A place by the name the site lists it under (`lib/places.ts`). */
+    place: z.string().min(1).max(60),
+    following: z.boolean(),
+  }),
+  z.object({
     action: z.literal("vote"),
     commentId: id,
     value: z.union([z.literal(-1), z.literal(0), z.literal(1)]),

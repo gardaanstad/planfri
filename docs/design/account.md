@@ -28,3 +28,25 @@
   `rounded-[14px]`, `shadow-control`. Beside a page to read with room for
   it (`xl`), the card stays put and the page starts level with it;
   otherwise it scrolls away with the page.
+
+## Alerts
+
+**Varsler** tells a member what they'd come back for, a kind each in
+`alertKinds` (`lib/alerts.ts`), written with what caused it
+(`lib/server/alerts.ts`):
+
+- **A saved project** (or a section of a saved programme) that stands
+  somewhere new, whose finish year moves or whose budget does: the headline
+  says what it came to ("Utsatt til 2030", "Lagt på is"), the line under it
+  from what ("Planlagt ferdig 2029 → 2030 (+1 år)"). Saving says so in its
+  tooltip.
+- **A place followed**: a project new there, or one there that stands
+  somewhere new, its quiet line saying why it's told ("Du følger Oslo").
+  History filled in (dated over a year back) is no news.
+- **What they sent in**, approved or turned down, with the moderator's words.
+- **A reply** to their comment.
+
+Nobody is told of what they did themselves. Changes of one kind not yet seen
+are told as one, from what it was before the first to what it is now, and not
+at all if it's back where it was. Lagret heads its list with the places
+followed ("Du følger", a `tag` each, its ✕ to stop).

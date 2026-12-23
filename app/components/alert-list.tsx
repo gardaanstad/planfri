@@ -153,7 +153,8 @@ export default function AlertList({
   const open = useCallback(
     (alert: Alert) => {
       if (!alert.read) markRead(alert.id);
-      onOpen(alert.projectId, alertKind(alert.kind).target(alert));
+      // A suggested project turned down has nowhere to go: it's only read.
+      if (alert.projectId) onOpen(alert.projectId, alertKind(alert.kind).target(alert));
     },
     [markRead, onOpen],
   );
@@ -220,8 +221,7 @@ export default function AlertList({
             level={2}
             icon={<Bell size={24} />}
             title="Ingen varsler ennå"
-            // Replies are the only kind there is (`alertKinds`).
-            description="Svar på kommentarene dine vises her."
+            description="Lagre et prosjekt eller følg et sted, så får du vite når noe endrer seg."
           />
         ) : (
           <>
@@ -303,6 +303,8 @@ const AlertRow = memo(function AlertRow({
   const quote = kind.quote?.(alert);
   const fresh = !alert.read;
   const said = [headline.actor, headline.text].filter(Boolean).join(" ");
+  const { projectId } = alert;
+  const hover = (on: boolean) => projectId && onHover?.(projectId, on);
   return (
     <li
       className={cx(
@@ -314,15 +316,15 @@ const AlertRow = memo(function AlertRow({
       data-alert-kind={alert.kind}
       data-unread={fresh || undefined}
       onPointerEnter={(e) => {
-        if (e.pointerType === "mouse") onHover?.(alert.projectId, true);
+        if (e.pointerType === "mouse") hover(true);
       }}
       onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") onHover?.(alert.projectId, false);
+        if (e.pointerType === "mouse") hover(false);
       }}
       onFocus={(e) => {
-        if (keyboardFocused(e.target)) onHover?.(alert.projectId, true);
+        if (keyboardFocused(e.target)) hover(true);
       }}
-      onBlur={() => onHover?.(alert.projectId, false)}
+      onBlur={() => hover(false)}
     >
       <button
         type="button"

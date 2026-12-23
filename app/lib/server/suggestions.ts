@@ -37,6 +37,8 @@ import { readAgentChange } from "../agent-project";
 import { joinNames } from "../raw-input";
 import { fields } from "../project-draft";
 import { publishAgent } from "./agent-publish";
+import { suggestionAlert } from "./alerts";
+import { silenceCheck } from "./project-checks";
 import { projectSnapshot } from "./project-snapshot";
 import { selfPublished } from "./self-published";
 import { findProject, saveProject, throttle } from "./community";
@@ -247,8 +249,12 @@ export async function submitAgentSuggestion(input: {
   };
   // A change that changes nothing would only cost a moderator a look.
   const changed = await changes(input.raw);
-  if (changed?.length === 0)
+  if (changed?.length === 0 && projectId) {
+    // But it has been looked into, and stands: its page says when.
+    await ensureAgentUser();
+    await silenceCheck(agentUserId, projectId, "stale");
     throw new HttpError(422, "Planfri har alt dette forslaget sier; det er ikke sendt.");
+  }
   /** What it changes, by the editor's names for the fields. */
   const changing = changed && { changes: changed.map((id) => fields[id].label.toLowerCase()) };
   // One suggestion per project from the agent at a time: a second waiting
@@ -374,7 +380,13 @@ export async function rejectSuggestion(
   id: string,
   reason: string,
 ) {
-  await claim(id, reviewerId, "rejected", reason);
+  const row = await claim(id, reviewerId, "rejected", reason);
+  await suggestionAlert(getDb(), row, {
+    approved: false,
+    projectId: row.projectId,
+    at: row.reviewedAt ?? serverNow(),
+    reason,
+  });
 }
 
 export async function approveSuggestion(
@@ -421,6 +433,11 @@ async function apply(
   // Photo credits are the one place the data model names a contributor.
   const credit = author?.username ? `@${author.username}` : undefined;
   const data = row.data;
+  /** Tells the member it's approved, in the batch that saves the project. */
+  const approved = (projectId: string, updateId?: string) => {
+    const alert = suggestionAlert(getDb(), row, { approved: true, projectId, at: serverNow(), updateId });
+    return alert ? [alert] : [];
+  };
   if (row.kind === "agent") {
     // The moderator has already saved the project from it in the editor.
     const projectId = input.projectId ?? row.projectId;
@@ -446,6 +463,7 @@ async function apply(
     // A new project brings its programme, or a programme its sections.
     await saveProject(projectSchema.parse(next) as Project, true, by, true, [
       record(row, { projectId: next.id }),
+      ...approved(next.id),
     ]);
     await publishUploads(projectImages(next));
     return;
@@ -494,6 +512,7 @@ async function apply(
             applied: Object.keys(changes) as CorrectionKey[],
           },
         }),
+        ...approved(current.id),
       ],
       current.updated,
     );
@@ -522,7 +541,7 @@ async function apply(
       false,
       by,
       false,
-      [record(row, { data: { ...data, updateId } })],
+      [record(row, { data: { ...data, updateId } }), ...approved(current.id, updateId)],
       current.updated,
     );
     if (data.image) await publishUploads([data.image]);

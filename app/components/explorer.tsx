@@ -235,6 +235,7 @@ import {
   keyboardFocused,
   countBadge,
   cellWash,
+  keyHint,
   cellWashHeld,
   cellWashLabel,
   mapTile,
@@ -559,6 +560,23 @@ const alertsBadge = cx(
   countBadge,
   "absolute -top-1.5 -right-2 box-content border-2 border-surface",
 );
+const noKeys = () => () => {};
+/** The keys that open the search, at its field's end while there's nothing in it; none until it's known which this machine has. */
+function SearchKey() {
+  const keys = useSyncExternalStore(
+    noKeys,
+    () => (/Mac|iP/.test(navigator.platform) ? "⌘ K" : "Ctrl K"),
+    () => null,
+  );
+  return (
+    keys && (
+      <kbd className={cx(keyHint, "mr-3 narrow:hidden")} aria-hidden="true" data-search-key="">
+        {keys}
+      </kbd>
+    )
+  );
+}
+
 /** The avatar's name: "Konto (2 nye varsler)". */
 function accountLabel(alerts: number) {
   return `Konto${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt varsel" : "nye varsler"})` : ""}`;
@@ -1650,12 +1668,14 @@ export default memo(function Explorer({
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       lastKey.current = event.key;
-      if (
+      // "/", but where one is written, or ⌘K and Ctrl K from anywhere.
+      const command =
+        event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      const slash =
         event.key === "/" &&
         !(event.target instanceof HTMLInputElement) &&
-        !(event.target instanceof HTMLTextAreaElement) &&
-        !document.querySelector(overlaysOpen)
-      ) {
+        !(event.target instanceof HTMLTextAreaElement);
+      if ((command || slash) && !document.querySelector(overlaysOpen)) {
         event.preventDefault();
         slashSearch();
       }
@@ -1852,8 +1872,8 @@ export default memo(function Explorer({
     ...(editorOpen && user ? ["editor" as const] : []),
   ];
   const topLayer = liveLayers.at(-1) ?? null;
-  // Desktop beside the map: the search over an entry on top, from its
-  // header's Søk or "/", in a sheet of its own over the panels (the
+  // Desktop beside the map: the search over the panel on top, from an
+  // entry's Søk, "/" or ⌘K, in a sheet of its own over the panels (the
   // sidebar's own is under them).
   const [searchOverState, setSearchOver] = useState(false);
   const searchOver = searchOverState && !reading && !isMobile;
@@ -1862,7 +1882,8 @@ export default memo(function Explorer({
     searchRef.current?.focus({ preventScroll: true });
   }, []);
   const slashSearch = useEffectEvent(() => {
-    if (!isMobile && !reading && topLayer === "entry") openSearchOver();
+    // Not over a new project half filled in.
+    if (!isMobile && !reading && topLayer && topLayer !== "editor") openSearchOver();
     else openSearch();
   });
   const { layers, exiting, held, setHeld, exited, leaving, rememberTrigger } =
@@ -2731,6 +2752,11 @@ export default memo(function Explorer({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (takeLoginIntent("suggest-project")) setEditorOpen(true);
     if (takeLoginIntent("account")) openProfile("settings");
+    const follow = takeLoginIntent("follow");
+    if (follow)
+      void mutate({ action: "follow", place: follow.place, following: true }).catch((error) =>
+        notify(errorMessage(error, `Kunne ikke følge ${follow.place}.`), { error: true }),
+      );
     const save = takeLoginIntent("save");
     if (!save) return;
     void mutate({
@@ -3160,14 +3186,14 @@ export default memo(function Explorer({
     backToEntry();
     closeSearch(list);
   }
-  /** From the keyboard, the search over an entry gives focus back to the entry's Søk. */
+  /** From the keyboard, the search over a panel gives focus back to an entry's Søk, or the panel's title. */
   function backToEntry() {
     if (!searchOver || !keyboardFocused(document.activeElement)) return;
-    afterPaint(() =>
-      document
-        .querySelector<HTMLElement>("[data-sidebar-layer]:not([inert]) [data-entry-search]")
-        ?.focus({ preventScroll: true }),
-    );
+    afterPaint(() => {
+      const panel = [...document.querySelectorAll("[data-sidebar-layer]:not([inert])")].at(-1);
+      (panel?.querySelector<HTMLElement>("[data-entry-search]") ?? panel?.querySelector<HTMLElement>("h1[tabindex]"))
+        ?.focus({ preventScroll: true });
+    });
   }
   /** ✕: the search emptied, and its results closed. */
   function endSearch() {
@@ -3346,6 +3372,7 @@ export default memo(function Explorer({
         {...searchField}
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none"
       />
+      {!draft && !resultsShown && <SearchKey />}
       {/* While its results show, empty too: the way to close them (over
           an entry, its sheet's arrow is). */}
       {(draft || (resultsShown && !searchOver)) && (
@@ -3754,6 +3781,7 @@ export default memo(function Explorer({
         saved={savedIds.has(project.id)}
         sections={sectionLists.get(project.id)}
         news={news.get(project.id)}
+        otherYear={timeTravel.on}
         onOpen={openListCard}
         onSave={saveCard}
         // Stable, as every callback here: a fresh one would render every row
@@ -3762,7 +3790,7 @@ export default memo(function Explorer({
         onPrefetch={touchCard}
       />
     ),
-    [activity, density, savedIds, sectionLists, news, openListCard, saveCard, hoverCard, touchCard],
+    [activity, density, savedIds, sectionLists, news, timeTravel.on, openListCard, saveCard, hoverCard, touchCard],
   );
   // Desktop: what collapses the sidebar and brings it back. One button over
   // the bar and the corner card alike, each leaving it a 44px square, so it
@@ -4190,7 +4218,7 @@ export default memo(function Explorer({
         initialSection={postTarget.section}
         initialEdit={postTarget.edit}
         initialResearch={postTarget.research}
-        closeOnEscape={!panelClosing && topLayer === "project"}
+        closeOnEscape={!panelClosing && topLayer === "project" && !searchOver}
         closeRef={editsClose}
         onClose={closeOpenPost}
         mobile={isMobile}
@@ -4656,7 +4684,7 @@ export default memo(function Explorer({
     const frame = {
       mobile: isMobile,
       name: layer,
-      active: topLayer === layer,
+      active: topLayer === layer && !searchOver,
       onClose: () => closeLayer(layer),
     };
     switch (layer) {

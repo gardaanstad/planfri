@@ -7,6 +7,7 @@ import { getDb } from "../db/client";
 import {
   alert,
   comment,
+  placeFollow,
   project,
   projectView,
   rateLimit,
@@ -27,7 +28,8 @@ import { HttpError } from "./http";
 import { membershipChanges } from "../programmes";
 import { credit, readCredits } from "./credits";
 import { serverNow } from "./clock";
-import { dropCommentAlerts, replyAlert, unseenAlertsQuery } from "./alerts";
+import { dropCommentAlerts, followAlerts, replyAlert, unseenAlertsQuery } from "./alerts";
+import { findPlace } from "../places";
 import { seriousProjects } from "../project-checks";
 import { checkRows, silencesFrom, silencesQuery, type Silences } from "./project-checks";
 import { projectSnapshot, projectsWritten, type ProjectSnapshot } from "./project-snapshot";
@@ -119,6 +121,8 @@ export type MemberRead = {
   votes: { commentId: string; value: number }[];
   pending: number;
   alerts: number;
+  /** The places they follow, the latest last. */
+  follows: string[];
   silences?: Silences;
   unread?: { comments: CommentRow[]; latest: { projectId: string; latest: string }[] };
 };
@@ -147,13 +151,18 @@ export async function readMember(
           : and(eq(suggestion.status, "pending"), eq(suggestion.userId, userId)),
       ),
     unseenAlertsQuery(userId),
+    db
+      .select({ place: placeFollow.place })
+      .from(placeFollow)
+      .where(eq(placeFollow.userId, userId))
+      .orderBy(placeFollow.createdAt),
   ] as const;
   const more: BatchItem<"sqlite">[] = [
     ...(unread ? [commentsQuery(userId), latestQuery(userId)] : []),
     ...(moderator ? [silencesQuery()] : []),
   ];
   const results = (await db.batch([...core, ...more])) as unknown[];
-  const [views, votes, [pending], [alerts]] = results as unknown as BatchResponse<typeof core>;
+  const [views, votes, [pending], [alerts], follows] = results as unknown as BatchResponse<typeof core>;
   let rest = results.slice(core.length);
   let unreadRows: MemberRead["unread"];
   if (unread) {
@@ -170,6 +179,7 @@ export async function readMember(
     votes,
     pending: pending?.count ?? 0,
     alerts: alerts?.count ?? 0,
+    follows: follows.map((row) => row.place),
     silences: moderator ? silencesFrom(rest[0] as Awaited<ReturnType<typeof silencesQuery>>) : undefined,
     unread: unreadRows,
   };
@@ -211,6 +221,7 @@ export async function readCommunity(
     votes: Object.fromEntries((read?.votes ?? []).map((row) => [row.commentId, row.value])),
     suggestions: read?.pending ?? 0,
     alerts: read?.alerts ?? 0,
+    follows: read?.follows ?? [],
     checks: read?.silences
       ? seriousProjects(
           checkRows(
@@ -361,7 +372,8 @@ export async function findProject(id: string) {
  * project's membership stays as stored, whatever `partOf` and `sections` say.
  * `also` joins the batch: what an approved suggestion records of itself,
  * which credits its member, lands with the revision that tells readers of
- * the projects to read them again (see `projectSnapshot`).
+ * the projects to read them again (see `projectSnapshot`). So do the alerts
+ * to those who follow the project or its place (`followAlerts`).
  *
  * `base` is the `updated` of the record the change was made to: with one, a
  * project someone has saved since is refused (409), and the change is made
@@ -451,6 +463,7 @@ async function writeProject(
   const recorded = await Promise.all(
     saved.map((item) => recordedAfter(item, at, by)),
   );
+  const alerts = await followAlerts(db, { before: existing, after: stored, programmes, by, at });
   const write = (item: Project, index: number) =>
     db
       .update(project)
@@ -471,6 +484,7 @@ async function writeProject(
       write(item, index + 1),
       revisionInsert(db, "edit", item, by, { at }),
     ]),
+    ...alerts,
     ...also,
   ]);
   projectsWritten();
@@ -571,6 +585,16 @@ export async function setSaved(
       target: [projectView.userId, projectView.projectId],
       set: { saved },
     });
+}
+
+/** Follows a place the site lists, or stops. */
+export async function setFollow(userId: string, place: string, following: boolean) {
+  if (!findPlace(place)) throw new HttpError(404, "Stedet finnes ikke.");
+  const db = getDb();
+  if (following)
+    await db.insert(placeFollow).values({ userId, place, createdAt: serverNow() }).onConflictDoNothing();
+  else
+    await db.delete(placeFollow).where(and(eq(placeFollow.userId, userId), eq(placeFollow.place, place)));
 }
 
 export async function addComment(

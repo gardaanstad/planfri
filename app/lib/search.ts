@@ -1,4 +1,5 @@
 import type { ListProject } from "./data";
+import { type FactSubject, type SearchFact, searchFacts } from "./search-facts";
 
 /**
  * What a search matches, and how well: the explorer's list, its suggestions
@@ -14,12 +15,17 @@ import type { ListProject } from "./data";
  * finds Fornebubanen. Small words between the others ("jernbane i
  * vestfold") needn't match, and a road and its number are one word however
  * they're written: "E 6", "rv70" and "Riksvei 70" find E6 and Rv. 70.
+ *
+ * Words that say where a project stands or when ("under bygging", "ferdig
+ * 2027", "forsinket") hold for the projects of which they're true, besides
+ * those they're found in: see `lib/search-facts.ts`.
  */
 
 type Searchable = Pick<
   ListProject,
   "id" | "title" | "city" | "district" | "categories" | "developer"
->;
+> &
+  FactSubject;
 
 type Field = {
   /** Its words, folded, with a space between. */
@@ -202,6 +208,28 @@ function quality(field: Field, token: string, typos: boolean) {
 
 export type SearchHit<T> = { item: T; score: number };
 
+/** What each part of a query asks: a word to find, or a fact (or its words, side by side). */
+type Asked = { token: string; fact?: SearchFact };
+
+/** A query's parts: its facts, and each of its other words but the small ones. */
+function askedOf(query: string): Asked[] {
+  const { words, tokens } = queryWords(query);
+  const facts = searchFacts(words);
+  if (!facts.length) return tokens.map((token) => ({ token }));
+  const asked: Asked[] = [];
+  for (let at = 0; at < words.length; ) {
+    const fact = facts.find(({ from }) => from === at);
+    if (fact) asked.push({ token: words.slice(fact.from, fact.to).join(" "), fact });
+    else if (!smallWords.has(words[at])) asked.push({ token: words[at] });
+    at = fact ? fact.to : at + 1;
+  }
+  return asked;
+}
+
+/** What a query asks for besides names, as the results say it was read: "Under bygging", "Ferdig 2027". */
+export const askedFacts = (query: string) =>
+  searchFacts(queryWords(query).words).map((fact) => fact.label);
+
 /**
  * Everything in the index matching `query`, best first (then by title), or
  * null for a query with no words, which narrows nothing.
@@ -210,43 +238,45 @@ export function searchProjects<T extends Searchable>(
   index: SearchIndex<T>,
   query: string,
 ): SearchHit<T>[] | null {
-  const { words, tokens } = queryWords(query);
-  if (!tokens.length) return null;
+  const asked = askedOf(query);
+  if (!asked.length) return null;
   const typed = query.trim().toLocaleLowerCase("nb");
-  const phrase = words.join(" ");
-  // Each token's best match in each entry, without typos first.
-  const strict = index.map((entry) =>
-    tokens.map((token) =>
-      Math.max(...entry.fields.map((field) => quality(field, token, false) * field.weight)),
-    ),
-  );
-  // A token nothing matches as typed is tried again with typos allowed.
-  const typo = tokens.map(
-    (token, t) => token.length >= 4 && strict.every((row) => row[t] === 0),
-  );
-  const hits: SearchHit<T>[] = [];
+  const phrase = queryWords(query).words.join(" ");
+  const several = phrase.includes(" ");
+  const best = (entry: Entry<T>, token: string, typos: boolean) =>
+    Math.max(...entry.fields.map((field) => quality(field, token, typos) * field.weight));
+  // How well each part matches each entry, without typos first.
+  const strict = index.map((entry) => asked.map(({ token }) => best(entry, token, false)));
+  // A word nothing matches as typed is tried again with typos allowed, and
+  // one only begun ("under byg") taken for the fact it begins.
+  const unfound = asked.map((_, part) => strict.every((row) => row[part] === 0));
+  const hits: (SearchHit<T> & { size: number })[] = [];
   index.forEach((entry, e) => {
     let score = 0;
-    for (let t = 0; t < tokens.length; t++) {
-      let best = strict[e][t];
-      if (!best && typo[t])
-        best = Math.max(
-          ...entry.fields.map((field) => quality(field, tokens[t], true) * field.weight),
-        );
-      if (!best) return;
+    for (const [part, { token, fact }] of asked.entries()) {
+      let found = strict[e][part];
+      // True of it: it counts, under the projects named so.
+      if (!found && fact) found = (!fact.begun || unfound[part]) && fact.holds(entry.item) ? 1 : 0;
+      else if (!found && unfound[part] && token.length >= 4) found = best(entry, token, true);
+      if (!found) return;
       // A word of the title typed in full ranks above one it only begins.
-      score += best + (entry.fields[0].words.includes(tokens[t]) ? 2 : 0);
+      score += found + (entry.fields[0].words.includes(token) ? 2 : 0);
     }
     // The words together, as written, in the title.
     const title = entry.fields[0];
     if (title.text === phrase) score += 12;
     else if (title.text.startsWith(phrase)) score += 6;
-    else if (words.length > 1 && title.text.includes(phrase)) score += 3;
+    else if (several && title.text.includes(phrase)) score += 3;
     if (title.plain.includes(typed)) score += 1;
-    hits.push({ item: entry.item, score });
+    hits.push({ item: entry.item, score, size: entry.item.budget ?? 0 });
   });
+  // Asked for by facts, the largest first: a name says nothing of those.
+  const byFact = asked.some(({ fact }) => fact);
   return hits.sort(
-    (a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title, "nb"),
+    (a, b) =>
+      b.score - a.score ||
+      (byFact ? b.size - a.size : 0) ||
+      a.item.title.localeCompare(b.item.title, "nb"),
   );
 }
 
@@ -293,7 +323,8 @@ export function searchNames(names: string[], query: string): string[] {
  * `text`, in order and merged. A word matched only by a typo isn't marked.
  */
 export function matchRanges(text: string, query: string): [number, number][] {
-  const { tokens } = queryWords(query);
+  // Not a fact's words: "under" says nothing in "Undersjøisk".
+  const tokens = askedOf(query).flatMap(({ token, fact }) => (fact ? [] : token));
   if (!tokens.length) return [];
   const { text: folded, at } = foldMapped(text);
   const ranges: [number, number][] = [];

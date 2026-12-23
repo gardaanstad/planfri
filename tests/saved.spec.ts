@@ -3,16 +3,23 @@ import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
 import type { Unread } from "../app/lib/unread";
 import type { AlertPage } from "../app/lib/alerts";
+import type { Project } from "../app/lib/data";
 import { alert } from "../app/lib/db/schema";
+import { moveTo } from "../app/lib/timeline";
 import {
   addressOf,
+  apart,
   cookieHeaders,
+  createProject,
   db,
+  dueIn,
   expect,
   member,
   mutation,
+  newModerator,
   openAccountPlace,
   openSaved,
+  phased,
   shot,
   signIn,
   test,
@@ -358,6 +365,101 @@ test("a reply alerts the author of what it answers, once, and goes with its subj
     read: false,
   });
   expect((await request.get("/api/alerts")).status()).toBe(401);
+});
+
+test("those who saved a project, or follow its place, hear once how it moves on", async ({
+  page,
+  context,
+  request,
+}) => {
+  const moderator = await newModerator();
+  const saver = await member({ username: uniqueName() });
+  const follower = await member({ username: uniqueName() });
+  // Others' projects may land in Innlandet meanwhile: this one's alerts alone.
+  const about = async (account: Account, id: string) =>
+    (await readAlerts(request, account)).alerts.filter((item) => item.projectId === id);
+  await post(request, follower, { action: "follow", place: "Innlandet", following: true });
+  const response = await mutation(request, "/api/community", { action: "follow", place: "Atlantis", following: true }, follower);
+  expect(response.status()).toBe(404);
+  let project: Project = {
+    ...apart(seedProjects[0]),
+    id: `follow-${randomUUID().slice(0, 8)}`,
+    ...phased({ status: "planned", year: "2040" }),
+    budget: 1_000_000_000,
+  };
+  await createProject(request, project, moderator);
+  expect(await about(follower, project.id)).toMatchObject([{ kind: "project", data: { place: "Innlandet", to: "planned" } }]);
+  // Who made it, and who hasn't saved it, hear nothing.
+  await save(request, moderator, project.id);
+  await save(request, saver, project.id);
+  const change = async (next: Project) => {
+    project = next;
+    await post(request, moderator, { action: "project", project, create: false });
+  };
+
+  await change({ ...dueIn(project, "2043"), budget: 1_400_000_000 });
+  expect((await about(saver, project.id)).map(({ kind, data }) => [kind, data?.from, data?.to]).sort()).toEqual([
+    ["budget", 1_000_000_000, 1_400_000_000],
+    ["year", "2040", "2043"],
+  ]);
+  // Put right before it's seen: one alert, from what it was before either.
+  await change(dueIn(project, "2042"));
+  expect((await about(saver, project.id)).filter(({ kind }) => kind === "year").map(({ data }) => data)).toEqual([
+    { from: "2040", to: "2042" },
+  ]);
+  // Back where it was: nothing to tell.
+  await change(dueIn(project, "2040"));
+  expect((await about(saver, project.id)).map(({ kind }) => kind)).toEqual(["budget"]);
+
+  // Building begins: both hear of it, the follower with why.
+  const begun = moveTo(project.timeline, "construction");
+  await change({ ...project, timeline: begun, status: "construction" });
+  const [first] = await about(saver, project.id);
+  expect(first).toMatchObject({ kind: "phase", data: { from: "planned", to: "construction" } });
+  expect(first.data?.place).toBeUndefined();
+  expect((await about(follower, project.id))[0]).toMatchObject({ kind: "phase", data: { to: "construction", place: "Innlandet" } });
+  expect(await about(moderator, project.id)).toEqual([]);
+
+  // Followed no more, nothing more comes.
+  await post(request, follower, { action: "follow", place: "Innlandet", following: false });
+  await change({ ...project, timeline: moveTo(project.timeline, "completed"), status: "completed" });
+  expect((await about(follower, project.id)).filter(({ data }) => data?.to === "completed")).toEqual([]);
+
+  // As the list tells them; a row opens the project.
+  await signIn(context, saver);
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/");
+  await openAccountPlace(page, "Varsler");
+  const list = page.locator("[data-alerts-popup] [data-alerts]");
+  await expect(list.locator("[data-alert]")).toHaveCount(2);
+  await expect(list.locator('[data-alert-kind="phase"]')).toContainText("Ferdigstilt");
+  await expect(list.locator('[data-alert-kind="phase"]')).toContainText("Planlegges → Ferdigstilt");
+  await expect(list.locator('[data-alert-kind="budget"]')).toContainText("1 mrd. kr → 1,4 mrd. kr (+40 %)");
+  await shot(page, "alerts-followed");
+  await list.locator('[data-alert-kind="phase"]').getByRole("button").click();
+  await expect(page.locator("#project-card-title")).toHaveText(project.title);
+});
+
+test("a place is followed from its entry and let go of in Lagret", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  // Signed out, it asks to log in.
+  await page.goto("/sted/oslo");
+  const follow = page.locator("[data-follow-place]");
+  await expect(follow).toHaveText("Følg Oslo");
+  await follow.click();
+  await expect(page.locator(".toast")).toContainText("følge steder");
+  await signIn(context, await member({ username: uniqueName() }));
+  await page.goto("/sted/oslo");
+  await follow.click();
+  await expect(follow).toHaveText("Følger Oslo");
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/");
+  await openSaved(page);
+  const places = page.locator("[data-followed-places]");
+  await expect(places.getByRole("link", { name: "Oslo" })).toHaveAttribute("href", "/sted/oslo");
+  await shot(page, "followed-places");
+  await places.getByRole("button", { name: "Slutt å følge Oslo" }).click();
+  await expect(places).toHaveCount(0);
 });
 
 test("Varsler pages by 50, newest first", async ({ page, context, request }) => {

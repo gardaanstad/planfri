@@ -20,7 +20,7 @@ import {
 import type { ListProject } from "../lib/data";
 import { cx } from "../lib/cn";
 import { whenSheetRests } from "../lib/sheet-rest";
-import { clampRoom, lockedCursor, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
+import { clampRoom, keptButton, lockedCursor, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
 import { readingLabel, useReading } from "./reading-mode";
 import {
@@ -62,6 +62,8 @@ export type ProjectActionsProps = {
   editing?: boolean;
   /** Shows the code to embed the project on another site. */
   onEmbed?: () => void;
+  /** Lesemodus: the project across the window. The sidebar's foot has it too, while it shows. */
+  onRead?: () => void;
 };
 
 type HeaderProps = {
@@ -148,6 +150,7 @@ function projectActions(
     onDelete,
     editing = false,
     onEmbed,
+    onRead,
   }: ProjectActionsProps,
   size: number,
 ): SheetAction[] {
@@ -193,6 +196,12 @@ function projectActions(
       // Its label says it's copied: the menu stays to show it.
       keepsOpen: true,
     },
+    onRead && {
+      id: "read",
+      label: readingLabel(false),
+      icon: <BookOpen size={size} />,
+      onSelect: onRead,
+    },
     onEmbed && {
       id: "embed",
       label: "Bygg inn",
@@ -209,10 +218,23 @@ function projectActions(
   return actions.filter((action): action is SheetAction => !!action);
 }
 
+/** What saving does, as its tooltip says it: more than its label. */
+const saveTip = (saved: boolean) => (saved ? "Fjern fra lagrede" : "Lagre, og få varsel når noe endrer seg");
+
+/** Its label, as wide saved as not, so the title beside it never wraps anew. */
+function SaveLabel({ saved }: { saved: boolean }) {
+  return (
+    <span className="inline-grid narrow:hidden" aria-hidden="true">
+      <span className="invisible col-start-1 row-start-1">Lagret</span>
+      <span className="col-start-1 row-start-1">{saved ? "Lagret" : "Lagre"}</span>
+    </span>
+  );
+}
+
 /**
- * Desktop: saving as a cell of its own, then the actions in a menu,
- * beside the close button, so the title has the bar to itself. Signed out,
- * saving asks to log in, as the menu's rows do.
+ * Desktop: saving by its name, as what brings one back, then the other
+ * actions in a menu, beside the close button, so the title has the rest of
+ * the bar to itself. Signed out, saving asks to log in, as the menu's rows do.
  */
 function DesktopActions(props: ProjectActionsProps) {
   const actions = projectActions(props, 16);
@@ -223,15 +245,16 @@ function DesktopActions(props: ProjectActionsProps) {
       {save && (
         <button
           type="button"
-          className={cx(headerControl(false), lockedCursor)}
+          className={cx(keptButton, lockedCursor, "mr-1")}
           aria-label={label}
           aria-pressed={props.saved}
           data-locked={save.locked || undefined}
-          data-tooltip={label}
+          data-tooltip={saveTip(props.saved)}
           data-project-save=""
           onClick={props.onSave}
         >
-          <Bookmark size={20} fill={props.saved ? "currentColor" : "none"} />
+          <Bookmark size={16} fill={props.saved ? "currentColor" : "none"} />
+          <SaveLabel saved={props.saved} />
         </button>
       )}
       {/* Saving has its cell: the menu holds the rest. */}
@@ -245,16 +268,31 @@ function DesktopActions(props: ProjectActionsProps) {
   );
 }
 
-/** Phones: one button opening a sheet with every action. */
+/** Phones: saving, then one button opening a sheet with every other action. */
 function MobileActions({
   buttonClassName,
   ...props
 }: ProjectActionsProps & { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
-  const actions = projectActions(props, 20);
+  const all = projectActions(props, 20);
+  const save = all.find((action) => action.id === "save");
+  const actions = all.filter((action) => action !== save);
   if (!actions.length) return null;
   return (
     <>
+      {save && (
+        <button
+          type="button"
+          className={cx(headerControl(true), buttonClassName)}
+          aria-label={save.label}
+          aria-pressed={props.saved}
+          data-locked={save.locked || undefined}
+          data-project-save=""
+          onClick={props.onSave}
+        >
+          {save.icon}
+        </button>
+      )}
       <button
         type="button"
         className={cx(headerControl(true), buttonClassName)}
@@ -327,7 +365,6 @@ export default function ProjectPostHeader({
 }: HeaderProps) {
   // "Bygg inn": the code to embed the project elsewhere, over the page.
   const [embedding, setEmbedding] = useState(false);
-  const actions = { ...given, onEmbed: () => setEmbedding(true) };
   const embedCode =
     embedding &&
     createPortal(
@@ -336,6 +373,11 @@ export default function ProjectPostHeader({
     );
   const edit = useProjectEdit();
   const readingMode = useReading();
+  const actions = {
+    ...given,
+    onEmbed: () => setEmbedding(true),
+    onRead: !mobile && readingMode && !readingMode.reading ? readingMode.toggle : undefined,
+  };
   const editing = Boolean(edit);
   // Lesemodus: a page, not a sheet: closing it is going back, an arrow
   // before the title in place of the ✕.
@@ -567,20 +609,6 @@ export default function ProjectPostHeader({
           <MobileActions {...actions} editing={editing} />
         ) : (
           <>
-            {readingMode && !readingMode.reading && !editing && (
-              // Lesemodus: the project across the window; its top bar has
-              // the way back.
-              <button
-                type="button"
-                className={headerControl(false)}
-                onClick={readingMode.toggle}
-                aria-label={readingLabel(false)}
-                data-tooltip={readingLabel(false)}
-                data-reading-toggle=""
-              >
-                <BookOpen size={20} />
-              </button>
-            )}
             <DesktopActions {...actions} editing={editing} />
           </>
         )}

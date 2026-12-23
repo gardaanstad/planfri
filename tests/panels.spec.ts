@@ -628,10 +628,9 @@ test.describe("desktop headers", () => {
     const actions = post.locator("[data-project-actions]");
     const menu = actions.getByRole("button", { name: "Flere valg" });
     await expect(menu).toBeVisible();
-    // Lesemodus and saving have cells of their own; nothing else shares
-    // the bar.
-    await expect(actions.getByRole("button")).toHaveCount(4);
-    await expect(actions.getByRole("button", { name: "Lesemodus", exact: true })).toBeVisible();
+    // Saving stands there by its name; nothing else shares the bar.
+    await expect(actions.getByRole("button")).toHaveCount(3);
+    await expect(actions.locator("[data-project-save]")).toContainText("Lagre");
     const box = (selector: string) =>
       post.locator(selector).first().evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -654,7 +653,7 @@ test.describe("desktop headers", () => {
     // is when the next shows at once.
     const tooltip = page.locator('[role="tooltip"]:popover-open');
     await actions.getByRole("button", { name: "Lagre", exact: true }).hover();
-    await expect(tooltip).toHaveText("Lagre");
+    await expect(tooltip).toHaveText("Lagre, og få varsel når noe endrer seg");
     await menu.hover();
     await expect(tooltip).toHaveCount(0);
 
@@ -664,6 +663,7 @@ test.describe("desktop headers", () => {
     await expect(items).toHaveText([
       "Foreslå endring",
       "Kopier lenke",
+      "Lesemodus",
       "Bygg inn",
       "Historikk",
     ]);
@@ -1146,7 +1146,7 @@ test.describe("mobile project actions, signed in", () => {
     isMobile: true,
   });
 
-  test("nothing is locked, and saving works from the sheet", async ({
+  test("nothing is locked, and saving has a button of its own beside the actions", async ({
     page,
     context,
   }) => {
@@ -1158,15 +1158,14 @@ test.describe("mobile project actions, signed in", () => {
     await menu.click();
     const actions = page.getByRole("dialog", { name: "Handlinger" });
     await expect(actions.locator("[data-locked]")).toHaveCount(0);
-    await actions.getByRole("button", { name: "Lagre", exact: true }).click();
-    await expect(actions).toHaveCount(0);
-    await expect(menu).toBeFocused();
-    await menu.click();
-    await expect(
-      actions.getByRole("button", { name: "Fjern fra lagrede", exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(actions.getByRole("button", { name: "Lagre", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(actions).toHaveCount(0);
+    await expect(menu).toBeFocused();
+    await drawer.getByRole("button", { name: "Lagre", exact: true }).click();
+    await expect(
+      drawer.getByRole("button", { name: "Fjern fra lagrede", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
     await expect(drawer.locator("[data-project-post]")).toBeVisible();
   });
 

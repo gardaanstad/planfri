@@ -10,7 +10,21 @@
   title (up to three lines, two in a narrow sidebar), then the status by
   its dot and name, the finish year and the budget in one quiet line
   parted by middle dots, a missing one left out, with the counts at the
-  line's end. No photo, so the default list loads no images. **Cards**
+  line's end. **It says why it's on top**: what "Aktuelt" ranks by is told on
+  the row (`lib/project-news.ts`). A status it came to this month or the two
+  before says so ("Lagt på is i desember", "Under bygging siden november";
+  done lately, the month stands in the year's place), a budget that has moved
+  says by how much after it ("35,6 mrd. kr +37 %", since when in its
+  tooltip), and a post from the last 90 days has a line of its own under the
+  figures, its day first in `muted`, then its title in `ink-soft`, cut short
+  on one line ("18. november: Tunnelboremaskinen er gjennom ved Skøyen"). It hangs
+  from the status as a reply does: in line with the status's name, a
+  `border-strong` hairline (`NewsElbow`) down from the dot's middle and round
+  into the middle of its line, the two lines 22px apart in either view,
+  on a card too, where the dot stands after the budget; a programme, which
+  has no dot, has the line alone. The day is the
+  server's as the page is drawn (`DayContext`), so nothing moves as it
+  hydrates. In another year (Tidsreise) none of it is told. No photo, so the default list loads no images. **Cards**
   (expanded) put the budget and the steps on one line in place of those
   values: the budget first, then two steps at most by the timeline's
   names, the ones that matter: the one it's in, marked by its dot in `ink`

@@ -81,6 +81,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 function reuse<T>(current: T, next: T) {
   return same(current, next) ? current : next;
 }
+/** A list with each of `changes` in it or not; the same one with none. */
+function withOnes(list: string[], changes: Record<string, boolean>) {
+  const entries = Object.entries(changes);
+  if (!entries.length) return list;
+  const next = new Set(list);
+  for (const [item, on] of entries)
+    if (on) next.add(item);
+    else next.delete(item);
+  return [...next];
+}
 /** Keeps each unchanged project by reference, and the list if all are. */
 function reuseProjects(current: ListProject[], next: ListProject[]) {
   const byId = new Map(current.map((project) => [project.id, project]));
@@ -110,6 +120,7 @@ function merge(current: Held, next: Held): Held {
     saved: reuse(current.saved, next.saved),
     suggestions: next.suggestions,
     alerts: next.alerts,
+    follows: reuse(current.follows, next.follows),
     checks: next.checks,
   };
   return (Object.keys(merged) as (keyof Held)[]).every(
@@ -236,6 +247,9 @@ export function CommunityProvider({
     {},
   );
   const [pendingVotes, setPendingVotes] = useState<Record<string, number>>(
+    {},
+  );
+  const [pendingFollows, setPendingFollows] = useState<Record<string, boolean>>(
     {},
   );
   // Each project's saves, and each comment's votes, reach the server in the
@@ -447,6 +461,11 @@ export function CommunityProvider({
                 : [...data.saved, result.projectId]
               : data.saved.filter((id) => id !== result.projectId),
           }));
+        case "follow":
+          return update((data) => ({
+            ...data,
+            follows: withOnes(data.follows, { [result.place]: result.following }),
+          }));
         case "vote": {
           setConfirmedVotes((current) => {
             const votes = { ...current, [result.commentId]: result.value };
@@ -581,6 +600,15 @@ export function CommunityProvider({
           mutation.projectId,
           mutation.saved,
         );
+      if (mutation.action === "follow")
+        return sendInOrder<boolean>(
+          `follow:${mutation.place}`,
+          mutation,
+          userId,
+          setPendingFollows,
+          mutation.place,
+          mutation.following,
+        );
       if (mutation.action === "vote")
         return sendInOrder<number>(
           `vote:${mutation.commentId}`,
@@ -637,16 +665,14 @@ export function CommunityProvider({
     [refresh],
   );
 
-  const saved = useMemo(() => {
-    const changes = Object.entries(pendingSaves);
-    if (!changes.length) return state.data.saved;
-    const ids = new Set(state.data.saved);
-    for (const [id, on] of changes) {
-      if (on) ids.add(id);
-      else ids.delete(id);
-    }
-    return [...ids];
-  }, [pendingSaves, state.data.saved]);
+  const saved = useMemo(
+    () => withOnes(state.data.saved, pendingSaves),
+    [pendingSaves, state.data.saved],
+  );
+  const follows = useMemo(
+    () => withOnes(state.data.follows, pendingFollows),
+    [pendingFollows, state.data.follows],
+  );
   const votes = useMemo(() => {
     if (!Object.keys(pendingVotes).length) return confirmedVotes;
     return { ...confirmedVotes, ...pendingVotes };
@@ -725,6 +751,7 @@ export function CommunityProvider({
       ...state.data,
       projects,
       saved: personal ? saved : [],
+      follows: personal ? follows : [],
       suggestions: personal ? state.data.suggestions : 0,
       alerts: personal ? state.data.alerts : 0,
       checks: personal ? state.data.checks : 0,
@@ -733,7 +760,7 @@ export function CommunityProvider({
       refresh,
       suggest,
     }),
-    [state.data, projects, personal, saved, mutate, editProject, refresh, suggest],
+    [state.data, projects, personal, saved, follows, mutate, editProject, refresh, suggest],
   );
   const discussion = useMemo(
     () => ({

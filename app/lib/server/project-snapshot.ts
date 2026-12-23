@@ -2,11 +2,13 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { developerLogo, project } from "../db/schema";
+import { checkSilence, developerLogo, project } from "../db/schema";
 import { withSlug } from "../db/slugs";
 import type { ListProject, Point, Project, Recorded } from "../data";
 import { projectDeveloperSlug } from "../developers";
 import { listProject } from "../list-project";
+import type { CheckId } from "../project-checks";
+import { isAsked } from "../project-question";
 import { encodeList, type WireList } from "../project-wire";
 import { withProgrammes } from "../programmes";
 import { credit, creditRows, creditsFrom } from "./credits";
@@ -27,8 +29,9 @@ export type StoredProject = {
  * making the forms below; the queries 3.
  *
  * One server owns the database (docs/hosting.md), so it knows what it
- * writes: `projectsWritten` after a project's save or deletion, or an
- * approved suggestion, which credits its member. Anything else that writes
+ * writes: `projectsWritten` after a project's save or deletion, an
+ * approved suggestion, which credits its member, or an issue in Ettersyn
+ * found right, which its record says. Anything else that writes
  * the file (a migration, `sqlite3` over `fly ssh`, `db:sample` beside a dev
  * server) does so on a connection of its own, which `PRAGMA data_version`
  * shows: asked on every read of the snapshot, for some 0.03 ms. Litestream
@@ -119,27 +122,46 @@ export function projectsWritten() {
     void projectSnapshot().catch((error) => console.error("Reading the projects after a write failed:", error));
 }
 
+/** When each project was last looked over, and its settled questions (see `Project.looked`). */
+function lookedOver(rows: (typeof checkSilence.$inferSelect)[]) {
+  const looked = new Map<string, NonNullable<Project["looked"]>>();
+  for (const row of rows) {
+    const check = row.check as CheckId;
+    const held = looked.get(row.projectId) ?? {};
+    // "Nothing new" looked into and found right: what it says still holds.
+    if (check === "stale") held.at = row.createdAt.toISOString();
+    else if (isAsked(check)) (held.settled ??= []).push({ check, fingerprint: row.fingerprint });
+    else continue;
+    looked.set(row.projectId, held);
+  }
+  return looked;
+}
+
 async function read(): Promise<Held> {
   const db = getDb();
   const readAt = performance.now();
   // One transaction: the version names what the rows hold.
-  const [{ data_version: version }, rows, credited, logoRows] = await db.batch([
+  const [{ data_version: version }, rows, credited, logoRows, silences] = await db.batch([
     db.get<{ data_version: number }>(dataVersion()),
     db
       .select({ data: project.data, recorded: project.recorded, slug: project.slug })
       .from(project),
     creditRows(),
     db.select({ slug: developerLogo.slug, logo: developerLogo.logo }).from(developerLogo),
+    db.select().from(checkSilence),
   ]);
+  const looked = lookedOver(silences);
   const logos = new Map(logoRows.map((row) => [row.slug, row.logo]));
   const credits = creditsFrom(credited);
-  const projects = rows.map((row) =>
+  const projects = rows.map((row) => {
     // Drift as stored with the project: never a scan of its revisions.
-    withSlug(
+    const item = withSlug(
       withRecorded(credit(shortCoordinates(row.data), credits), row.recorded),
       row.slug,
-    ),
-  );
+    );
+    const over = looked.get(item.id);
+    return over ? { ...item, looked: over } : item;
+  });
   const records = new Map(
     projects.map((item) => {
       const json = JSON.stringify(item);

@@ -13,6 +13,24 @@
   add up to and its sections over one time axis. A section of a programme
   names it in one row between hairlines ("Dette prosjektet er en del av
   Ferjefri E39"), which opens the programme.
+- **The question** (`ProjectQuestion`, `lib/project-question.ts`): while a
+  date on the timeline is in its last month, or has gone by, without what it
+  dates, a box right under the timeline (`surface-subtle`, `rounded-xl`, as an
+  open consultation's) asks the one thing a reader beside the site can say:
+  why in a muted line ("Ferdig ventes des. 2026"), then "Er det ferdig?" /
+  "Har byggingen startet?" with "Ja" and "Ikke ennå" (`answerPill`). "Ikke
+  ennå" asks when, four years to press; then either asks for a source, which
+  may be left out, beside "Send svaret". One thing at a time, each in the
+  last one's place, focus following. A member's answer is a correction in
+  Forslag, told in Varsler as it's reviewed; a moderator's is saved. Its ✕,
+  or an answer, puts it away in that browser until the date changes; one
+  settled in Ettersyn isn't asked.
+- **Freshness** (`ProjectFreshness`): last over the tabs, one `text-xs muted`
+  line: "Sist oppdatert 3. des. 2026", or "Sist sjekket …" where it was
+  looked over later and found right (by a moderator, or an agent whose
+  research found nothing new), and Historikk; a moderator can say it's been
+  looked over ("Merk som sjekket", gone for the day once said). None on one
+  that's done, or a programme.
 - **Phase timeline** (`PhaseTimeline`): the project's steps on a line,
   those passed solid, the one it's in in its status colour as far as time
   has come, those ahead hollow; steps named with their dates, events dots

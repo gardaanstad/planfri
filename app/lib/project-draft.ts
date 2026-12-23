@@ -31,6 +31,9 @@ import { consultationSummary, isDay } from "./consultations";
 import { type Junction, cleanJunction, hasJunctionLayout, junctionsChange, junctionsSummary } from "./junction";
 import { projectPlans } from "./plans";
 import { type CrossSection, cleanSection, hasLayout, sectionsChange, sectionsSummary } from "./street";
+import { httpsLink } from "./web-address";
+
+export { httpsLink };
 
 export type FieldId =
   | "title"
@@ -52,9 +55,6 @@ export type FieldId =
 
 export const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
-
-/** A link as the site takes one: https, to a named host. */
-export const httpsLink = (url: string) => /^https:\/\/[^\s/]+\.[^\s]+$/.test(url);
 
 /** A fact's source, when given, as https. */
 const sourceError = (url: string | undefined) =>

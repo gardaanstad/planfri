@@ -2,6 +2,7 @@ import { Fragment, memo, useState, type MouseEvent } from "react";
 import {
   finishYear,
   formatBudget,
+  formatDayMonth,
   projectHref,
   type ListProject,
   projectPhotos,
@@ -11,6 +12,8 @@ import {
 import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cx } from "../lib/cn";
+import { budgetDrift, budgetDriftText } from "../lib/drift";
+import { latestPost, standingNews } from "../lib/project-news";
 import { clampRoom, keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import { lazyPart } from "./lazy-part";
 import { storedDensity } from "../lib/explore-state";
@@ -19,6 +22,7 @@ import { projectLede } from "../lib/list-project";
 import { programmeBudget, programmeSince } from "../lib/programmes";
 import { ArrowRight, Bookmark, MessageCircle } from "lucide-react";
 import { ConsultationChip } from "./consultation";
+import { useToday } from "./relative-time";
 
 /** Where the project is: its name alone, no pin. */
 function Place({ project }: { project: ListProject }) {
@@ -77,6 +81,28 @@ const stop = cx(
   "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-ink/[0.06]",
   "focus-visible:before:outline-2 focus-visible:before:outline-focus",
 );
+
+/**
+ * From a status's dot down and into the news under it, as a reply hangs from
+ * what it answers. A path, not a border, which browsers snap to whole pixels,
+ * half of one off the dot: its stroke runs down the dot's middle (4px in) and
+ * lands on the middle of the news' line (9px up), 3px clear of the dot and 4
+ * of the words: closer, it reads as a dash before the date. Laid over the dot's line and the news' (`top-*` is 3px under the
+ * dot), it's as long as they're apart, steps that wrap included.
+ */
+function NewsElbow({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cx("pointer-events-none absolute bottom-0 left-0 w-3.5 overflow-hidden", className)}
+      data-news-elbow=""
+    >
+      <svg width="14" height="80" fill="none" className="absolute bottom-0 left-0 stroke-border-strong">
+        <path d="M4 0V67a4 4 0 0 0 4 4h2" />
+      </svg>
+    </span>
+  );
+}
 
 /**
  * What is new since the user last opened the project: a dot and a count in
@@ -254,6 +280,7 @@ export default memo(function ProjectCard({
   saved,
   sections,
   news,
+  otherYear = false,
   onOpen,
   onSave,
   onHover,
@@ -267,6 +294,8 @@ export default memo(function ProjectCard({
   sections?: ListProject[];
   /** What is new since the user last opened it, for projects they have. */
   news?: ProjectNews;
+  /** The list shows another year (Tidsreise): what's new now isn't told. */
+  otherYear?: boolean;
   onOpen: (id: string, section?: Section) => void;
   onSave: (id: string) => void;
   /** Pointer or keyboard focus entering (true) or leaving the card. */
@@ -275,6 +304,8 @@ export default memo(function ProjectCard({
   onPrefetch?: (id: string) => void;
 }) {
   const expanded = density === "expanded";
+  const day = useToday();
+  const today = otherYear ? null : day;
   const lede = expanded && projectLede(project);
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
   // Expanded: two of its steps and their years, the ones that matter: the
@@ -364,6 +395,10 @@ export default memo(function ProjectCard({
       </a>
     </h2>
   );
+  // What moved it up "Aktuelt": when it came to where it stands, if that's
+  // lately, and its newest post while that's news.
+  const lately = project.programme ? undefined : standingNews(project, today);
+  const post = latestPost(project, today);
   // The status: its dot, then its name; a programme's name alone, its
   // sections' dots under it saying the rest.
   const status = (
@@ -372,12 +407,16 @@ export default memo(function ProjectCard({
         <i className={cx("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
       )}
       {standingLabel(project)}
-      {since && ` siden ${since}`}
+      {since ? ` siden ${since}` : lately && ` ${lately}`}
     </span>
   );
-  const year = finishYear(project);
+  // Done lately, the month says the year.
+  const year = lately && project.status === "completed" ? undefined : finishYear(project);
   const budgetFigure = programmeBudget(project, sections ?? []);
   const budget = budgetFigure ? formatBudget(budgetFigure) : undefined;
+  // How far its own budget has moved, as its page says it; a sum has no history.
+  const drift = budget && project.budget ? budgetDrift(project) : undefined;
+  const moved = drift && budgetDriftText(drift);
   // The plate's values without their names, in one quiet line parted by
   // middle dots; a year or budget the project lacks drops out.
   const figures = (
@@ -385,8 +424,74 @@ export default memo(function ProjectCard({
       {status}
       {year && <span className="before:px-1 before:content-['·']">{year}</span>}
       {budget && <span className="before:px-1 before:content-['·']">{budget}</span>}
+      {moved && (
+        // Above the card link, for its tooltip.
+        <span className="relative z-1 pl-1" data-tooltip={`Budsjettet: ${moved}`} data-budget-moved="">
+          {moved.split(" siden ")[0]}
+        </span>
+      )}
     </span>
   );
+  // The post on one line, its day first, in line with the status's name and
+  // led to from its dot (`NewsElbow`); a programme has no dot to lead from.
+  const led = post && !project.programme;
+  const newsLine = post && (
+    <p
+      className={cx(
+        "truncate text-xs leading-4.5 text-ink-soft",
+        // 22px from the dot's middle to its own in either view: the steps'
+        // line is 2px taller than the compact row's.
+        expanded ? "mt-0.75" : "mt-1",
+        led && "pl-3.5",
+      )}
+      data-card-news=""
+    >
+      <span className="text-muted">{formatDayMonth(post.date)}:</span> {post.title}
+    </p>
+  );
+  const stepLine = steps.map(({ id, phase, year, label, when }, index) => (
+    <Fragment key={id}>
+      {index > 0 && (
+        <ArrowRight size={12} aria-hidden="true" className="shrink-0" />
+      )}
+      <span
+        className={cx(
+          "inline-flex items-center gap-1.5 whitespace-nowrap",
+          when === "now" && "font-medium text-ink",
+        )}
+        data-phase={phase}
+        data-current={when === "now" || undefined}
+      >
+        {when === "now" && !project.programme && (
+          <i
+            aria-hidden="true"
+            className={cx(
+              "size-2 shrink-0 rounded-full",
+              statusTone[project.status].dot,
+              // Out in the room its line keeps for it.
+              led && "-ml-3.5",
+            )}
+          />
+        )}
+        <span>
+          {label}
+          {year && (
+            <>
+              {" "}
+              <span
+                className={cx(
+                  "tabular-nums",
+                  when !== "now" && "text-ink-soft",
+                )}
+              >
+                {year}
+              </span>
+            </>
+          )}
+        </span>
+      </span>
+    </Fragment>
+  ));
   const stops = sections?.length ? (
     <SectionStops
       programme={project}
@@ -508,10 +613,10 @@ export default memo(function ProjectCard({
               budget first, as it keeps its width and the phases don't,
               then the phase it's in, set in ink, and the last, where
               the compact row has the status and the year it's done. */}
-          <p
+          <div
             // A row, so the arrows and dots centre on the words, with room
             // for their descenders.
-            className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs leading-5 text-muted"
+            className={cx("mt-1 flex gap-x-1.5 text-xs leading-5 text-muted", led ? "items-start" : "flex-wrap items-center")}
             data-phase-line=""
           >
             {budget && (
@@ -522,50 +627,22 @@ export default memo(function ProjectCard({
                 {steps.length > 0 && <span aria-hidden="true">·</span>}
               </>
             )}
-            {steps.map(({ id, phase, year, label, when }, index) => (
-              <Fragment key={id}>
-                {index > 0 && (
-                  <ArrowRight size={12} aria-hidden="true" className="shrink-0" />
-                )}
-                <span
-                  className={cx(
-                    "inline-flex items-center gap-1.5 whitespace-nowrap",
-                    when === "now" && "font-medium text-ink",
-                  )}
-                  data-phase={phase}
-                  data-current={when === "now" || undefined}
-                >
-                  {when === "now" && !project.programme && (
-                    <i
-                      aria-hidden="true"
-                      className={cx(
-                        "size-2 shrink-0 rounded-full",
-                        statusTone[project.status].dot,
-                      )}
-                    />
-                  )}
-                  <span>
-                    {label}
-                    {year && (
-                      <>
-                        {" "}
-                        <span
-                          className={cx(
-                            "tabular-nums",
-                            when !== "now" && "text-ink-soft",
-                          )}
-                        >
-                          {year}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                </span>
-              </Fragment>
-            ))}
-          </p>
+            {led ? (
+              // The post under the steps, the way to it down from the dot,
+              // clear of steps that wrap.
+              <div className="relative min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-1.5 pl-3.5">{stepLine}</div>
+                {newsLine}
+                <NewsElbow className="top-4.25" />
+              </div>
+            ) : (
+              stepLine
+            )}
+          </div>
+          {!led && newsLine}
           {lede && (
-            <p className="mt-1.5 line-clamp-2 text-sm leading-5 text-ink-soft">
+            // Further from the news than the news is from its status.
+            <p className={cx("line-clamp-2 text-sm leading-5 text-ink-soft", post ? "mt-2.5" : "mt-1.5")}>
               {lede}
             </p>
           )}
@@ -586,8 +663,10 @@ export default memo(function ProjectCard({
           </p>
           {title}
           {/* Stats sit above the card link for their tooltips; forward clicks. */}
+          <div className="relative mt-1">
           <div
-            className={cx(meta, "mt-1 cursor-pointer")}
+            // As tall with a deadline's chip in it as without.
+            className={cx(meta, "h-4.5 cursor-pointer")}
             data-press=""
             onClick={() => onOpen(project.id)}
           >
@@ -603,6 +682,9 @@ export default memo(function ProjectCard({
               </span>
             )}
             </span>
+          </div>
+          {newsLine}
+          {led && <NewsElbow className="top-4" />}
           </div>
           {stops}
         </div>

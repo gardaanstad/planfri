@@ -73,6 +73,7 @@ import { projectComments } from "../lib/community";
 import { errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
+import { withHttps } from "../lib/web-address";
 import { useMapFlight } from "../lib/map-flight";
 import {
   addChip,
@@ -88,6 +89,8 @@ import {
   underHeader,
 } from "../lib/ui";
 import ProjectPostHeader, { ProjectTitle } from "./project-post-header";
+import ProjectFreshness from "./project-freshness";
+import ProjectQuestion from "./project-question";
 import Dialog from "./dialog";
 import ActionSheet from "./action-sheet";
 import ProjectDiscussion, { DiscussionSortSelect } from "./project-discussion";
@@ -186,19 +189,6 @@ const sourceLink = cx(
   "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
 /** The source link, for the end of an entry's text. */
-/**
- * A source as typed or pasted, made an https address: `www.vg.no/…` and
- * `http://…` take `https://`; anything with another scheme, or no dot in
- * its host, is left for the field to refuse.
- */
-function withHttps(typed: string) {
-  const value = typed.trim();
-  if (!value || /^https:\/\//i.test(value)) return value;
-  if (/^http:\/\//i.test(value)) return `https://${value.slice(7)}`;
-  if (/^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+([/?#:].*)?$/u.test(value)) return `https://${value}`;
-  return value;
-}
-
 function SourceLink({ href }: { href: string }) {
   return (
     <a className={sourceLink} href={href} target="_blank" rel="noreferrer">
@@ -2397,6 +2387,8 @@ function ProjectPost({
                     timeline={timeline}
                     mobile={mobile}
                   >
+                    {/* Under the timeline it asks about. */}
+                    {record && <ProjectQuestion project={record} onNotify={onNotify} />}
                     {!mobile && gallery && (
                       <div className="mt-5">{gallery}</div>
                     )}
@@ -2409,6 +2401,9 @@ function ProjectPost({
                       edit from the menu. */}
                   {!canModerate && (
                     <MissingFigures project={project} onSuggest={fillIn} />
+                  )}
+                  {record && (
+                    <ProjectFreshness project={record} onHistory={openHistory} onNotify={onNotify} />
                   )}
                 </>
               )}
