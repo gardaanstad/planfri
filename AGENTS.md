@@ -60,6 +60,8 @@ Keep a migration idempotent, and keep the old form's fields for the deploy that 
 
 # Reporting
 
+**Show screenshots in your final reply**, for any change that can be seen: the user doesn't see those you only took or opened while working, as they're folded away with your tool calls. Embed each as `![what it shows](/absolute/path.png)`, on a line of its own, not as a link or a path in backticks. Pick the few that show the result (before and after where that helps), cropped to what changed, rather than every state you checked. Give a file you embed a name no earlier reply used: overwriting one changes the picture in that reply too.
+
 Report what changed and what you found, not the process. Don't cite or quote these rules to the user. Keep environment, Git, test and landing details to one line at most, e.g. "Lint, typecheck and the affected specs pass."
 
 # Design
