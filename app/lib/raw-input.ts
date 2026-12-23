@@ -70,7 +70,11 @@
  * read: each date and source goes to the step of its phase nearest where
  * the project is, `status` puts "Nå" on that phase's.
  *
- * An event's `body` tells it in full, under its title in Oppdateringer;
+ * An event's `body` tells it in full, under its title in Oppdateringer.
+ * One with the `id` of an event the project has changes it to what's
+ * written here, a text or source left out taken away; the rest are new, and
+ * those the list leaves out stay. One without an id that's there already, by
+ * its title and year, only gets the text and source it lacks.
  * `sources.description` names the page the description is from, and
  * `sources.budget`, `sources.developer` and `sources.plans` those the
  * budget, the developer and the plans are from. `plans` names the plans
@@ -627,10 +631,15 @@ export function readRawInput(
   }
 
   if (Array.isArray(raw.events)) {
+    const had = draft.updates.filter((update) => !isPost(update));
+    /** Those it names by id, as they're written; the others. */
+    const named = new Map<string, ProjectUpdate>();
     const events: ProjectUpdate[] = [];
     for (const event of raw.events) {
       const entry = event && typeof event === "object" ? event : {};
-      const name = text((entry as { title?: unknown }).title, 120);
+      const id = (entry as { id?: unknown }).id;
+      const old = had.find((other) => other.id === id && !other.consultation);
+      const name = text((entry as { title?: unknown }).title, 200);
       const value = (entry as { date?: unknown }).date;
       const date = monthOrYear(value);
       if (!name) continue;
@@ -638,25 +647,46 @@ export function readRawInput(
         warnings.push(`Hendelsen «${name}» mangler en dato den kan bruke`);
         continue;
       }
-      const body = first(entry, ["body", "description", "text"], 5000);
+      const body = first(entry, ["body", "description", "text"], 10_000);
       const source = first(entry, ["source", "sourceUrl", "url"], 2000);
-      if (source && !httpsLink(source))
+      const linked = !source || httpsLink(source);
+      if (!linked)
         warnings.push(`Kilden til «${name}» må være en https-lenke: ${source}`);
+      if (old) {
+        named.set(old.id, {
+          ...old,
+          title: name,
+          date: monthOrYear(old.date) === date ? old.date : typed(date),
+          body,
+          sourceUrl: linked ? source : old.sourceUrl,
+        });
+        continue;
+      }
       events.push({
         id: `m-${crypto.randomUUID().slice(0, 8)}`,
         title: name,
         date: typed(date),
         ...(body && { body }),
-        ...(source && httpsLink(source) && { sourceUrl: source }),
+        ...(source && linked && { sourceUrl: source }),
       });
     }
-    // Added to what's on the timeline; one there already gets the text and
-    // source it lacks.
-    const current = draft.updates.filter((update) => !isPost(update));
+    const alike = (a: ProjectUpdate, b: ProjectUpdate) =>
+      a.title.trim() === b.title.trim() &&
+      a.date === b.date &&
+      (a.body?.trim() || undefined) === (b.body?.trim() || undefined) &&
+      (a.sourceUrl?.trim() || undefined) === (b.sourceUrl?.trim() || undefined);
+    let changed = false;
+    const current = had.map((old) => {
+      const written = named.get(old.id);
+      if (!written || alike(old, written)) return old;
+      changed = true;
+      return written;
+    });
+    // The others are added to what's on the timeline; one there already
+    // gets the text and source it lacks.
     const same = (a: ProjectUpdate, b: ProjectUpdate) =>
       fold(a.title) === fold(b.title) &&
       monthOrYear(a.date)?.slice(0, 4) === monthOrYear(b.date)?.slice(0, 4);
-    let changed = false;
     const merged = current.map((other) => {
       const match = events.find((event) => same(event, other));
       if (!match) return other;

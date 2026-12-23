@@ -183,6 +183,58 @@ test("research leaves what it doesn't name, and adds only new events", () => {
   ]);
 });
 
+test("research corrects an event by its id, and leaves the others as they are", () => {
+  const project: Project = {
+    ...blank,
+    id: "p",
+    title: "Markveien",
+    updates: [
+      { id: "post", title: "Nyhet", body: "Tekst", date: "2024-01-01T00:00:00Z" },
+      { id: "m-1", title: "Planforslaget lagt ut", date: "2024-04", body: "Seks uker.", sourceUrl: "https://example.no/a" },
+      { id: "m-2", title: "Planforslaget sendt", date: "2025-07", body: "To alternativer.", sourceUrl: "https://example.no/a" },
+      { id: "m-3", title: "Høring", date: "2024-04", consultation: { deadline: "2024-05-20" } },
+    ],
+  };
+  const draft = toDraft(project);
+  const events = projectResearch(project).events as Record<string, unknown>[];
+  expect(events.map((event) => event.id)).toEqual(["m-1", "m-2"]);
+  const read = (list: unknown[]) => {
+    const result = readRawInput(JSON.stringify({ planfri: 2, title: "Markveien", events: list }), draft);
+    if ("error" in result) throw new Error(result.error);
+    return result;
+  };
+  const byId = (list: unknown[]) => Object.fromEntries((read(list).patch.updates ?? []).map((update) => [update.id, update]));
+
+  // As they are, they change nothing.
+  expect(read(events).patch.updates).toBeUndefined();
+
+  // Another date in the same year, with the page that says so; the text the page doesn't have goes.
+  const source = "https://example.no/saken";
+  const redated = byId([{ id: "m-2", date: "2025-06", title: "Planforslaget sendt", source }]);
+  expect(Object.keys(redated)).toEqual(["post", "m-1", "m-2", "m-3"]);
+  expect(redated["m-2"]).toEqual({ id: "m-2", title: "Planforslaget sendt", date: "06.2025", body: undefined, sourceUrl: source });
+  for (const id of ["m-1", "m-3"]) expect(redated[id]).toEqual(draft.updates.find((update) => update.id === id)!);
+
+  // Another year or name is the same event still, and a new one may take the name it had.
+  const renamed = read([
+    { ...events[1], date: "2026", title: "Planforslaget til bystyret" },
+    { date: "2025", title: "Planforslaget sendt" },
+  ]).patch.updates!;
+  expect(renamed.map(({ title, date }) => [title, date])).toEqual([
+    ["Nyhet", "2024-01-01T00:00:00Z"],
+    ["Planforslaget lagt ut", "04.2024"],
+    ["Planforslaget til bystyret", "2026"],
+    ["Høring", "04.2024"],
+    ["Planforslaget sendt", "2025"],
+  ]);
+
+  // Without its id it only fills in what's lacking; a date or a source it can't use changes nothing.
+  expect(read([{ date: "2025-06", title: "Planforslaget sendt", source }]).patch.updates).toBeUndefined();
+  const unclear = read([{ ...events[1], date: "i sommer" }, { ...events[0], source: "http://example.no" }]);
+  expect(unclear.patch.updates).toBeUndefined();
+  expect(unclear.warnings).toHaveLength(2);
+});
+
 test("an address's point places a new project as a dot, which needs no drawing", () => {
   const result = readRawInput(
     JSON.stringify({

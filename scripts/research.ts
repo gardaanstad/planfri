@@ -656,6 +656,11 @@ type Drawn = {
 type Reviewed = {
   point?: [number, number];
   drawn?: Drawn;
+  /**
+   * A change's events, those new and those it changes: the rest stand as
+   * Planfri has them, also when a moderator has changed one meanwhile.
+   */
+  events?: Raw[];
   /** Its cross-sections as Planfri takes them, placed on the line and today's street read. */
   sections?: Raw[];
   project?: string;
@@ -877,17 +882,44 @@ async function review(
       });
     }
   }
+  let events: Raw[] | undefined;
   if (Array.isArray(raw.events)) {
-    const known = (event: Raw) => Array.isArray(was.events) && (was.events as Raw[]).some((other) => same(other, event));
-    if (raw.events.length > 8 && raw.events.filter((event) => !known(event)).length)
+    const listed = (research: Raw | undefined) => (Array.isArray(research?.events) ? (research.events as Raw[]) : []);
+    const standing = listed(current?.raw);
+    const had = [...listed(queued?.raw), ...standing];
+    const known = (event: Raw) => had.some((other) => same(other, event));
+    const named = (event: Raw) => (event?.id === undefined ? undefined : had.find((other) => other.id === event.id));
+    if (raw.events.length > 8 && raw.events.some((event) => !known(event) && !named(event)))
       problems.push(`${raw.events.length} events; at most 8: keep the ones that matter most`);
+    if (current) events = (raw.events as Raw[]).filter((event) => !standing.some((other) => same(other, event)));
     for (const event of (raw.events as Raw[]).filter((event) => !known(event))) {
       const title = String(event?.title ?? "");
+      const old = named(event);
+      if (!title.trim()) problems.push(`An event has no title: ${JSON.stringify(event).slice(0, 120)}`);
+      if (old) {
+        const changes = ["date", "title", "body", "source"]
+          .filter((key) => !same(old[key], event[key]))
+          .map((key) =>
+            event[key] === undefined ? `${key} taken away` : key === "body" ? "a new body" : `${key} ${old[key] ?? "none"} → ${event[key]}`,
+          );
+        console.log(`Event "${old.title}" (${old.id}) changes: ${changes.join("; ")}`);
+      } else if (event?.id !== undefined)
+        problems.push(`Event "${title}": the project has no event "${event.id}"; a new one has no id`);
+      else {
+        // Without its id, Planfri would leave it as it is.
+        const there = had.find(
+          (other) =>
+            other.id !== undefined &&
+            fold(String(other.title)) === fold(title) &&
+            String(other.date).slice(0, 4) === String(event?.date).slice(0, 4),
+        );
+        if (there) problems.push(`Event "${title}" is on Planfri already; to change it, give its id: "id": "${there.id}"`);
+      }
       if (/^(byggestart|åpning|åpnet|ferdigstilt)$/i.test(title.trim()))
         problems.push(`Event "${title}" repeats a phase's start; that's a step in "timeline"`);
       if (title.length > 60) problems.push(`Event "${title}" is long (${title.length}); at most 50 characters`);
       for (const key of Object.keys(event ?? {}))
-        if (!["date", "title", "body", "source"].includes(key))
+        if (!["id", "date", "title", "body", "source"].includes(key))
           problems.push(`Event "${title}" has an unknown key "${key}"; an event has date, title, body, source`);
       if (event?.source === undefined) problems.push(`Event "${title}" has no source`);
       const page = sourced(`event "${title}"`, event?.source);
@@ -1102,7 +1134,7 @@ async function review(
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
   return problems.length
     ? false
-    : { point, drawn, sections, project: str(current?.raw.project), suggestion: suggestionId };
+    : { point, drawn, events, sections, project: str(current?.raw.project), suggestion: suggestionId };
 }
 
 const photoKeys = ["url", "source", "credit", "date", "alt"];
@@ -1749,6 +1781,7 @@ async function suggestCommand(args: string[]) {
       (drawn.shape === "dot"
         ? { point: drawn.points[0] }
         : { shape: drawn.shape, geometry: drawn.points })),
+    ...(located.events && { events: located.events.length ? located.events : undefined }),
     ...(located.sections && { crossSections: located.sections }),
   };
   // New photos are copied to Planfri first, and named there.

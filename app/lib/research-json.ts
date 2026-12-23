@@ -6,7 +6,8 @@
  * (`tests/logic/raw-input.test.ts`).
  *
  * `project` names the project it is, so the research script sends the file
- * as changes to it. Its own photos are listed, the cover first, each by
+ * as changes to it, and an event's `id` the event, so it can be corrected
+ * too. Its own photos are listed, the cover first, each by
  * its address on `site` (a path without one), for research to add to and
  * order. Posts (news told in full) aren't research, and are left out, as
  * are the drawing (`drawing` names a new one), a programme's timeline, read
@@ -69,6 +70,7 @@ export function projectResearch(
       .filter((update) => !isConsultation(update))
       .map((update) =>
         defined({
+          id: update.id,
           date: update.date,
           title: update.title,
           body: update.body,

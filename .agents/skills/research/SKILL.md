@@ -362,7 +362,10 @@ The way it took decides the steps:
 
 On a project from `show`, `timeline` replaces its timeline: edit the steps
 in the file (move `now`, add a step, redate one with its new source), and
-keep those that stand. Events are added to those it has.
+keep those that stand. `events` lists those it has, each by its `id`: to
+correct one, change it in the file and keep the `id`, with the `source`
+that says so and a `body` from that page (or none: what you leave out of
+it goes). Add new ones without an `id`. Events left out of the list stay.
 
 Categories (main: subcategories):
 
