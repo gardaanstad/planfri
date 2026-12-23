@@ -76,6 +76,13 @@ test("research adds sections and corrects those it names, and takes none away", 
   expect(third.id).toMatch(/^x-/);
   // Today's written by hand is no longer the map's, nor its widths Statens vegvesen's.
   expect(read([{ id: street.id, before: ["walk 2"] }])[0]).toMatchObject({ osm: undefined, nvdb: undefined });
+  // A side is taken away only when it's said to be none: what was planned is built.
+  const built = cleanSection(read([{ id: street.id, before: ["walk 4", "car ~3 both"], after: null }])[0]);
+  expect(built).not.toHaveProperty("after");
+  expect(built.before).toHaveLength(2);
+  const moved = cleanSection(read([{ id: street.id, before: null }])[0]);
+  for (const key of ["before", "osm", "nvdb"]) expect(moved).not.toHaveProperty(key);
+  expect(moved.after).toEqual(street.after);
   expect(said).toEqual([]);
 
   // A depth no one has said is drawn as such ones usually lie, and not told.

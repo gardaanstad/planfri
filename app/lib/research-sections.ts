@@ -169,8 +169,9 @@ const unmade = "Stedet eller gata i dag er ikke slått opp ennå; kjør research
 
 /**
  * The sections `value` makes of those a project has: each it names by id
- * changed, the others kept, and the new ones after them. What it couldn't
- * use is told to `warn`, in Norwegian.
+ * changed, the others kept, and the new ones after them. A side left out
+ * stands as it was, and one that's `null` is taken away. What it couldn't use
+ * is told to `warn`, in Norwegian.
  */
 export function readSections(value: unknown, had: readonly CrossSection[], warn: (what: string) => void): CrossSection[] {
   if (!Array.isArray(value)) {
@@ -204,6 +205,11 @@ export function readSections(value: unknown, had: readonly CrossSection[], warn:
     for (const side of ["before", "after"] as const) {
       const given = item[side];
       if (given === undefined) continue;
+      // Said to be none: a road since built has no planned side left.
+      if (given === null) {
+        Object.assign(next, withLayout(side, undefined), side === "before" && { osm: undefined, nvdb: undefined });
+        continue;
+      }
       if (given === "osm") {
         say(unmade);
         continue;

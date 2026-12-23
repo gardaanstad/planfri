@@ -574,6 +574,8 @@ export async function reviewSections(
         Object.assign(made, withLayout("before", today), { osm: read.osm, ...(read.nvdb && { nvdb: true }) });
         lines.push(`  Today, ${read.street ?? "the road"} in OpenStreetMap${read.nvdb ? ", widths measured by Statens vegvesen" : ""}:`, ...layoutLines(today, "    "), ...read.notes.map((note) => `    Note: ${note}`));
       }
+    } else if (item.before === null) {
+      lines.push("  Today: taken away");
     } else if (item.before !== undefined) {
       today = readLayout(item.before, wrong);
       if (today) {
@@ -587,7 +589,8 @@ export async function reviewSections(
     }
 
     // The planned one.
-    if (item.after !== undefined) {
+    if (item.after === null) lines.push("  Planned: taken away");
+    else if (item.after !== undefined) {
       const planned = readLayout(item.after, wrong);
       if (planned) {
         Object.assign(made, withLayout("after", planned));
@@ -606,7 +609,7 @@ export async function reviewSections(
         }
       }
     }
-    if (item.before === undefined && item.after === undefined) wrong(`needs today's street ("before") or the planned one ("after")`);
+    if ((item.before ?? undefined) === undefined && (item.after ?? undefined) === undefined) wrong(`needs today's street ("before") or the planned one ("after")`);
     for (const lane of new Set([...(item.before === "osm" ? [] : today ? allLanes(today) : []), ...allLanes(layoutOf(made, "after") ?? { lanes: [], decks: [] })])) {
       const [least, most] = usualWidths[lane.kind];
       if (lane.width >= least && lane.width <= most) continue;
@@ -617,7 +620,7 @@ export async function reviewSections(
     }
     console.log(lines.join("\n"));
     changed.push(made);
-    sections.push(...writeSections([made]));
+    sections.push(...writeSections([made]).map((one) => ({ ...one, ...(item.before === null && { before: null }), ...(item.after === null && { after: null }) })));
   }
   const order = alongs.some((along, i) => i > 0 && along < alongs[i - 1]);
   if (order && !was.length) problems.push("List the sections in order along the line, from its start");

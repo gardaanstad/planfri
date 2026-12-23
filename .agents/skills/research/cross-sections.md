@@ -145,7 +145,9 @@ out too.
 
 On a project from `show`, `crossSections` lists what it has, each by its
 `id`: change the keys that are wrong and keep the `id`; add new ones without
-one. Sections left out of the list stay.
+one. Sections left out of the list stay, and so does a side (`before`,
+`after`) left out of one: `"after": null` takes it away, as when the project
+is completed and what was planned is now today's.
 
 ## Many
 
