@@ -2,13 +2,16 @@ import { expect, test } from "bun:test";
 import type { Project } from "../../app/lib/data";
 import { type LegacyTimeline, upgradeProject } from "../../app/lib/timeline";
 import {
+  doneByYear,
+  firstYear,
   isOpening,
   isUncertain,
+  isYetToCome,
   projectsInYear,
   statusInYear,
   undatedReach,
   yearRange,
-  yearsBack,
+  yearScale,
 } from "../../app/lib/time-travel";
 
 const now = 2026;
@@ -153,17 +156,43 @@ test("a Foreslått project has no Ferdig year, shelved or not", () => {
   expect(at(subject, 2030)).toMatchObject({ status: "proposed", opens: false });
 });
 
-test("the slider runs from the earliest date to the last Ferdig year", () => {
+test("the time rail runs from the first railway to the last Ferdig year", () => {
   const projects = [
     project({ phaseDates: { planned: "2011" }, year: "2031" }),
     project({ status: "construction", year: "2038" }),
     project({ status: "proposed", year: "2050" }),
   ];
-  expect(yearRange(projects, now)).toEqual({ min: 2011, max: 2038 });
-  expect(yearRange([project({ phaseDates: { planned: "1919" } })], now)).toEqual({
-    min: now - yearsBack,
-    max: now,
-  });
+  expect(yearRange(projects, now)).toEqual({ min: firstYear, max: 2038 });
+  expect(yearRange([project({ phaseDates: { planned: "2011" } })], now)).toEqual({ min: firstYear, max: now });
+});
+
+test("every year has its place on the time rail, those long gone closer together", () => {
+  const scale = yearScale(firstYear, 2040, now);
+  for (let year = firstYear; year <= 2040; year++) {
+    expect(scale.yearAt(scale.at(year))).toBe(year);
+    if (year > firstYear) expect(scale.at(year)).toBeGreaterThan(scale.at(year - 1));
+  }
+  expect(scale.at(firstYear)).toBe(0);
+  expect(scale.at(2040)).toBe(1);
+  expect(scale.at(2020) - scale.at(2019)).toBeGreaterThan(5 * (scale.at(1900) - scale.at(1899)));
+  // Nothing ahead: this year is its end.
+  expect(yearScale(firstYear, now, now).at(now)).toBe(1);
+});
+
+test("what's done in a year to come, but not today, is known for it", () => {
+  const coming = project({ id: "coming", status: "construction", year: `${now + 3}`, phaseDates: { construction: `${now - 1}` }, skippedPhases: ["proposed", "planned"] });
+  const done = project({ id: "done", status: "completed", year: `${now - 3}`, phaseDates: { construction: `${now - 5}` }, skippedPhases: ["proposed", "planned"] });
+  const later = projectsInYear([coming, done], now + 5, now);
+  expect(later.map(({ status }) => status)).toEqual(["completed", "completed"]);
+  expect(later.map(isYetToCome)).toEqual([true, false]);
+  // Before it's done it's as it is today, and so is one that was once being built.
+  expect(projectsInYear([coming, done], now + 1, now).map(isYetToCome)).toEqual([false, false]);
+  expect(projectsInYear([done], now - 4, now).map(isYetToCome)).toEqual([false]);
+});
+
+test("what's done is counted by its Ferdig year", () => {
+  const done = doneByYear([project({ status: "construction", year: "2030" }), project({ id: "q", status: "construction", year: "2030" }), project({ id: "r", status: "proposed" })]);
+  expect([...done]).toEqual([[2030, 2]]);
 });
 
 test("projects in a year keep their identity while their status holds", () => {

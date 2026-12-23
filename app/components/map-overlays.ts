@@ -40,6 +40,8 @@ export function useProjectLayer(
   const highlighted = useRef<string | null>(null);
   // Those whose street is laid out on the map, their lines not drawn.
   const laidOut = useRef<LaidOut>(new Map());
+  // Those the map's own network is the line of.
+  const absorbed = useRef<ReadonlySet<string>>(new Set());
   const group = selectedGroup?.join(" ") ?? "";
   const latest = useLatest({ projects, selectedId, group, onSelect, make });
   useEffect(() => {
@@ -51,6 +53,7 @@ export function useProjectLayer(
       group: idsOf(group),
       highlighted: highlighted.current,
       laidOut: laidOut.current,
+      absorbed: absorbed.current,
       onSelect: (id) => latest.current.onSelect?.(id),
       onMarks,
     });
@@ -73,7 +76,11 @@ export function useProjectLayer(
     laidOut.current = ids;
     layer.current?.layOut(ids);
   }, []);
-  return { layer, highlight, layOut };
+  const absorb = useCallback((ids: ReadonlySet<string>) => {
+    absorbed.current = ids;
+    layer.current?.absorb(ids);
+  }, []);
+  return { layer, highlight, layOut, absorb };
 }
 const idsOf = (group: string) => new Set(group ? group.split(" ") : []);
 

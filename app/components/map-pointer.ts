@@ -2,7 +2,7 @@
  * What the pointer does over the map, whichever engine draws it: what lies
  * under it is read once a frame, by what answers it, topmost first: the
  * projects (map-project-layer.ts), OpenStreetMap's candidates (map-osm.ts),
- * then the transit layer (transit-pointer.ts), or without it the streets
+ * the transit network (transit-pointer.ts), then the streets
  * (street-layer.ts). On a drawing map, its editor takes the presses
  * (map-editor.ts).
  */
@@ -44,9 +44,9 @@ export function mapPointer(
     const line = (pointer && !hit && candidates?.pointer.at(pointer)) || null;
     projects?.pointer.hover(hit, pointer);
     candidates?.pointer.hover(line, pointer);
-    transit?.hover(hit || line ? null : pointer);
-    // The streets under all of them; the transit layer, while it's on, takes what they leave.
-    streets?.hover(hit || line || transit ? null : pointer);
+    const taken = transit?.hover(hit || line ? null : pointer);
+    // The streets under all of them.
+    streets?.hover(hit || line || taken ? null : pointer);
     container.classList.toggle("is-over-project", Boolean(hit || line));
   };
   const local = (event: MouseEvent): XY => {
@@ -110,8 +110,8 @@ export function mapPointer(
       const line = hit ? null : candidates?.pointer.at(at);
       if (hit) projects?.pointer.press(hit);
       else if (line) candidates?.pointer.press(line);
-      // A street, while the transit layer's off (on, it takes every press).
-      else if (!transit && streets?.press(at)) return;
+      // A street, where none of the transit network's lines or stations lies over it.
+      else if (!transit?.holds(at) && streets?.press(at)) return;
       else {
         onMiss();
         return transit?.press(at);

@@ -1,25 +1,91 @@
 # The map
 
-**Projects on the map**: a project's area fills in its status colour. Once
-decided on, a line's shape says its kind and its colour the status, solid:
-a road is a double line, the status colour either side of a core in the
-base map's tone; a railway, metro or tramway a band of its colour with
-short dashes in that tone down its middle; anything else a plain line,
-3.5px (5px open). Each lies on a soft casing in the map's tone. A proposal
-is a plain dashed line in its neutral grey whatever its kind. They stack by kind and
-status: dots over lines over areas, and within each, Under bygging over
-Planlegges over Ferdigstilt over Foreslått. Proposals lie beneath every
-project decided on, lighter, and come up only when opened (a hovered one
-stays where it is); others come up while hovered and go back after. The
-logo and "Planfri hjem" go back to the whole of Norway (`showNorway`). The
-legend (Tegnforklaring) names the statuses by their lines, then the kinds
-(Vei, Bane), then the forms a project takes (Punkt, Område, Gruppe,
-Byutviklingsområde) in a neutral grey, hairlines between.
+**One map.** What there is, what's changing and what there was are one
+picture, not layers to choose between. Hold every addition to these:
+
+- **What there is, is in ink.** Land, streets, houses, railways and stations
+  are the map's own greys and pale tones, whoever drew them.
+- **Colour says something is changing.** The statuses are the only strong
+  colours at rest. A line's own colour, a lane's, a vehicle's comes with what
+  someone asks about, and goes with it.
+- **A project is the thing itself.** A new road is a road, a building a
+  building, as wide and in the shape the map would draw it, in its status's
+  colour. On something that's there already, that stays the map's and the
+  project is a line round it. An outline round nothing reads as a hole: it's
+  never used for a dot, a building or a road on new ground.
+- **Empty beats full.** Where the map gets crowded, draw less, smaller or
+  later, never tighter. Look at the middle of Oslo at every zoom from 10 to
+  17 before calling a change to the map done: it's where clutter shows first.
+- **Closer in, there's more of the same.** The country, its lines, their
+  stations, then streets lane by lane: nothing to turn on, nothing that
+  changes place or meaning on the way.
+- **Everything answers.** Pressed, a project, a station, a stretch of track
+  or a street opens in the same panel. The topmost takes it, in that order.
+- **What's asked about comes forward, the rest stays put.** Nothing is
+  cleared away for it: the rest steps back a little, in place.
+- **Time is one rail**, not a mode: the same map in another year.
+
+**Projects on the map** (`project-paint.ts`, `native-shapes.ts`):
+
+| | New railway | New road | On existing track or street | Area | Dot |
+| --- | --- | --- | --- | --- | --- |
+| Foreslått | thin broken line | the same | the same | tint 20%, broken hairline | 3.5px |
+| Planlegges | a line | a road | outlined | tint 36% | 4.25px |
+| Under bygging | dashed track, outlined | a road | outlined | tint 48% | 5px |
+| Ferdigstilt | – | – | thinly outlined | tint 30% | 3.75px |
+
+- **As wide as the map's own.** A railway has its mode's line; a road is as
+  wide as one of its class on the base map (`road-widths.ts`), its class read
+  off its number, as signs have it. A new one is at least 1.8px and at most
+  9px, on a rim of the map's ground.
+- **On what's there** (`isAlongExisting`) is everything finished, a street
+  (they're done up, seldom laid), and what its title says is upgraded or
+  names by its street. The outline is hollow, so the street or track shows
+  through it. Track being laid is outlined on new ground too: how far it's
+  come is what's in it.
+- **An area is tinted**, what's there showing through, with a hairline to its
+  shape as the map's buildings have.
+- **A dot is a plain disc** on a thin rim of the map's ground. It's 62% of its
+  size at zoom 10.5 and whole from 14 (`gl-map/sizes.ts`), as a city's
+  dots lie close before that.
+- **In the map, not on it**: over the roads, the streets and the network,
+  under every name.
+- **Open or under the pointer** a line is wider or its outline a third firmer,
+  an area's tint 16% deeper and its edge firm. The keyboard's ring is in
+  `accent`, 5px round an area.
+- **Named on the map**, in the status's ink for text, among the places: what's
+  being built from zoom 13, planned from 14, finished from 15.5, proposed from
+  16, and a long line as soon as it's 120px. A name keeps 34px to the sides
+  and 26px over and under from another project's (`titlesApart`), so a few
+  stand out: Under bygging first, then Planlegges. It's the title up to its
+  first comma, two lines or so; a place named the same gives way to it.
+  Hovered, it lights up its project; pressed, it opens it. With a project
+  open, only its own name is there.
+- In a year to come, what the map can't have yet is drawn whole, as the map
+  draws a road or a railway, outlined in Ferdigstilt's green.
+
+They stack by kind and status: dots over lines over areas, and within each,
+Under bygging over Planlegges over Ferdigstilt over Foreslått. Proposals lie
+beneath every project decided on, and come up only when opened (a hovered one
+stays where it is); others come up while hovered and go back after. The logo
+and "Planfri hjem" go back to the whole of Norway (`showNorway`).
 
 A Byutviklingsområde, a whole district such as Ensjøbyen, instead draws as
-a boundary: a thin line in its status colour with a soft band inside it,
+a boundary: a hairline in its status colour with a soft band inside it,
 no fill and no dashes, beneath every other project so those inside it
 still take the click. Anywhere inside the boundary hovers and opens it.
+
+**A group** is its place's name, written as the base map writes a city's, and
+its count in a ring split among the statuses in it (`ringOf`), 26, 30 or 34px
+wide by how many. No pill, no shadow.
+
+**The legend** (Tegnforklaring) is a table: the statuses down the side, Bane,
+Vei, Område and Punkt across, each cell drawn as on the map; under it the
+network's inks, a group, a street that's upgraded and a Byutviklingsområde,
+and, close in, the streets' ground.
+
+Where there's no WebGL2, MapLibre draws the projects as before: filled areas,
+a road as a double line and a railway as a dashed band in the status's colour.
 
 **In a frame on another page** (`/embed`) the map leaves the page its
 scroll: the wheel zooms with Ctrl or ⌘ held (a note in the map's middle says so
@@ -62,8 +128,7 @@ quiet grey. Towns are a warm grey, firmer the further off they're seen; close
 in, the ground under their streets. Buildings come in from zoom 14, the taller
 the firmer.
 
-**What's built** is drawn in the projects' own signs, in grey, so a project
-reads as the same thing in its status colour: a road two lines with a light
+**What's built** is in greys, and a project of the same kind is as wide: a road two lines with a light
 core (one line from far off, opening into two where the core has room), a
 railway a band with light dashes in it. The greater the road, the wider and
 the firmer its lines. In a tunnel a road's lines and a railway are dashed. A
@@ -114,16 +179,71 @@ step doesn't move. Plates keep whole pixels while the map is still, so
 their numbers are sharp; while it moves they glide with their road, and ease
 onto whole pixels as it stops.
 
-## The transit layer
+## The time rail
 
-The transit layer is context, so it stays under the projects and takes no
-accent. While it's on, the base map steps back for it: main roads and the
-names of neighbourhoods and villages at 60%, its own railways and ferries at
-a third, no road plates and none of its stations' signs. While projects share the map (the layer's own then:
-what runs on rails, and Kollektiv) the network steps back in turn: its
-colours mixed toward the paper (not faded, which shows dots where strands
-overlap), badges, stations and names a little lighter; what's brought out,
-picked or under the pointer keeps its full strength.
+Every year from the first railway (1854) to the last planned project, along
+the map's foot: a `mapTile` 54px tall and at most 640px wide, centred in what
+the sidebar leaves in sight, 16px up. On phones, where there's no room for
+it, "Tidsreise" among the map's controls brings it up over the map's top.
+
+From the left: play (from today or the end, the whole of it: 0.1s a year
+before the last thirty, 0.7s after), the year in `text-item` ("I dag" at this
+one), and the track. The last thirty years and those ahead have two thirds of
+it, those before stand closer (`yearScale`). Over it, what was built when, a
+2px bar a year: kilometres of track in ink, projects done in Ferdigstilt's
+green, those to come in Planlegges' blue; past the knob, at 35%. Under it a
+tick a decade and "I dag" at this year, a button back to it. At rest the
+track is grey; in another year it's filled in the accent up to the knob.
+
+In another year the map is as it was, or will be: each project in its status
+then, and the network's lines and stations there then, in a year gone by those
+opened that year and the one before in green. The base map's own railways go, and before 1960
+its roads fade to 45% and lose their plates: they're today's. Railways since
+closed are there while they ran, and what newer track took the place of until
+it did. Stations are named there as they'd be on the base map, a line's small
+stops from zoom 11 or so. The list leads with the network ("Banenettet
+i 1909: 2 400 km") and what opened or closed that year, a row each as a
+project's; pressed, the map frames it. Another year has no timetable: its
+lines are named, with when they opened, but don't open. The years come from
+`assets/transit-history.json`.
+
+## The transit network
+
+**At rest** the network is part of the map, in ink with no hue of its own
+(`restPaint`): each corridor one line, thinner than any project's, the
+trains' firmest, then the metro's, then the trams'. The railways are there
+from the whole country, stations, the metro and the trams as the map comes
+closer: small rings on their lines, three quarters of a zoom later than when
+it's brought forward. The base map names the stations among its other places,
+and keeps its road plates. No badges, no vehicles, no boats (the base map has
+their routes). Close in, over the streets, it thins out, and a tram's line
+goes: its rails are in the street. It's read once the map has its own first
+view in: far out the railways alone, from a file of 14 kB (`farOf`), and all
+of it from zoom 7.5.
+
+**Track a finished project made is outlined** at rest: a line in
+Ferdigstilt's green on each side, 0.7 to 1.7px wide and a little off the lines
+(`outlineGap`), the map's tone between. It says there's something to read
+there, and where one project ends and the next begins. It's of the projects
+the map shows, so it goes with a filter that leaves them out, and in another
+year it's of those done by then. Those being planned or built have lines of
+their own, drawn alike. Brought forward it goes: there the lines' own colours
+are what's read.
+
+Pressed or pointed at, it answers as below: a line picked lies over the
+network in its own colours, with its stations' names and its badges, while
+the rest keeps 55% of its ink and the projects step back as for an open one.
+
+**Brought forward** ("Kollektivtransport"), on the same map, it's read for
+itself. The list stays (on phones it folds down, for there to be a map to see
+under the bar), and the transit projects. The base map steps back for
+it: main roads and the names of neighbourhoods and villages at 60%, its own
+railways and ferries at a third, no road plates and none of its stations'
+signs. While projects share the map (its own then: what runs on rails, and
+Kollektiv) the network steps back a little in turn: its colours mixed toward
+the paper (not faded, which shows dots where strands overlap), badges,
+stations and names a little lighter; what's brought out, picked or under the
+pointer keeps its full strength.
 
 Its lines are drawn over the base map's roads and under its labels, each
 on an edge in the map's tone, in what the view colours them by:
@@ -198,11 +318,9 @@ while it does. One hovered or open is a seventh larger with a glow in its
 colour. Vehicles of lines not brought out fade to a quarter and lose their
 codes.
 
-Turned on, the layer clears the map for itself: projects go off and the
-sidebar collapses (on phones, the list's sheet folds down); turned off, both
-come back as they were. It's on for the visit only: a page loaded afresh
-opens with it off, the projects and the list back as they were before it.
-While it's on, a bar stands over the map's top, centred in the map in
+It's forward for the visit only: a page loaded afresh opens with it at rest.
+Brought forward from another year, the map comes back to today.
+While it is, a bar stands over the map's top, centred in the map in
 sight, in two rows with a hairline between: on desktop a `mapTile`, 54px in
 line with the corner card and 40px under it, on phones a tile the width of
 the phone's bar and as round (`phoneBar`), 44px each, 8px under it: what's
@@ -214,9 +332,8 @@ the washes are (`tileSegmentedFrame`, `tileSegmentedOption`, a radio group
 the arrows step through; "Fart" for short on phones), two checkbox cells
 (`tileCell` with `cellWashLabel`, a `CheckBox` and the label in `text-ui`,
 muted, in ink while checked): "Kjøretøy", its box a spinner while vehicles
-are still to come, and "Prosjekter" (off as the layer turns on; checked, the
-transit projects are on the map), then a hairline and ✕, which turns the
-layer off. On phones the bar goes while a sheet stands at full height, where only
+are still to come, and "Prosjekter" (the transit projects), then a hairline
+and ✕, which puts it back at rest. On phones the bar goes while a sheet stands at full height, where only
 its upper edge would show. The second is the view's key. In Linjer each mode is drawn as the
 map draws it (`tileKeyChip`), and a press leaves it out of the map or brings
 it back: left out, it's struck through and its sample fades. In the other
@@ -224,7 +341,8 @@ two, a scale with the values it's read by. On phones the switches lead the
 second row, which scrolls on to the key. Nothing else explains the layer: the
 legend is the projects'.
 
-Railways being built draw in any view, under what runs: one dashed line
+Railways being built draw in any of these views (at rest they're projects, as
+any other), under what runs: one dashed line
 each, in Under bygging's colour (as their projects are), in the speed view in
 the colour of the limit they're built for. Hovered, one is named as a
 project is (its project's title, then its mode or limit and when it opens),
@@ -239,13 +357,14 @@ into the paper, with an edge in the whole of it, wider than the lines by 6 to
 18px as the map comes closer. It stays marked while the stretch is open, and a
 project's row in any of the panels marks its own while pointed at. Of several
 on a stretch, the shortest made it: a tunnel's own project before the whole
-line's electrification. With the sidebar collapsed, Tidsreise's floating slider
-stands under the bar. A vehicle's card opens on it with a press, with the
-card's border and `shadow-popover`, over the projects while open. On phones it
+line's electrification. Track no project made is named with its line and age
+("Bergensbanen, åpnet 1909"). A vehicle's card opens on it with a press, with
+the card's border and `shadow-popover`, over the projects while open. On phones it
 opens as a small sheet instead (`VehiclePanel`): its line's badge and where
 it's going as the header, then its line, and how it's running. It holds no more
 than that, folds to its header as the map is moved or it's swiped down, and
-takes the next vehicle pressed in place. Projects take the pointer before
+takes the next vehicle pressed in place; it goes with the vehicles, as they're
+turned off or the year changes. Projects take the pointer before
 vehicles, and vehicles before lines.
 
 A picked station opens as a **panel**, in a project's place (picking one
@@ -311,7 +430,7 @@ turn on, and nothing changes colour, width or place on the way in:
   and bus lanes keep Oslo's red and a slate blue, but so faint that a
   project's status is the only strong colour in sight: try a change under a
   Planlegges line along a bus lane, in both tones. `streetPalette`, the
-  strong colours, is for plans and cross-sections alone.
+  strong colours, is for cross-sections alone.
 - **The same houses, parks and water**: the base map's own, drawn over the
   sidewalks, which tuck in under their walls, and under kerbs and asphalt.
   Flat, as the land is: no shadow under a house or a tree.
@@ -458,8 +577,8 @@ put as the map nears it.
 
 **Only on the overview.** OpenStreetMap's own map shows its own streets,
 and of ours only a project's planned one. Preview maps keep the base map's
-roads. The transit layer lies over the streets as over the rest, and takes
-every press while it's on.
+roads. The transit network lies over the streets as over the rest, and what's
+pressed on it is its own; the rest is the street's.
 
 **A street pressed.** From zoom 16.5, where lanes can be told apart, a
 street the pointer rests on (350ms: they're half the map, so none is named
@@ -486,10 +605,10 @@ link to it: its page has today's and the planned to compare. Last, a note on
 estimated widths and a link to the way on OpenStreetMap.
 
 **A planned street** is what its project's line opens into. Further out a
-road is two lines in its status's colour round a core; from zoom 16 the two
+road is two lines in its status's colour round the road; from zoom 16 the two
 part to the planned street's edges, as broad on screen as before, and
 between them lies its layout, each section along the stretch nearest its
-cut, in the streets' full colours on the pale map. Pressed anywhere on it,
+cut, in the same colours as today's streets. Pressed anywhere on it,
 its project opens, framed no further out than shows it. A finished one is
 today's street, as OpenStreetMap has it; in Tidsreise, one finished by then
 shows as planned.

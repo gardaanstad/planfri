@@ -9,7 +9,8 @@ import { type ProjectTrack, type ProjectTracks, projectTracks, trackFinder } fro
 import { readRailways } from "../lib/transit-network";
 import type { TransitRailways } from "../lib/transit";
 import type { SnapNetwork } from "../lib/transit-snap";
-import { type Corridor, transitCorridors, transitSnapNetwork } from "./gl-transit";
+import { type Corridor, transitCorridors } from "./gl-transit";
+import { transitSnapNetwork } from "./transit-snapped";
 
 /** The tracks found so far, by what each is worked out from. */
 const known = new Map<string, ProjectTrack | null>();

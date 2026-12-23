@@ -162,6 +162,7 @@ export class LabelLayer {
   /** Those with a label to be seen. */
   private live = new Set<LabelSet>();
   private names = new Set<string>();
+  private titles = new Set<string>();
   private marks: Mark[] = [];
   private marksVersion = 0;
   private lines: LineUp[] = [];
@@ -182,14 +183,20 @@ export class LabelLayer {
     private fades: Fades,
   ) {}
 
-  /** City labels the map's groups name, and boxes its groups and dots take: labels under them hide. */
-  setHidden(names: Set<string>, marks: Mark[]) {
+  /** City labels the map's groups name, any a project is named the same as (`titles`), and boxes its groups and dots take: labels under them hide. */
+  setHidden(names: Set<string>, marks: Mark[], titles: Set<string> = new Set()) {
     this.names = names;
+    this.titles = titles;
     this.marks = marks;
     this.marksVersion++;
     if (this.marked) return;
     this.marked = true;
     this.shownOnce = false;
+  }
+
+  /** Whether a label's name is on the map already, over it. */
+  private isNamed(name: string, layer: string) {
+    return this.titles.has(name) || (cityLayers.has(layer) && this.names.has(name));
   }
 
   /** The projects' lines, which names and plates lie clear of rather than under: placed anew as others are drawn, not as one grows under the pointer. */
@@ -317,7 +324,7 @@ export class LabelLayer {
         const tx = key.x + x / header.extent;
         const ty = key.y + y / header.extent;
         const place = `${z}/${Math.floor(tx * 2 ** (z - key.z))}/${Math.floor(ty * 2 ** (z - key.z))}`;
-        if (!pending.has(place) || (cityLayers.has(layer) && this.names.has(name))) continue;
+        if (!pending.has(place) || this.isNamed(name, layer)) continue;
         const dx = values[label * 4 + 1];
         const dy = values[label * 4 + 2];
         this.want(placing, tile, step).set([1, dx, dy], label * 3);
@@ -367,7 +374,7 @@ export class LabelLayer {
       const t = tileTransform(camera, tile.key, header.extent);
       for (const [label, at] of laidOut(placed)) {
         const { name, layer, x: lx, y: ly } = header.labels[label];
-        if (cityLayers.has(layer) && this.names.has(name)) continue;
+        if (this.isNamed(name, layer)) continue;
         if (parts && !parts.some((part) => lx >= part[0] && ly >= part[1] && lx < part[2] && ly < part[3])) continue;
         const x = t.x + lx * t.perUnit;
         const y = t.y + ly * t.perUnit;
@@ -470,7 +477,7 @@ export class LabelLayer {
       const up = (this.sets.get(tile) ?? []).filter((set) => set?.showing);
       for (const [label, at] of laidOut(placed)) {
         const { name, layer, x, y, order = 0 } = header.labels[label];
-        if (unseen.has(layer) || (cityLayers.has(layer) && this.names.has(name))) continue;
+        if (unseen.has(layer) || this.isNamed(name, layer)) continue;
         const [kind, reach] = reachOf(layer);
         entries.push({
           layer: Math.floor(order / 1e7),

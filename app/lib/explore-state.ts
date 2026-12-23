@@ -308,35 +308,6 @@ export function storeTransit(on: boolean) {
   window.dispatchEvent(new Event(transitEvent));
 }
 
-/**
- * How the map stood before the transit layer cleared it for itself (the
- * projects shown or not, the list collapsed or not), kept in this browser
- * while it's on: a page loaded afresh, with the layer off again, puts it
- * back as turning the layer off would.
- */
-export type BeforeTransit = { projectsHidden: boolean; collapsed: boolean };
-const beforeTransitKey = "planfri-map-before-transit";
-let beforeTransitFallback: BeforeTransit | null = null;
-
-export function storeBeforeTransit(before: BeforeTransit | null) {
-  beforeTransitFallback = before;
-  try {
-    if (before) localStorage.setItem(beforeTransitKey, JSON.stringify(before));
-    else localStorage.removeItem(beforeTransitKey);
-  } catch {
-    /* The fallback above holds it. */
-  }
-}
-
-export function storedBeforeTransit(): BeforeTransit | null {
-  try {
-    const stored = JSON.parse(localStorage.getItem(beforeTransitKey) ?? "null") as Partial<BeforeTransit> | null;
-    return stored && { projectsHidden: Boolean(stored.projectsHidden), collapsed: Boolean(stored.collapsed) };
-  } catch {
-    return beforeTransitFallback;
-  }
-}
-
 /** What the transit layer's lines are coloured by: what runs on them, how often, or how fast it may. */
 export type TransitView = "lines" | "frequency" | "speeds";
 const transitViews: TransitView[] = ["lines", "frequency", "speeds"];
@@ -467,11 +438,13 @@ export function subscribeDensity(callback: () => void) {
   };
 }
 
-// A page loaded afresh starts with the transit layer off: what it cleared
-// from the map comes back, before anything reads it.
+// An older version's transit layer cleared the map for itself (the projects
+// off, the list collapsed) and kept here what it cleared: that comes back,
+// before anything reads it.
+const beforeTransitKey = "planfri-map-before-transit";
 if (typeof window !== "undefined") {
-  const before = storedBeforeTransit();
   try {
+    const before = JSON.parse(localStorage.getItem(beforeTransitKey) ?? "null") as { projectsHidden?: boolean; collapsed?: boolean } | null;
     localStorage.removeItem(transitKey);
     localStorage.removeItem(beforeTransitKey);
     if (before) {

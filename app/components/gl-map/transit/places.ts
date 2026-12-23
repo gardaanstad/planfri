@@ -119,6 +119,8 @@ function clipped(x0: number, y0: number, x1: number, y1: number, left: number, t
 const gap = 5;
 /** Room around a name others keep out of. */
 const padding = 2;
+/** How far a project's name keeps from another's, to its sides and over and under it: a few stand out, where a crowd of them would hide the map. */
+const titlesApart = [34, 26];
 
 export type Placing<Badge> = {
   names: PlacedName[];
@@ -144,6 +146,8 @@ export function place<Badge extends BadgeToPlace>(input: {
   pill: (station: StationPoint) => PillSize;
   names: NameToPlace[];
   badges: Badge[];
+  /** What else stands on the map, kept clear of: each a place on the world and its box about it, in pixels. */
+  marks?: readonly (readonly [x: number, y: number, x0: number, y0: number, x1: number, y1: number])[];
   lines: LineGrid;
   /** Half a line's width with its strands, in pixels; 0 where it isn't drawn at the step. */
   halfWidth: (line: number) => number;
@@ -166,7 +170,13 @@ export function place<Badge extends BadgeToPlace>(input: {
     }
   }
 
+  for (const [wx, wy, x0, y0, x1, y1] of input.marks ?? []) {
+    const [x, y] = [wx * scale, wy * scale];
+    if (within(x, y, cellMargin)) taken.add([x + x0, y + y0, x + x1, y + y1]);
+  }
+
   const placed: PlacedName[] = [];
+  const titles = new BoxGrid();
   // Far out, a city's stations stand on top of each other: its busiest is named for them.
   const apart = input.zoom < 9 ? 44 : 0;
   const queue = input.names.filter(({ station: { x, y } }) => within(x * scale, y * scale, cellMargin)).sort((a, b) => Number(b.first) - Number(a.first) || b.station.rank - a.station.rank || b.calls - a.calls || a.station.id - b.station.id);
@@ -183,7 +193,7 @@ export function place<Badge extends BadgeToPlace>(input: {
     const attempt = (dx: number, dy: number, cost: number) => {
       if (best && cost >= best.cost) return;
       const box: Box = [x + dx - w - padding, y + dy - h - padding, x + dx + w + padding, y + dy + h + padding];
-      if (!taken.free(box)) return;
+      if (!taken.free(box) || (station.title && !titles.free([box[0] - titlesApart[0], box[1] - titlesApart[1], box[2] + titlesApart[0], box[3] + titlesApart[1]]))) return;
       const under = lines.under([x + dx - w, y + dy - h, x + dx + w, y + dy + h], scale, halfWidth);
       const total = cost + under;
       if (!best || total < best.cost) best = { dx, dy, cost: total, under };
@@ -216,7 +226,9 @@ export function place<Badge extends BadgeToPlace>(input: {
     if (!at) continue;
     // Written across lines, it can't be read: later, closer in.
     if (at.under > Math.min(width * 0.45, 26) && station.rank < 4 && !name.first) continue;
-    taken.add([x + at.dx - w - padding, y + at.dy - h - padding, x + at.dx + w + padding, y + at.dy + h + padding]);
+    const box: Box = [x + at.dx - w - padding, y + at.dy - h - padding, x + at.dx + w + padding, y + at.dy + h + padding];
+    taken.add(box);
+    if (station.title) titles.add(box);
     placed.push({ name, x: at.dx, y: at.dy });
   }
 

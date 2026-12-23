@@ -103,8 +103,9 @@
   projects, the rows and the map saying how many (a screen reader hears
   it, from a status kept out of sight). It opens with the welcome note
   until that's closed, then the **quick filters** (`StatusKey`), then the
-  rows. In Tidsreise, "N åpner i år" stands under the year's slider, a
-  press listing only those.
+  rows. In another year (the map's time rail), "N åpner i 2030" stands
+  over them, a press listing only those, and in one gone by the network's
+  length and what opened or closed then.
 - **Panels** (a project, a profile, Lagret, Forslag, Brukere, the editor) stack as
   layers over the list in the sidebar's place, each a floating panel; the
   foot below stays in sight. They come in where the sidebar

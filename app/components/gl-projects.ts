@@ -9,6 +9,7 @@
 import type { GlMap } from "./gl-map/gl-map";
 import { bandWidth } from "./gl-map/band";
 import type { Rgba } from "./gl-map/gl";
+import { sizeAt } from "./gl-map/sizes";
 import type { ProjectSink } from "./map-project-layer";
 import { type Drawn, hiddenDot, hiddenShape, Tier } from "./map-projects";
 import { type Ink, type PaintEntry, projectDraws } from "./project-paint";
@@ -65,7 +66,7 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
     map.setDraws(
       "projects",
       // Names keep clear of a status's line, solid; a proposal's light dashes let them through.
-      strokes.map(({ layer, id, draw }) => ({ key: keyOf(entries.get(id)!.drawn), ...draw, ...(layer.endsWith("-line") && { clear: true }) })),
+      strokes.map(({ layer, id, draw }) => ({ key: keyOf(entries.get(id)!.drawn), ...draw, ...((layer.endsWith("-outline") || layer.endsWith("-line")) && !layer.startsWith("p-proposed") && { clear: true }) })),
       dots.map(({ draw }) => draw),
     );
   };
@@ -155,13 +156,13 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       const box = entry.drawn.box;
       if (box && inSight(...box))
         for (const { layer, draw } of strokes) {
-          const width = draw.band ? bandWidth(draw.band, 1, view.zoom - 1) : draw.width;
+          const width = draw.band ? bandWidth(draw.band, 1, view.zoom - 1) : sizeAt(draw.width, view.zoom);
           if (!draw.fill && width === 0) continue;
           out[layer] = { ...(!draw.fill && { width }), opacity: draw.opacity, color: hex(draw.color) };
         }
       for (const { layer, draw } of dots) {
         if (!inSight(draw.x, draw.y, draw.x, draw.y) || draw.opacity === 0) continue;
-        out[layer] = { width: draw.radius, opacity: draw.opacity, color: hex(draw.color) };
+        out[layer] = { width: draw.radius, opacity: draw.opacity, color: hex(draw.strokeWidth ? draw.strokeColor : draw.color) };
       }
       return out;
     },

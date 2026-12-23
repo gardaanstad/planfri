@@ -120,6 +120,12 @@ export type ProjectLayer = {
    * that run along such a street, but while one's open or hovered.
    */
   layOut: (ids: LaidOut) => void;
+  /**
+   * Finished railways whose track the map's network draws and outlines (gl-transit-layer.tsx):
+   * they have no line of their own but while one's open, hovered or focused,
+   * and leave the pointer to the network, which says who made it.
+   */
+  absorb: (ids: ReadonlySet<string>) => void;
   /** Feature state set afresh, after a style that came back new. */
   restate: () => void;
   destroy: () => void;
@@ -137,6 +143,7 @@ export function createProjectLayer(
     group: ReadonlySet<string>;
     highlighted: string | null;
     laidOut: LaidOut;
+    absorbed: ReadonlySet<string>;
     onSelect: (id: string) => void;
     /** The dots and groups as now placed, for the base map's labels to keep clear of. */
     onMarks: (marks: ProjectMarks) => void;
@@ -149,6 +156,12 @@ export function createProjectLayer(
   let group: ReadonlySet<string> = options.group;
   let highlightedId = options.highlighted;
   let laidOut: LaidOut = options.laidOut;
+  let absorbed: ReadonlySet<string> = options.absorbed;
+  /** A line the network has, with none of its own for now. */
+  const inNetwork = (id: string) => {
+    const { project, toCome } = drawn.get(id) ?? {};
+    return project?.status === "completed" && !toCome && absorbed.has(id) && !isSelected(id) && id !== highlightedId && id !== pointedId && id !== focusedId;
+  };
   // The alignment or dot under the pointer, drawn as its card's hover draws it.
   let pointedId: string | null = null;
 
@@ -317,7 +330,7 @@ export function createProjectLayer(
   const candidates = function* () {
     for (const entry of drawn.values()) {
       const half = laidOut.get(entry.project.id);
-      yield { drawn: entry, shape: entry.shape.tier || (showsShape(entry) ? Tier.Base : Tier.Hidden), dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order, half: typeof half === "number" ? half : 0 };
+      yield { drawn: entry, shape: entry.shape.tier || (showsShape(entry) && !inNetwork(entry.project.id) ? Tier.Base : Tier.Hidden), dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order, half: typeof half === "number" ? half : 0 };
     }
   };
   let hovered: Hit | null = null;
@@ -488,7 +501,7 @@ export function createProjectLayer(
     // Hovered, an alignment or dot brightens too; open, it keeps its colour.
     const lit = emphasized && !selected;
     setShape(entry, {
-      tier: !shapeShown || aside ? Tier.Hidden : up ? Tier.Top : emphasized ? Tier.Raised : Tier.Base,
+      tier: !shapeShown || aside || inNetwork(id) ? Tier.Hidden : up ? Tier.Top : emphasized ? Tier.Raised : Tier.Base,
       selected,
       lit,
       emphasized,
@@ -782,6 +795,11 @@ export function createProjectLayer(
       const previous = laidOut;
       laidOut = ids;
       for (const id of new Set([...previous.keys(), ...ids.keys()])) if (previous.get(id) !== ids.get(id)) style(id);
+    },
+    absorb(ids) {
+      const previous = absorbed;
+      absorbed = ids;
+      for (const id of new Set([...previous, ...ids])) if (previous.has(id) !== ids.has(id)) style(id);
     },
     // After a style that came back new, every feature's state again.
     restate() {

@@ -490,14 +490,14 @@ export function projectPlace(project: Pick<Project, "district" | "city">) {
 export const unknownDeveloper = "Ikke oppgitt";
 
 /**
- * Whole kroner in a unit, as `Intl.NumberFormat("nb-NO")` writes them with
+ * So much (kroner, kilometres) in a unit, as `Intl.NumberFormat("nb-NO")` writes it with
  * at most so many digits after the comma. By hand: the browser's first
  * number format takes some 10 ms to make, 60 of a slow phone's, and the
  * list's budgets asked for one as the page hydrated.
  */
-function number(kroner: number, unit: number, digits: number) {
+export function numberIn(amount: number, unit: number, digits: number) {
   const parts = 10 ** digits;
-  const rounded = Math.round(kroner / (unit / parts));
+  const rounded = Math.round(amount / (unit / parts));
   const whole = String(Math.floor(rounded / parts)).replace(/\B(?=(\d{3})+$)/g, "\u00a0");
   const rest = digits ? String(rounded % parts).padStart(digits, "0").replace(/0+$/, "") : "";
   return rest ? `${whole},${rest}` : whole;
@@ -511,10 +511,10 @@ function number(kroner: number, unit: number, digits: number) {
 export function formatBudget(kroner: number, exact = false) {
   const unit = exact ? "" : " kr";
   if (kroner >= 1e9)
-    return `${number(kroner, 1e9, exact ? 3 : kroner < 1e11 ? 1 : 0)} mrd.${unit}`;
+    return `${numberIn(kroner, 1e9, exact ? 3 : kroner < 1e11 ? 1 : 0)} mrd.${unit}`;
   if (kroner >= 1e6)
-    return `${number(kroner, 1e6, exact ? 3 : kroner < 1e7 ? 1 : 0)} mill.${unit}`;
-  return `${number(kroner, 1, 0)}${exact ? "" : " kr"}`;
+    return `${numberIn(kroner, 1e6, exact ? 3 : kroner < 1e7 ? 1 : 0)} mill.${unit}`;
+  return `${numberIn(kroner, 1, 0)}${exact ? "" : " kr"}`;
 }
 
 /** Below this, a budget is surely in millions or billions with the unit left off. */

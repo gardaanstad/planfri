@@ -1,13 +1,13 @@
 /**
- * The markers the map's groups stand as: a count in a circle, or a place's
- * name and count in a pill (map-groups.css). One is kept while its group
+ * The markers the map's groups stand as: a count in a ring, or a place's
+ * name with its count in one beside it (map-groups.css). One is kept while its group
  * holds the same projects and carries the same name.
  */
 import type { ListProject, Point } from "../lib/data";
 import { inMapGroup } from "../lib/places";
 import type { ProjectMarks } from "./base-style";
 import { element } from "./map-dom";
-import { circleSize } from "./map-groups";
+import { circleSize, ringOf } from "./map-groups";
 import type { MapSurface, SurfaceMarker } from "./map-surface";
 import { pointOf, type XY } from "./map-view";
 
@@ -72,6 +72,7 @@ export function groupMarkers(
     const button = element("button", city ? "project-cluster is-named" : "project-cluster", inner);
     button.type = "button";
     if (size) button.style.width = button.style.height = `${size}px`;
+    button.style.setProperty("--ring", ringOf(list.map(({ status }) => status)));
     button.setAttribute("aria-label", label(list.length, city));
     button.setAttribute("data-cluster", key);
     if (city) button.setAttribute("data-city", city);
@@ -101,6 +102,8 @@ export function groupMarkers(
         group = undefined;
       }
       if (!group) all.set(key, (group = make(key, list, city)));
+      // The same projects, in another year: their statuses then.
+      else group.marker.element.style.setProperty("--ring", ringOf(list.map(({ status }) => status)));
       group.marker.setAt(pointOf(at));
       return group;
     },

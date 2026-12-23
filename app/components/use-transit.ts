@@ -61,8 +61,9 @@ export const useVehiclesLoading = () =>
   );
 
 /**
- * The map's transit layer: whether it's on, what its lines are coloured by,
- * whether it shows its vehicles (both kept in this browser) and which modes
+ * The map's transit network: whether it's brought forward (`on`; else it's
+ * part of the map, at rest), what its lines are then coloured by, whether it
+ * shows its vehicles (both kept in this browser) and which modes
  * it leaves out (for the visit); what's picked on it, and those picked on
  * the way there, a panel each, to step back through; the lines brought out
  * on the map, and its lines once read. `onPick` hears a pick on the map, to
@@ -77,6 +78,7 @@ export function useTransit({
   cover,
   closeOnMapTap = true,
   sheets = false,
+  year = null,
 }: {
   onPick?: (pick: TransitPick) => void;
   onFrame?: (points: [lat: number, lng: number][]) => void;
@@ -85,6 +87,8 @@ export function useTransit({
   closeOnMapTap?: boolean;
   /** Panels are sheets over the map (phones): a vehicle opens in one too, not in a card on it. */
   sheets?: boolean;
+  /** Another year than this that the map's shown in (Tidsreise), or null. */
+  year?: number | null;
 } = {}) {
   const on = useSyncExternalStore(subscribeTransit, storedTransit, () => false);
   const vehicles = useSyncExternalStore(subscribeTransit, storedTransitVehicles, shownAtFirst);
@@ -99,10 +103,14 @@ export function useTransit({
   // panel, a station from the line's.
   const [picks, setPicks] = useState<TransitPick[]>([]);
   const pick = picks.at(-1) ?? null;
+  // The network is part of the map from where it shows: read then, or as it's brought forward.
+  const [near, setNear] = useState(false);
+  const onNear = useCallback(() => setNear(true), []);
+  const wanted = on || near;
   const [lines, setLines] = useState<Map<string, TransitLine> | null>(null);
   const [routes, setRoutes] = useState<Routes | null>(null);
   useEffect(() => {
-    if (!on || lines) return;
+    if (!wanted || lines) return;
     const controller = new AbortController();
     // Departures go by Entur's own colours until they come; vehicles wait.
     void retrying(async () => {
@@ -111,14 +119,15 @@ export function useTransit({
       return (await response.json()) as TransitIndex;
     }, controller.signal).then((index) => setLines(new Map(index.lines.map((line) => [line.id, line]))));
     return () => controller.abort();
-  }, [on, lines]);
+  }, [wanted, lines]);
   // Then where they go, for a line's panel to open whole.
+  const asked = on || picks.length > 0;
   useEffect(() => {
-    if (!lines || routes) return;
+    if (!asked || !lines || routes) return;
     const controller = new AbortController();
     void retrying(loadRoutes, controller.signal).then(setRoutes);
     return () => controller.abort();
-  }, [lines, routes]);
+  }, [asked, lines, routes]);
   const toggle = useCallback(() => {
     if (on) setPicks([]);
     storeTransit(!on);
@@ -194,28 +203,33 @@ export function useTransit({
     setPointed(null);
     if (before) frame(before);
   }, [before, frame]);
-  const layer = useMemo<TransitLayer | undefined>(
-    () =>
-      on
-        ? {
-            lines,
-            vehicles,
-            onVehiclesLoading: setVehiclesLoading,
-            view,
-            // The other views are of what runs on rails, all of it and nothing else.
-            hidden: view === "lines" ? hidden : offRails,
-            selectedId: pick?.id ?? null,
-            vehicle: pick?.kind === "vehicle" ? pick.id : null,
-            onVehicle: sheets ? showVehicle : undefined,
-            // A stretch shows its ends and its lines.
-            picked: pick?.kind === "station" ? [pick.id] : pick?.kind === "section" ? pick.ends.map((end) => end.id) : [],
-            onSelect: select,
-            highlight: pick ? highlight : null,
-            kept: pick?.kind === "section" ? pick.lines.map((line) => line.id) : pick?.kind === "line" ? [pick.id] : null,
-            cover: () => latest.current.cover?.() ?? null,
-          }
-        : undefined,
-    [on, lines, vehicles, view, hidden, pick, select, highlight, sheets, showVehicle],
+  // In the map's own ink until it's brought forward; what's picked lies over
+  // it in its colours. Another year has no timetable: its network is at rest.
+  const shown = on && year === null ? view : "rest";
+  const rolling = on && year === null && vehicles;
+  // Its vehicles gone, there's none to tell of: an open one's sheet goes with them.
+  if (!rolling && pick?.kind === "vehicle") setPicks([]);
+  const layer = useMemo<TransitLayer>(
+    () => ({
+      lines,
+      vehicles: rolling,
+      onVehiclesLoading: setVehiclesLoading,
+      view: shown,
+      year,
+      onNear,
+      // The other views are of what runs on rails, all of it and nothing else.
+      hidden: shown === "rest" ? none : shown === "lines" ? hidden : offRails,
+      selectedId: pick?.id ?? null,
+      vehicle: pick?.kind === "vehicle" ? pick.id : null,
+      onVehicle: sheets ? showVehicle : undefined,
+      // A stretch shows its ends and its lines.
+      picked: pick?.kind === "station" ? [pick.id] : pick?.kind === "section" ? pick.ends.map((end) => end.id) : [],
+      onSelect: select,
+      highlight: pick ? highlight : null,
+      kept: pick?.kind === "section" ? pick.lines.map((line) => line.id) : pick?.kind === "line" ? [pick.id] : null,
+      cover: () => latest.current.cover?.() ?? null,
+    }),
+    [lines, rolling, shown, year, onNear, hidden, pick, select, highlight, sheets, showVehicle],
   );
   return {
     on,
@@ -226,7 +240,9 @@ export function useTransit({
     setView: storeTransitView,
     hidden,
     toggleMode,
-    pick: on ? pick : null,
+    pick,
+    /** The network has been near enough to show: its panels may be asked for. */
+    near: wanted,
     /** Steps back to what this was opened from, if it was from another panel. */
     back: before && back,
     open,

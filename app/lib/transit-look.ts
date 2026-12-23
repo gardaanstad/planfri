@@ -75,8 +75,8 @@ export const transitPalette: Record<
 /** What's not brought out while lines are: faded to this. */
 export const faded = 0.16;
 /** While projects share the map, strands' colours keep this much of themselves, mixed toward the paper; marks this opacity. */
-export const quietStrength = 0.45;
-export const quietMarks = 0.75;
+export const quietStrength = 0.72;
+export const quietMarks = 0.9;
 export const paperRgb: Record<TransitTone, [number, number, number]> = {
   light: [247, 246, 241],
   dark: [14, 14, 12],

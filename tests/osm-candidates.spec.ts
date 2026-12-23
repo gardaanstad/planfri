@@ -159,7 +159,7 @@ test.describe("on the map", () => {
 
   test("members and visitors have no OSM mode", async ({ page, context }) => {
     const check = async () => {
-      await expect(page.getByRole("button", { name: "Tidsreise", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Kollektivtransport", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Nye veier og baner", exact: true })).toHaveCount(0);
     };
     await page.goto("/");

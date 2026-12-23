@@ -5,7 +5,7 @@
  * (`pick`). Today's are drawn in two parts, for the base map's own houses
  * to lie between: what lies on the ground (sidewalks, paths, paving), then
  * the carriageways and all on them. They're in the base map's colours
- * (street-palette.ts), a plan in its own (lib/street-look.ts).
+ * (street-palette.ts), a plan's too: its outline says it's one.
  *
  * Each mesh is kept on the GPU by its key, uploaded once; a frame draws,
  * group by group, each draw order across every mesh in view in turn (orders
@@ -25,7 +25,7 @@ import { metresPerWorld, pointOf } from "../../lib/street-line";
 import { type Box, cornerBytes, roundBytes, spreadBytes, type StreetMesh } from "../../lib/street-mesh";
 import type { StreetTileMesh } from "../../lib/street-store";
 import type { GoneRoad } from "../../lib/street-gone";
-import { orderOf, paletteRgba, phaseMinZoom, phaseOfOrder, streetPaints, streetStrength, type StreetTone } from "../../lib/street-look";
+import { orderOf, phaseMinZoom, phaseOfOrder, streetPaints, streetStrength, type StreetTone } from "../../lib/street-look";
 import { todayRgba } from "../street-palette";
 
 export type StreetGroup = "osm" | "plan" | "pick";
@@ -172,9 +172,8 @@ export class StreetPainter {
   private lu: { layer: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
   private emptyVao: WebGLVertexArrayObject;
   private tone: StreetTone = "light";
-  /** Today's colours, by the zoom they were worked out for, and a plan's. */
+  /** The colours, by the zoom they were worked out for. */
   private today = { zoom: Number.NaN, rgba: new Float32Array(streetPaints.length * 4) };
-  private planned: Float32Array;
   /** Tiles come but not yet faded in: since when (none until those before them are in). */
   private arriving = new Map<string, number | null>();
   /** Tiles come at once, rather than fade in. */
@@ -201,7 +200,6 @@ export class StreetPainter {
     this.layerProgram = link(gl, layerVertex, layerFragment);
     this.lu = { layer: gl.getUniformLocation(this.layerProgram, "u_layer"), opacity: gl.getUniformLocation(this.layerProgram, "u_opacity") };
     this.emptyVao = gl.createVertexArray()!;
-    this.planned = planColours("light");
   }
 
   /** Whether it has anything to draw. */
@@ -213,7 +211,6 @@ export class StreetPainter {
   setTone(tone: StreetTone) {
     if (tone === this.tone) return;
     this.tone = tone;
-    this.planned = planColours(tone);
     this.today.zoom = Number.NaN;
   }
 
@@ -371,7 +368,7 @@ export class StreetPainter {
   drawPlannedLand(frame: StreetFrame, within?: readonly Box[]) {
     const { gl } = this;
     const shown = this.inView("plan", frame);
-    const draw = () => this.drawGroup(shown, frame, this.planned, (order) => partOf(order) === "land", streetStrength(frame.zoom));
+    const draw = () => this.drawGroup(shown, frame, this.colours(frame), (order) => partOf(order) === "land", streetStrength(frame.zoom));
     this.ready();
     if (!within) return draw();
     gl.enable(gl.SCISSOR_TEST);
@@ -383,18 +380,23 @@ export class StreetPainter {
     gl.disable(gl.SCISSOR_TEST);
   }
 
+  /** The map's own colours for a street's strips at the zoom: today's, and a plan's within its outline. */
+  private colours({ zoom }: StreetFrame) {
+    const { today } = this;
+    if (today.zoom !== zoom) {
+      today.zoom = zoom;
+      todayRgba(this.tone, zoom, today.rgba);
+    }
+    return today.rgba;
+  }
+
   /** Today's streets in some tiles, one part of them. */
   drawToday(frame: StreetFrame, keys: ReadonlySet<string>, part: StreetPart) {
-    const { today } = this;
-    if (today.zoom !== frame.zoom) {
-      today.zoom = frame.zoom;
-      todayRgba(this.tone, frame.zoom, today.rgba);
-    }
     this.ready();
     this.drawGroup(
       this.inView("osm", frame).filter(({ mesh }) => keys.has(mesh.key)),
       frame,
-      today.rgba,
+      this.colours(frame),
       (order) => partOf(order) === part,
     );
   }
@@ -408,7 +410,7 @@ export class StreetPainter {
       if (!shown.length) continue;
       this.through(strength, frame.target ?? null, () => {
         this.ready();
-        this.drawGroup(shown, frame, this.planned, (order) => !landDrawn || order >= 0);
+        this.drawGroup(shown, frame, this.colours(frame), (order) => !landDrawn || order >= 0);
       });
     }
     // A layer no longer drawn through for a while goes.
@@ -595,7 +597,6 @@ export class StreetPainter {
   }
 }
 
-const planColours = (tone: StreetTone) => new Float32Array(paletteRgba(tone, streetPaints).flat());
 
 type Uniforms = Record<"matrix" | "palette" | "opacity", WebGLUniformLocation | null>;
 const uniformsOf = (gl: WebGL2RenderingContext, program: WebGLProgram): Uniforms => ({

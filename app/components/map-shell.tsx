@@ -334,6 +334,8 @@ export default function MapShell({
         "maplibre",
         <MapLibreMap
           {...alike}
+          // It has the network only as it's brought forward.
+          transit={props.transit?.view === "rest" ? undefined : props.transit}
           openAt={() => openAt("maplibre")}
           onViewChange={(view) => reported("maplibre", view)}
           onReady={(made) => ready("maplibre", made)}

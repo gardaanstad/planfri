@@ -7,10 +7,13 @@
 import type { GlMap } from "./gl-map/gl-map";
 import type { Drawn } from "./gl-map/renderer";
 import type { ProjectStroke } from "./gl-map/shapes";
-import { transitSnapNetwork } from "./gl-transit";
+import { transitSnapNetwork } from "./transit-snapped";
 import { worldOf } from "./map-view";
 import { rgbaOf } from "./project-paint";
 import type { VehicleHost } from "./transit-vehicles";
+
+export { showVehicles } from "./transit-vehicles";
+export { collapseVehicleStrands } from "./transit-vehicle-glide";
 
 export function glVehicleHost(map: GlMap): VehicleHost {
   const surface = map.surface;

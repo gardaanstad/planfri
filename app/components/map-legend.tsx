@@ -1,15 +1,90 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
-import { statuses, statusOrder } from "../lib/data";
-import { proposedDashes, railDashes } from "./map-projects";
+import { type Status, statuses, statusOrder } from "../lib/data";
 import type { BaseTone } from "./base-style";
+import { restPaint } from "./gl-map/transit/look";
+import { ringOf } from "./map-groups";
+import { palettes } from "./map-palette";
 import { todayPalette } from "./street-palette";
 
+/** The forms a project takes on the map, a column each. */
+const forms = ["Bane", "Vei", "Område", "Punkt"] as const;
+type Form = (typeof forms)[number];
+/** How much of its status's colour an area takes, and how large a dot is (project-paint.ts). */
+const tint: Record<Status, number> = { proposed: 0.2, planned: 0.4, construction: 0.6, completed: 0.32 };
+const radius: Record<Status, number> = { proposed: 3.5, planned: 4.25, construction: 5, completed: 3.75 };
+
+/** What the map has, between a project's two lines. */
+function Outlined({ color, weight, inside, children }: { color: string; weight: number; inside: number; children: ReactNode }) {
+  return (
+    <>
+      {children}
+      {[-1, 1].map((side) => (
+        <line key={side} x1="1" x2="25" y1={8 + side * (inside / 2 + weight / 2)} y2={8 + side * (inside / 2 + weight / 2)} stroke={color} strokeWidth={weight} />
+      ))}
+    </>
+  );
+}
+
+const Swatch = ({ children }: { children: ReactNode }) => (
+  <svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true" className="shrink-0">
+    {children}
+  </svg>
+);
+
+/** A project as the map draws it: tinted whole in its status's colour; on what the map has already, that between two lines. */
+function Sample({ form, status, tone }: { form: Form; status: Status; tone: BaseTone }) {
+  const { color } = statuses[status];
+  const { road, land } = palettes[tone];
+  const across = { x1: 1, x2: 25, y1: 8, y2: 8 };
+  if (form === "Område")
+    return (
+      <Swatch>
+        <rect x="4" y="2.5" width="18" height="11" rx="1" fill={color} fillOpacity={tint[status]} stroke={color} strokeOpacity="0.6" strokeWidth="0.8" strokeDasharray={status === "proposed" ? "3 2.5" : undefined} />
+      </Swatch>
+    );
+  if (form === "Punkt")
+    return (
+      <Swatch>
+        <circle cx="13" cy="8" r={radius[status]} fill={color} />
+      </Swatch>
+    );
+  // A line only proposed is no more than where it would run.
+  if (status === "proposed")
+    return (
+      <Swatch>
+        <line {...across} stroke={color} strokeWidth="1.6" strokeDasharray="4 3" />
+      </Swatch>
+    );
+  const rail = form === "Bane";
+  if (status === "planned" || (status === "construction" && !rail))
+    return (
+      <Swatch>
+        <line {...across} stroke={color} strokeWidth={rail ? 2.4 : 4.5} />
+      </Swatch>
+    );
+  return (
+    <Swatch>
+      <Outlined color={color} weight={status === "construction" ? 1.9 : 1.3} inside={rail ? 6 : 4.5}>
+        {rail ? (
+          <>
+            <line {...across} stroke={tone === "dark" ? land : "#ffffff"} strokeWidth="6" />
+            <line {...across} stroke={restPaint[tone].rail} strokeWidth="2.4" strokeDasharray={status === "construction" ? "5 3" : undefined} />
+          </>
+        ) : (
+          <line {...across} stroke={road} strokeWidth="4.5" />
+        )}
+      </Outlined>
+    </Swatch>
+  );
+}
+
 /**
- * What the map's colours and lines mean: a status each, its line as the map
- * draws it (proposed dashed, the rest solid); then the
- * kinds of line, and the forms a project takes, drawn in a neutral grey;
- * close in, last, the streets' ground. The transit layer's key is in its own bar (transit-bar.tsx).
+ * What the map says of a project, a row for each status and a column for
+ * each form. Then what the map has besides: what runs on rails today, a
+ * street a project does up, a group of projects and a whole district; close
+ * in, last, the streets' ground. The network's key brought forward is in its
+ * own bar (transit-bar.tsx).
  */
 export default function MapLegend({
   offset,
@@ -24,100 +99,6 @@ export default function MapLegend({
   streets?: boolean;
   tone: BaseTone;
 }) {
-  // A sample of a line as the map draws it (see `projectLayers`): a road a
-  // double line, a railway a band with dashes down its middle, in the
-  // legend's own surface as the map draws them in its tone.
-  const sample = (color: string, kind?: "road" | "rail", faint = false, dashes?: string) => (
-    <svg
-      width="26"
-      height="10"
-      viewBox="0 0 26 10"
-      aria-hidden="true"
-      className={cx("shrink-0", faint && "opacity-35")}
-      style={{ color }}
-    >
-      <line
-        x1={kind || dashes ? 2 : 3}
-        y1="5"
-        x2={kind || dashes ? 24 : 23}
-        y2="5"
-        stroke="currentColor"
-        strokeWidth={kind === "road" ? 8 : kind === "rail" ? 5 : 3.5}
-        strokeLinecap={kind || dashes ? "butt" : "round"}
-        strokeDasharray={dashes}
-      />
-      {kind && (
-        <line
-          x1="2"
-          y1="5"
-          x2="24"
-          y2="5"
-          stroke="var(--color-surface)"
-          strokeWidth={kind === "road" ? 3.5 : 2}
-          strokeDasharray={kind === "rail" ? railDashes.replace(",", "") : undefined}
-          strokeDashoffset={kind === "rail" ? -2 : undefined}
-        />
-      )}
-    </svg>
-  );
-  // Samples of a project's form, in a neutral grey (the status is above).
-  const neutral = "var(--color-muted)";
-  const form = (shape: ReactNode) => (
-    <svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true" className="shrink-0">
-      {shape}
-    </svg>
-  );
-  const forms: [label: string, shape: ReactNode][] = [
-    [
-      "Punkt",
-      <circle key="dot" cx="13" cy="8" r="5" fill={neutral} stroke="var(--map-halo)" strokeWidth="2" />,
-    ],
-    [
-      "Område",
-      <rect
-        key="area"
-        x="3"
-        y="3"
-        width="20"
-        height="10"
-        rx="1.5"
-        fill={neutral}
-        fillOpacity="0.2"
-        stroke={neutral}
-        strokeWidth="1.25"
-      />,
-    ],
-    [
-      "Gruppe",
-      <g key="group">
-        <circle
-          cx="13"
-          cy="8"
-          r="7.25"
-          fill="var(--color-surface)"
-          stroke="var(--color-border)"
-          strokeWidth="1"
-        />
-        <text
-          x="13"
-          y="8.5"
-          textAnchor="middle"
-          dominantBaseline="middle"
-          fill="var(--color-ink)"
-          className="text-[8px] font-semibold tabular-nums"
-        >
-          3
-        </text>
-      </g>,
-    ],
-    [
-      "Byutviklingsområde",
-      <g key="district">
-        <rect x="5" y="5" width="16" height="6" fill="none" stroke={neutral} strokeWidth="4" strokeOpacity="0.2" />
-        <rect x="3" y="3" width="20" height="10" rx="1.5" fill="none" stroke={neutral} strokeWidth="1.25" />
-      </g>,
-    ],
-  ];
   const row = "flex items-center gap-2";
   return (
     <div
@@ -137,49 +118,88 @@ export default function MapLegend({
       aria-label="Tegnforklaring"
       data-map-legend=""
     >
-      <span className="flex flex-col gap-1.5 px-3 py-2.5">
-        {statusOrder.map((status) => (
-          <span key={status} className={row}>
-            {sample(
-              statuses[status].color,
-              undefined,
-              false,
-              status === "proposed" ? proposedDashes.replace(",", "") : undefined,
-            )}
-            {statuses[status].label}
-          </span>
-        ))}
-        {uncertain && (
-          <span className={row} data-legend-uncertain="">
-            {sample(statuses.planned.color, undefined, true)}
-            Usikker status
-          </span>
-        )}
-      </span>
-      <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5">
-        <span className={row}>
-          {sample(neutral, "road")}
-          Vei
-        </span>
-        <span className={row}>
-          {sample(neutral, "rail")}
-          Bane
-        </span>
-      </span>
-      <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-forms="">
-        {forms.map(([label, shape]) => (
-          <span key={label} className={row}>
-            {form(shape)}
+      <table className="mx-3 my-2.5 border-separate border-spacing-0" data-legend-projects="">
+        <thead className="text-2xs text-muted">
+          <tr>
+            <td />
+            {forms.map((form) => (
+              <th key={form} scope="col" className="px-1.5 pb-1 text-center font-normal">
+                {form}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {statusOrder.map((status) => (
+            <tr key={status}>
+              <th scope="row" className="py-0.5 pr-2 text-left font-normal">
+                {statuses[status].label}
+              </th>
+              {forms.map((form) => (
+                <td key={form} className="px-1.5 py-0.5">
+                  <span className="flex justify-center">
+                    <Sample form={form} status={status} tone={tone} />
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+          {uncertain && (
+            <tr data-legend-uncertain="">
+              <th scope="row" className="py-0.5 pr-2 text-left font-normal">
+                Usikker status
+              </th>
+              {forms.map((form) => (
+                <td key={form} className="px-1.5 py-0.5 opacity-35">
+                  <span className="flex justify-center">
+                    <Sample form={form} status="planned" tone={tone} />
+                  </span>
+                </td>
+              ))}
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <span className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border px-3 py-2.5" data-legend-network="">
+        {([["rail", "Jernbane"], ["metro", "T-bane"], ["tram", "Trikk"]] as const).map(([mode, label]) => (
+          <span key={mode} className={row}>
+            <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
+              <line x1="1" y1="5" x2="25" y2="5" stroke={restPaint[tone][mode]} strokeWidth={{ rail: 2.6, metro: 2.1, tram: 1.3 }[mode]} />
+              {mode !== "tram" && <circle cx="13" cy="5" r="2.6" fill="var(--color-surface)" stroke="var(--color-ink)" strokeWidth="1.2" />}
+            </svg>
             {label}
           </span>
         ))}
+        <span className={row}>
+          <span className="flex w-6.5 shrink-0 justify-center" aria-hidden="true">
+            <span className="grid size-4 place-items-center rounded-full p-[1.75px]" style={{ background: ringOf(["construction", "planned", "completed"]) }}>
+              <span className="grid size-full place-items-center rounded-full bg-surface text-[8px] leading-none font-semibold text-ink tabular-nums">3</span>
+            </span>
+          </span>
+          Flere prosjekter
+        </span>
+        <span className={cx(row, "col-span-2")}>
+          <Swatch>
+            <Outlined color={statuses.planned.color} weight={1.4} inside={4.5}>
+              <line x1="1" x2="25" y1="8" y2="8" stroke={palettes[tone].road} strokeWidth="4.5" />
+            </Outlined>
+          </Swatch>
+          Gate eller vei som oppgraderes
+        </span>
+        <span className={cx(row, "col-span-2")}>
+          <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true" className="shrink-0 text-muted">
+            <rect x="4.5" y="4" width="17" height="6" fill="none" stroke="currentColor" strokeWidth="4" strokeOpacity="0.2" />
+            <rect x="2.5" y="2" width="21" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.25" />
+          </svg>
+          Byutviklingsområde
+        </span>
       </span>
       {streets && <StreetKey tone={tone} />}
     </div>
   );
 }
 
-/** The streets' key, close in: their ground as the map draws it, and a planned street, between two lines in its project's colour. */
+/** The streets' key, close in: their ground as the map draws it. A planned one is the same, between its project's two lines. */
 function StreetKey({ tone }: { tone: BaseTone }) {
   const colours = todayPalette[tone];
   const grounds: [string, string][] = [
@@ -190,7 +210,7 @@ function StreetKey({ tone }: { tone: BaseTone }) {
     ["Parkering", colours.parking],
   ];
   return (
-    <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-streets="">
+    <span className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border px-3 py-2.5" data-legend-streets="">
       {grounds.map(([label, background]) => (
         <span key={label} className="flex items-center gap-2">
           <span className="h-2.5 w-[26px] shrink-0 rounded-xs ring-1 ring-ink/15 ring-inset" style={{ background }} aria-hidden="true" />
@@ -200,10 +220,6 @@ function StreetKey({ tone }: { tone: BaseTone }) {
       <span className="flex items-center gap-2">
         <span className="h-2.5 w-[26px] shrink-0 border-y border-dashed" style={{ borderColor: colours.portal }} aria-hidden="true" />
         Tunnel
-      </span>
-      <span className="flex items-center gap-2">
-        <span className="h-2.5 w-[26px] shrink-0 border-y-2 border-status-planned bg-street-asphalt" aria-hidden="true" />
-        Planlagt gate
       </span>
     </span>
   );

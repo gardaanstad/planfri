@@ -144,8 +144,29 @@ export const transitFileNames = {
   railways: "railways",
   speeds: "speeds",
   construction: "construction",
+  history: "history",
+  far: "far",
 };
 export type TransitFile = keyof typeof transitFileNames;
+
+/**
+ * public/transit/history.json (transit-history.ts): when the track there is
+ * today opened, stretch by stretch of its corridors (between two of their
+ * points), as part of which line (its place among `lines`), and by station; and the track the network hasn't (`others`): that which is gone,
+ * and some with no trains in the timetable (`closed` 0), their points on the
+ * world as they're drawn (packed, in 1e-5 degrees, in the file).
+ */
+export type TransitHistory = {
+  lines: string[];
+  opened: [corridor: number, from: number, to: number, year: number, line: number][];
+  stations: Record<number, number>;
+  /** What opened when, in order: a line's track of one year, how long it is and the box it lies in. */
+  openings: [year: number, line: number, km: number, south: number, west: number, north: number, east: number][];
+  others: [opened: number, closed: number, points: number[], name: string, km: number, mode: TransitMode][];
+};
+
+/** public/transit/far.json (`farOf`): the railways as they're drawn far out, by when they opened and closed (0, still there), their points packed, in 1e-4 degrees. */
+export type TransitFar = [opened: number, closed: number, steps: number[]][];
 
 /** A file's address, named by its content: `/transit/edges.0123456789ab.json`. */
 export const transitFileAddress = (file: TransitFile, hash: string) => `/transit/${transitFileNames[file]}.${hash}.json`;

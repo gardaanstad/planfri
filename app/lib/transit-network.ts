@@ -6,7 +6,7 @@
  * the live vehicles: each its own copy, from the browser's one download.
  */
 import { retrying } from "./retrying";
-import { transitFiles, type TransitFile, type TransitMode, type TransitRailways } from "./transit";
+import { transitFiles, type TransitFile, type TransitFar, type TransitHistory, type TransitMode, type TransitRailways } from "./transit";
 import type { TransitPacked } from "./transit-pack";
 
 type WorldBox = [x0: number, y0: number, x1: number, y1: number];
@@ -53,6 +53,9 @@ export type Corridor = {
   section: number | null;
   /** On the first of the parts a corridor is cut into, a joint at either end: where its strands lie all along it. The parts each have them at one place, in steps. */
   joints: Joints | null;
+  /** At rest, the year this much of it opened, and the year it closed, where they're told (gl-map/transit/layer.ts's `stretches`). */
+  opened?: number;
+  closed?: number;
 };
 
 /** A station, or a station's name. */
@@ -71,6 +74,10 @@ export type StationPoint = {
   shift: number;
   /** Its corridor's bearing, in degrees. */
   bearing: number;
+  /** The year its track opened, where that's told. */
+  opened?: number;
+  /** A project's name rather than a station's: its ink, how much room what it names takes about its place (px), and how soon it's placed among them. */
+  title?: { ink: string; room: number; first: number };
   x: number;
   y: number;
 };
@@ -190,6 +197,27 @@ const stretch = (p: Record<string, string | number>, points: number[]): Stretch 
         name: typeof p.n === "string" ? p.n : null,
       };
 export const readRailways = () => read<TransitRailways>("railways");
+/** The railways as they're drawn far out, their points on the world. */
+export async function readFar(): Promise<{ opened: number; closed: number; points: number[] }[]> {
+  let [x, y] = [0, 0];
+  return (await read<TransitFar>("far")).map(([opened, closed, steps]) => {
+    const points: number[] = [];
+    for (let k = 0; k < steps.length; k += 2) addWorld(points, (x += steps[k]) * 10, (y += steps[k + 1]) * 10);
+    return { opened, closed, points };
+  });
+}
+export async function readHistory(): Promise<TransitHistory> {
+  const history = await read<TransitHistory>("history");
+  return {
+    ...history,
+    others: history.others.map(([opened, closed, steps, name, km, mode]) => {
+      const points: number[] = [];
+      let [x, y] = [0, 0];
+      for (let k = 0; k < steps.length; k += 2) addWorld(points, (x += steps[k]), (y += steps[k + 1]));
+      return [opened, closed, points, name, km, mode];
+    }),
+  };
+}
 export const readSpeeds = () => features("speeds", stretch);
 export const readConstruction = () => features("construction", stretch);
 

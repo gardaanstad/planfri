@@ -12,6 +12,8 @@ import {
   drawnLayers,
   expect,
   expectDropdown,
+  isLitUp,
+  litUp,
   member,
   middleOf,
   mutation,
@@ -787,11 +789,8 @@ test.describe("desktop headers", () => {
     await expect(shape).toHaveClass(/is-selected/);
     // Over the rest, at full strength, while the others step back.
     await expect
-      .poll(() => drawnLayers(page, project.id))
-      .toEqual({
-        "p-up-fill": expect.objectContaining({ opacity: expect.closeTo(0.34, 3) }),
-        "p-up-edge": expect.objectContaining({ width: 2, opacity: 1 }),
-      });
+      .poll(async () => litUp(await drawnLayers(page, project.id)))
+      .toEqual(isLitUp);
     // Another project in sight, drawn faint.
     const others = await page.evaluate(() =>
       [...document.querySelectorAll("[data-map-stand-ins] [data-project-id]:not([hidden]):not(.is-selected)")]

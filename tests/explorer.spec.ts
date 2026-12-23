@@ -11,6 +11,8 @@ import {
   expect,
   expectDropdown,
   hoverOnMap,
+  isLitUp,
+  litUp,
   member,
   middleOf,
   mutation,
@@ -33,18 +35,7 @@ const project = seedProjects[0];
 // Phones: the project in the open above the list at its middle height.
 const aboveDrawer = "/?kart=59.8915,10.7608,13";
 
-/**
- * An area drawn as when hovered or its card is: over the rest, filled
- * deeper, its thin outline firmer; not in its own tier as well.
- */
-async function expectLitUp(page: Page, id: string) {
-  await expect
-    .poll(() => drawnLayers(page, id))
-    .toEqual({
-      "p-up-fill": expect.objectContaining({ opacity: expect.closeTo(0.34, 3) }),
-      "p-up-edge": expect.objectContaining({ width: 2, opacity: 1 }),
-    });
-}
+const expectLitUp = (page: Page, id: string) => expect.poll(async () => litUp(await drawnLayers(page, id))).toEqual(isLitUp);
 const projectPath = seedPath(project);
 // Explorer URLs carry the filters and map position as a query string.
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
@@ -2002,39 +1993,35 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const now = new Date().getFullYear();
     const year = () => new URL(page.url()).searchParams.get("ar");
     await page.goto(oslo);
-    // A mode, with a button of its own: not among Kartlag's layers.
-    await page.getByRole("button", { name: "Kartlag", exact: true }).click();
-    await expect(page.getByRole("switch", { name: "Tidsreise" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    const toggle = page.getByRole("button", { name: "Tidsreise", exact: true });
+    // Its rail lies along the map's foot, not a mode with a button of its own.
+    await expect(page.getByRole("button", { name: "Tidsreise", exact: true })).toHaveCount(0);
+    await expect(page.locator("[data-time-rail] [data-time-travel-bar]")).toBeVisible();
     const transit = page.getByRole("button", { name: "Kollektivtransport", exact: true });
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("[data-mode-on]")).toBeVisible();
-    // Its bar stands over the map, not in the list.
-    await expect(page.locator("[data-time-travel-bar]")).toBeVisible();
-    await expect(page.locator("[data-explorer-drawer] [data-year-slider], [data-sidebar-mode] [data-year-slider]")).toHaveCount(0);
     const bar = page.getByRole("group", { name: "Tidsreise" });
     const slider = bar.getByRole("slider", { name: "År" });
-    // It starts at this year, with every project as it stands.
-    await expect(bar.locator("[data-year]")).toHaveText(String(now));
-    // The count under it says how many there are then, the year said once.
-    await expect(page.locator("[data-year-count]")).toHaveAttribute(
-      "aria-label",
-      new RegExp(` i ${now}$`),
-    );
-    await expect(page.locator("[data-year-count]")).not.toContainText(String(now));
-    await expect.poll(year).toBe(String(now));
+    // It stands at today, with every project as it is, and says nothing of it.
+    await expect(bar.locator("[data-year]")).toHaveText("I dag");
+    await expect(slider).toHaveAttribute("aria-valuetext", String(now));
+    await expect(page.locator("[data-year-count]")).toHaveCount(0);
+    expect(year()).toBeNull();
     const park = page.locator('[data-card-id="middelalderparken"]');
     await expect(park).toContainText("Ferdigstilt");
 
     // Rewound past when it was there, the park leaves the list and the map.
     await slider.focus();
     await page.keyboard.press("Home");
-    const first = Number(await slider.getAttribute("min"));
-    await expect(bar.locator("[data-year]")).toHaveText(String(first));
-    await expect.poll(year).toBe(String(first));
+    await expect(bar.locator("[data-year]")).toHaveText("1854");
+    await expect.poll(year).toBe("1854");
+    // The count says how many there were then, the year said once.
+    await expect(page.locator("[data-year-count]")).toHaveAttribute("aria-label", / i 1854$/);
+    await expect(page.locator("[data-year-count]")).not.toContainText("1854");
+    // What there was: the first railway, opened that year.
+    const network = page.getByRole("region", { name: "Banenettet i 1854" });
+    await expect(network.getByRole("button", { name: /^Hovedbanen\s*Åpnet/ })).toBeVisible();
+    // A year at a time by the arrows, ten by the page keys.
+    await page.keyboard.press("PageUp");
+    await page.keyboard.press("ArrowLeft");
+    await expect(bar.locator("[data-year]")).toHaveText("1863");
     await expect(park).toHaveCount(0);
     await expect(
       page.locator('[data-project-id="middelalderparken"], [data-project-dot="middelalderparken"]'),
@@ -2064,24 +2051,19 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       "Ferdigstilt",
     );
 
-    // Pressing the year goes back to this year.
-    await bar.locator("[data-year]").click();
-    await expect(bar.locator("[data-year]")).toHaveText(String(now));
-    await expect.poll(year).toBe(String(now));
-
-    // Kollektivtransport turned on turns it off: one mode at a time.
-    await transit.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await toggle.click();
-    await expect(transit).toHaveAttribute("aria-pressed", "false");
-
-    // Off by its bar's ✕, the bar is gone, the year leaves the URL and
-    // each project is as it stands.
-    await page.getByRole("button", { name: "Slå av tidsreise", exact: true }).click();
-    await expect(bar).toHaveCount(0);
-    await expect(page.locator("[data-mode-on]")).toHaveCount(0);
+    // "I dag" on the rail goes back to it, each project as it stands.
+    await bar.locator("[data-year-back]").click();
+    await expect(bar.locator("[data-year]")).toHaveText("I dag");
     await expect.poll(year).toBeNull();
     await expect(quay).toContainText("Planlegges");
+
+    // So does bringing the network forward: another year has no timetable.
+    await slider.focus();
+    await page.keyboard.press("End");
+    await expect(page.locator("[data-year-count]")).toHaveCount(1);
+    await transit.click();
+    await expect(transit).toHaveAttribute("aria-pressed", "true");
+    await expect(bar.locator("[data-year]")).toHaveText("I dag");
   });
 
   test("Tidsreise's bar stands over the phone's map, the list's drawer as it always is", async ({
@@ -2119,9 +2101,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2, { steps: 6 });
     await page.mouse.up();
     await expect(row.locator("[data-year]")).not.toHaveText("2035");
-    // Its ✕ turns it off.
+    // Its ✕ puts it away, and its button brings it back at today.
     await bar.getByRole("button", { name: "Slå av tidsreise", exact: true }).tap();
     await expect(bar).toHaveCount(0);
+    await page.getByRole("button", { name: "Tidsreise", exact: true }).tap();
+    await expect(row.locator("[data-year]")).toHaveText("I dag");
     await context.close();
   });
 

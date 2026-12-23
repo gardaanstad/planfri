@@ -255,17 +255,21 @@
   }
 }
 
-/* A hovered project inside the group, e.g. its card in the list. */
+/* A hovered project inside the group, e.g. its card in the list: the ring fills. */
+[data-project-map] .project-cluster.is-highlighted:not(.is-named) > span,
+[data-project-map] .project-cluster.is-named.is-highlighted i {
+  background: var(--group-ink, #1f2622);
+  color: var(--group-ground, #fdfcfa);
+}
+
 [data-project-map] .project-cluster.is-highlighted > span {
-  border-color: var(--color-inverse);
-  background: var(--color-inverse);
-  color: var(--color-on-inverse);
-  transform: scale(1.12);
+  transform: scale(1.1);
 }
 
 /* Read off the focused cluster (web/head.ts), not the page: on the page,
    each switch between pressing and typing restyled every span. */
 :root [data-project-map] .project-cluster:focus-visible:not([data-focus-target="pointer"]) > span {
+  border-radius: 999px;
   box-shadow:
     0 0 0 2px var(--color-surface),
     0 0 0 4px var(--color-focus);
@@ -275,15 +279,6 @@
   [data-project-map] .project-cluster.is-named:hover > span {
     transform: scale(1.05);
   }
-}
-
-[data-project-map] .project-cluster.is-named.is-highlighted > span {
-  transform: scale(1.08);
-}
-
-[data-project-map] .project-cluster.is-named.is-highlighted i {
-  background: color-mix(in srgb, var(--color-on-inverse) 18%, transparent);
-  color: var(--color-on-inverse);
 }
 
 @media (prefers-reduced-motion: reduce) {

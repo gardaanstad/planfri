@@ -182,11 +182,3 @@ export const sectionPalette = {
 /** What the ground shows through: a tree's crown, a road in a tunnel under it, a driveway where it crosses a sidewalk, and each of the few layers a bridge's shadow and the dark in a tunnel's mouth are made of. */
 export const strength: Partial<Record<StreetPaint, number>> = { tree: 0.9, tunnel: 0.16, driveover: 0.45, cast: 0.085, mouth: 0.085 };
 
-/** Each paint's colour as 0–1 RGBA, premultiplied, in `streetPaints` order. */
-export function paletteRgba(tone: StreetTone, order: readonly StreetPaint[]) {
-  return order.map((paint) => {
-    const hex = streetPalette[tone][paint];
-    const alpha = strength[paint] ?? 1;
-    return [...[1, 3, 5].map((i) => (Number.parseInt(hex.slice(i, i + 2), 16) / 255) * alpha), alpha];
-  });
-}

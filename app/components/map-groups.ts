@@ -1,9 +1,10 @@
 /**
- * Projects too close to tell apart on the map, grouped: a count in a
- * circle, or a place's name and count in a pill. Pure: in world pixels at
+ * Projects too close to tell apart on the map, grouped: a count in a ring,
+ * or a place's name, as the map writes it, with its count in a ring beside it. Pure: in world pixels at
  * zoom 0, distances at zoom z scaled by 2^z.
  */
 import { mapGroupKind, mapGroups, placeCenter } from "../lib/places";
+import { type Status, statuses } from "../lib/data";
 import type { Drawn } from "./map-projects";
 import { type Box, boxContains, worldOf, type XY } from "./map-view";
 
@@ -17,11 +18,33 @@ const clusterRadius = 44;
 const clusterLineExtent = 64;
 
 /** A circle's width, by how many it holds. */
-export const circleSize = (count: number) => (count < 10 ? 32 : count < 50 ? 38 : 44);
-/** About as wide as a place's pill is drawn: padding, name, gap and count. */
-const pillWidth = (place: string, count: number) => 36 + place.length * 7.6 + String(count).length * 7;
+export const circleSize = (count: number) => (count < 10 ? 26 : count < 50 ? 30 : 34);
+/** About as wide as a place's label is drawn: name, gap and count in its ring. */
+const pillWidth = (place: string, count: number) => 26 + place.length * 8.2 + String(count).length * 7;
 /** A pill's height. */
 export const pillHeight = 32;
+
+/** The statuses round a group's ring, clockwise from the top: what's being built leads. */
+const roundRing: Status[] = ["construction", "planned", "completed", "proposed"];
+/** A group's ring as a CSS image: an outline as its projects' are, each status's share of them its own arc. */
+export function ringOf(statusesIn: Iterable<Status>) {
+  const counts = new Map<Status, number>();
+  let all = 0;
+  for (const status of statusesIn) {
+    counts.set(status, (counts.get(status) ?? 0) + 1);
+    all++;
+  }
+  let from = 0;
+  const arcs = roundRing.flatMap((status) => {
+    const count = counts.get(status);
+    if (!count) return [];
+    const to = from + (count / all) * 100;
+    const arc = `${statuses[status].color} ${from.toFixed(1)}% ${to.toFixed(1)}%`;
+    from = to;
+    return [arc];
+  });
+  return `conic-gradient(${arcs.join(",")})`;
+}
 
 /** A group; one named for a place (`city`) is drawn as a pill. */
 export type Group = { members: Drawn[]; at: XY; city?: string; hides?: string[] };

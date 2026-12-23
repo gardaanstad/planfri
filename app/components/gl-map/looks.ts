@@ -8,7 +8,8 @@
  *
  * A row's three texels: a fill's colour; a line's colour, then half its
  * width with half a device pixel past it, how far its edge fades (below zero
- * where its ends are round), its dashes' fade and its offset, then its
+ * where its ends are round), its dashes' fade and its offset (below zero,
+ * how far from its middle an outline is hollow), then its
  * dashes (dashes.ts); a label's ink, its halo, then its size (of 24px), its
  * halo's edge and that edge's softness, and its ink's.
  */

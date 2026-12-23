@@ -85,8 +85,6 @@ import {
   storedLegend,
   storedProjectsHidden,
   storeLegend,
-  storeBeforeTransit,
-  storedBeforeTransit,
   storeProjectsHidden,
   subscribeCollapsed,
   subscribeDensity,
@@ -212,13 +210,14 @@ import {
   storeReading,
 } from "./reading-mode";
 import { lazyPart } from "./lazy-part";
-import { transitPart } from "./map-parts";
+import { transitPart, vehiclesPart } from "./map-parts";
 import { cx } from "../lib/cn";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
 import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
+import YearNetwork from "./year-network";
 import MapStill from "./map-still";
 import {
   EdgeBlur,
@@ -736,6 +735,7 @@ const panelModules = [
   () => import("./login-prompt"),
   mapMenuPart.load,
   transitPart.load,
+  vehiclesPart.load,
 ];
 /** What the search reads, for the projects there are: made after the panels' code. */
 let searchAhead: (() => unknown)[] = [];
@@ -1266,6 +1266,7 @@ export default memo(function Explorer({
       ),
     closeOnMapTap: isMobile,
     sheets: isMobile,
+    year: timeTravel.on ? timeTravel.year : null,
   });
   // Closed otherwise than by a step back (the layer turned off, a tap on
   // the map away from it): its step goes with it.
@@ -1278,10 +1279,10 @@ export default memo(function Explorer({
     }
     hadPick.current = pickShown;
   }, [pickShown]);
-  // Its panel's code, once the layer is on, so a station opens at once.
+  // Its panel's code, once the network shows, so a station opens at once.
   useEffect(() => {
-    if (transit.on) void import("./transit-panel");
-  }, [transit.on]);
+    if (transit.near) void import("./transit-panel");
+  }, [transit.near]);
 
   // The map's streets, close in: one pressed opens as a panel in a
   // project's place, as a station does, but not over an open project, whose
@@ -1333,57 +1334,32 @@ export default memo(function Explorer({
   useEffect(() => {
     openFromTransit.current = (id: string) => openPost(id, {}, true);
   });
-  const tracks = useProjectTracks(transit.on, projects);
+  const tracks = useProjectTracks(transit.near, projects);
   // Marked on the map: the project pointed at in the panel, else the one
   // that made the stretch it tells of.
   const { pick: transitPick, pointed } = transit;
   const markedProject = pointed ?? (transitPick?.kind === "section" ? (tracks?.madeBy(transitPick.corridor, transitPick.point)?.id ?? null) : null);
   const transitLayer = useMemo(
-    () =>
-      transit.layer && {
+    () => ({
         ...transit.layer,
         projects,
         tracks,
         project: markedProject,
         onProject: (id: string) => openFromTransit.current(id),
-      },
+      }),
     [transit.layer, projects, tracks, markedProject],
   );
 
-  // Transit clears the map for itself: turned on, projects go off and the
-  // list steps aside (on phones, folds down); its bar's Prosjekter brings
-  // the transit projects back on the map, and turned off, all is as it was.
-  const setListOpen = useCallback(
-    (open: boolean) => {
-      if (isMobile) {
-        setSnapPoint(open ? middleSnapPoint : compactSnapPoint);
-        return;
-      }
-      if (osmFocus || collapsedPref !== open) return;
-      storeCollapsed(!open);
-    },
-    [isMobile, osmFocus, collapsedPref],
-  );
-  const clearMap = useCallback(
-    (clear: boolean) => {
-      if (clear) {
-        // Kept in this browser, for a page loaded afresh to put back.
-        storeBeforeTransit({ projectsHidden, collapsed: collapsedPref });
-        storeProjectsHidden(true);
-        setListOpen(false);
-      } else {
-        const before = storedBeforeTransit();
-        storeBeforeTransit(null);
-        storeProjectsHidden(before?.projectsHidden ?? false);
-        if (!isMobile) setListOpen(!(before?.collapsed ?? false));
-      }
-    },
-    [projectsHidden, collapsedPref, isMobile, setListOpen],
-  );
+  // Brought forward, the network's colours, views and vehicles come up over
+  // the same map, its projects those of its own kind; the list stays, but on
+  // phones folds down, as with the bar over it there'd be no map to see.
   const toggleTransit = useCallback(() => {
-    clearMap(!transit.on);
+    if (!transit.on) {
+      timeTravel.today();
+      if (isMobile) setSnapPoint(compactSnapPoint);
+    }
     transit.toggle();
-  }, [transit, clearMap]);
+  }, [transit, timeTravel, isMobile]);
   const toggleProjects = useCallback(() => {
     storeProjectsHidden(!projectsHidden);
   }, [projectsHidden]);
@@ -1405,12 +1381,7 @@ export default memo(function Explorer({
   );
 
   const timeTravelBar = (
-    <TimeTravelBar
-      slider={timeTravel.slider}
-      onClose={timeTravel.toggle}
-      phone={isMobile}
-      className="animate-backdrop-in"
-    />
+    <TimeTravelBar slider={timeTravel.slider} onClose={isMobile ? timeTravel.toggle : undefined} className={isMobile ? "animate-backdrop-in" : undefined} />
   );
 
   // Kartlag's switches beside its base maps: the projects. Each mode has
@@ -1432,7 +1403,8 @@ export default memo(function Explorer({
   const mapModes = useMemo(() => {
     type Mode = { label: string; icon: ReactNode; on: boolean; toggle: () => void };
     const modes: Mode[] = [
-      { label: "Tidsreise", icon: <CalendarClock size={20} aria-hidden="true" />, on: timeTravel.on, toggle: timeTravel.toggle },
+      // On desktop its rail is always there.
+      ...(isMobile ? [{ label: "Tidsreise", icon: <CalendarClock size={20} aria-hidden="true" />, on: timeTravel.open, toggle: timeTravel.toggle }] : []),
       { label: "Kollektivtransport", icon: <TramFront size={20} aria-hidden="true" />, on: transit.on, toggle: toggleTransit },
       ...(osm.allowed
         ? [{ label: "Nye veier og baner", icon: <Construction size={20} aria-hidden="true" />, on: osm.on, toggle: osm.toggle }]
@@ -1447,7 +1419,7 @@ export default memo(function Explorer({
         mode.toggle();
       },
     }));
-  }, [timeTravel.on, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
+  }, [isMobile, timeTravel.open, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
 
   // Over them, close in: planned streets, or today's. With none in sight, a
   // press says so and offers the way to the nearest.
@@ -1536,6 +1508,14 @@ export default memo(function Explorer({
     if (frame && project)
       afterPaint(() => mapApi.current?.fit(framePoints(project, projects), { maxZoom }));
   }
+  /** What opened in the year shown, over the time rail and beside the list. */
+  const showInYear = useCallback(
+    (box: Point[]) => {
+      if (isMobile && snapPoint === 1) setSnapPoint(middleSnapPoint);
+      afterPaint(() => mapApi.current?.fit(box, { maxZoom: 13, ...(isMobile ? { top: 116, bottom: middleMapInset() } : { left: sidebarCover(), bottom: 90 }) }));
+    },
+    [isMobile, snapPoint],
+  );
   /** Desktop: how far over the map's left edge the sidebar reaches. */
   function sidebarCover() {
     return sidebarInset + panelWidth(panelRef.current);
@@ -1615,7 +1595,7 @@ export default memo(function Explorer({
     showSection(path === "/forslag" ? "suggestions" : (state.section ?? state.sectionBelow ?? null));
     // As does a station, whose panel its step brings back.
     if (!state.station) transit.close();
-    else if (transit.on && !transit.pick) transit.reopen();
+    else if (transit.near && !transit.pick) transit.reopen();
     const profile = routeParam(path, "/profil/");
     if (profile) {
       // Moving forward into a profile keeps whatever it was opened over,
@@ -4076,7 +4056,8 @@ export default memo(function Explorer({
         {openingToggle}
         {!nothingHere && isMobile && statusKey}
         {/* Lesemodus has its index in its place. */}
-        {!searching && !reading && <WelcomeRow />}
+        {!searching && !reading && !timeTravel.on && <WelcomeRow />}
+        {!searching && !reading && timeTravel.past && <YearNetwork year={timeTravel.year} onShow={showInYear} />}
         {/* Desktop: what the list holds, for screen readers alone: the
             rows and the map say it to the eye. */}
         {!isMobile && <div className="sr-only">{listCount}</div>}
@@ -5415,11 +5396,17 @@ export default memo(function Explorer({
               }}
             />
             )}
+            {!isMobile && !osm.on && (
+              // Along the map's foot, in the middle of what's in sight: the time rail.
+              <div className="@container pointer-events-none absolute right-0 bottom-4 z-[640] flex justify-center px-20" style={{ left: liveLayers.length > 0 || sidebarMode !== "collapsed" ? sidebarCoverCss() : 0 }} data-time-rail="">
+                {timeTravelBar}
+              </div>
+            )}
             {!isMobile &&
-              (transit.on || timeTravel.on) && (
+              transit.on && (
                 // Over the map's top, clear of the sidebar and of a
                 // panel (under the bar for new roads and railways while
-                // that's on): the bar of the mode that's on.
+                // that's on): the network's bar, while it's brought forward.
                 <div
                   className={cx(
                     "pointer-events-none absolute z-[660] flex -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto",
@@ -5435,11 +5422,10 @@ export default memo(function Explorer({
                       : { left: "50%", width: "min(520px, calc(100% - 400px))" }
                   }
                 >
-                  {transit.on && transitBar}
-                  {timeTravel.on && timeTravelBar}
+                  {transitBar}
                 </div>
               )}
-            {isMobile && (transit.on || timeTravel.on) && (
+            {isMobile && (transit.on || timeTravel.open) && (
               <div
                 className={cx(
                   "pointer-events-none absolute inset-x-2 z-[640] flex flex-col items-center gap-2 *:pointer-events-auto",

@@ -1,7 +1,7 @@
 /*
  * A slider (Tidsreise's years, where along a street its section is cut): a
  * thin track in the switch's colours (what's passed in the accent, up to
- * `--fill`, the rest as an off switch) and its knob, over a hit area the
+ * `--fill`, the rest as an off switch; `--slider-fill` for another colour) and its knob, over a hit area the
  * full 44px of the row. Nothing eases.
  */
 .range {
@@ -22,7 +22,7 @@
   border-radius: 9999px;
   background: linear-gradient(
     to right,
-    var(--color-accent) var(--fill),
+    var(--slider-fill, var(--color-accent)) var(--fill),
     var(--color-border-strong) var(--fill)
   );
 }
@@ -36,7 +36,7 @@
 .range::-moz-range-progress {
   height: 4px;
   border-radius: 9999px;
-  background: var(--color-accent);
+  background: var(--slider-fill, var(--color-accent));
 }
 
 /* The switch's knob, ringed so it reads on the thin track. */

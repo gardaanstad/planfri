@@ -17,63 +17,73 @@
   cursor: pointer;
 }
 
-:is([data-project-map] .project-cluster, .map-still .still-group) > span {
+/*
+ * The count stands on the map's ground in a ring: an outline as a project's
+ * own is, split among the statuses of those in it (`--ring`, map-groups.ts's
+ * `ringOf`), under its edge and no farther in. Not a mask: the still has a
+ * city's worth of them to draw before the page's code gets going.
+ */
+:is([data-project-map] .project-cluster, .map-still .still-group):not(.is-named) > span,
+:is([data-project-map] .project-cluster, .map-still .still-group).is-named i {
   display: grid;
+  box-sizing: border-box;
   place-items: center;
-  width: 100%;
-  height: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-control);
-  color: var(--color-ink);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(var(--group-ground, #fdfcfa) 0 0) padding-box,
+    var(--ring) border-box;
+  color: var(--group-ink, #1f2622);
   font-size: 12px;
+  font-style: normal;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 1;
-  /* The marker itself carries the map's positioning transform. */
-  transition:
-    transform 120ms ease,
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
 }
 
-/* A group standing for a city: its name and count in a pill, in place of the
-   base map's label, centred on its point. */
+:is([data-project-map] .project-cluster, .map-still .still-group) > span {
+  width: 100%;
+  height: 100%;
+  /* The marker itself carries the map's positioning transform. */
+  transition: transform 120ms ease;
+}
+
+/* A group standing for a place: its name, as the map writes a town's, and
+   its count beside it, centred on its point. */
 :is([data-project-map] .project-cluster, .map-still .still-group).is-named {
   width: max-content;
   height: 32px;
-  border-radius: 999px;
 }
 
 :is([data-project-map] .project-cluster, .map-still .still-group).is-named > span {
   display: inline-flex;
   width: auto;
   align-items: center;
-  gap: 7px;
-  padding: 0 5px 0 12px;
-  border-radius: 999px;
+  gap: 6px;
   white-space: nowrap;
 }
 
 :is([data-project-map] .project-cluster, .map-still .still-group).is-named b {
-  font-size: 13px;
-  font-weight: 650;
+  color: var(--group-ink, #1f2622);
+  font-size: 15px;
+  font-weight: 600;
   letter-spacing: -0.005em;
+  /* The halo the map's own names stand on. */
+  -webkit-text-stroke: 3.5px var(--group-halo, rgb(248 247 243 / 0.92));
+  paint-order: stroke fill;
 }
 
 :is([data-project-map] .project-cluster, .map-still .still-group).is-named i {
-  display: grid;
-  min-width: 22px;
-  height: 22px;
-  place-items: center;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--color-surface-subtle);
-  color: var(--color-ink-soft);
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
   font-size: 11.5px;
-  font-style: normal;
-  font-weight: 600;
 }
 
+/* In the base map's tone (map-palette.ts's ink and halo). */
+[data-project-map][data-base-tone="dark"],
+:root[data-still-tone="dark"] .map-still {
+  --group-ground: #1a1f1c;
+  --group-ink: #eceee9;
+  --group-halo: rgb(18 22 20 / 0.9);
+}

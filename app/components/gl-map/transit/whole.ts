@@ -145,7 +145,7 @@ export function wholeCorridors(corridors: readonly Corridor[], plain: ((points: 
     const before = whole.at(-1);
     const [x, y] = corridor.points;
     // The next part of the same: it goes on where that ends.
-    if (before && before.first.section !== null && before.first.section === corridor.section && before.points.at(-2) === x && before.points.at(-1) === y) {
+    if (before && before.first.section !== null && before.first.section === corridor.section && before.first.opened === corridor.opened && before.points.at(-2) === x && before.points.at(-1) === y) {
       // The corridor's own stay as they are.
       if (before.parts++ === 1) before.points = [...before.points];
       for (let i = 2; i < corridor.points.length; i++) before.points.push(corridor.points[i]);

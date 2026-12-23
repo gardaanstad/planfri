@@ -73,7 +73,12 @@ export type TransitLayer = {
   onVehiclesLoading?: (loading: boolean) => void;
   /** Hears of a vehicle pressed, or closed or gone, where a sheet tells of it (phones); else a card on the map does. */
   onVehicle?: (vehicle: TransitVehicle | null) => void;
-  view: TransitView;
+  /** What its lines are coloured by; or the network at rest, part of the map in its own ink, until it's brought forward or something of it is picked. */
+  view: TransitView | "rest";
+  /** The year the network's shown as it was, or will be, in; null today. */
+  year?: number | null;
+  /** The map is close enough in for the network to show, at rest. */
+  onNear?: () => void;
   /** Modes left out, of the lines and stations, and of the vehicles. */
   hidden: TransitFilter[];
   /** Every project, for the railways being built to name theirs. */

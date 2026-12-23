@@ -4,7 +4,7 @@ import { devices, type Page } from "@playwright/test";
 import { transitFiles, type TransitRoutes } from "../app/lib/transit";
 import { seedProjects } from "../scripts/seed-data";
 import { apart, phased } from "./fixtures";
-import { baseMapOn, createProject, expect, newModerator, test, touchMove } from "./support";
+import { baseMapOn, createProject, drawnLayers, expect, isLitUp, litUp, newModerator, settled, test, touchMove } from "./support";
 
 // The live layer, with Entur answered from fixtures.
 const now = Date.now();
@@ -312,17 +312,13 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toBeVisible();
-  // It clears the map for itself: the list steps aside and projects go off,
-  // and its bar brings the transit projects back on the map, the list still
-  // aside.
+  // It's brought forward on the same map: the list stays, and the transit
+  // projects, which its bar puts off and on.
   const sidebar = page.locator("[data-sidebar-mode]");
   const transitBar = page.getByRole("group", { name: "Kollektivtransport" });
   const projectsBox = transitBar.getByRole("checkbox", { name: "Prosjekter" });
-  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
-  await expect(projectsBox).toHaveAttribute("aria-checked", "false");
-  await projectsBox.click();
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
   await expect(projectsBox).toHaveAttribute("aria-checked", "true");
-  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
   await projectsBox.click();
   await expect(projectsBox).toHaveAttribute("aria-checked", "false");
   await expect(map).toHaveAttribute("data-transit-network", "loaded");
@@ -422,23 +418,97 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await board.getByRole("button", { name: "Lukk avganger", exact: true }).click();
   await expect(board).toBeHidden();
 
-  // Turned off, the list and the projects come back.
+  // Turned off, it's at rest again, part of the map.
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(map).not.toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toHaveCount(0);
   await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
 
-  // On for this visit only: a page loaded afresh opens without it, the
-  // list and the projects back as they were before it.
+  // Forward for this visit only: a page loaded afresh opens with it at rest.
   await transitOn(page);
-  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
   await page.reload();
   await expect(map).not.toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toHaveCount(0);
-  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
-  await expect(page.getByRole("switch", { name: "Prosjekter" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("the network is part of the map at rest: a station and a line open with nothing turned on, and in another year it's as it was then", async ({
+  page,
+}) => {
+  await entur(page);
+  await page.goto("/?kart=59.91279,10.76017,15");
+  const map = page.locator("[data-project-map]");
+  // It's read once the map has its own first view in.
+  await expect(map).toHaveAttribute("data-basemap", "idle");
+  await expect(map).toHaveAttribute("data-transit-network", "loaded");
+  await settled(page);
+  await expect(map).not.toHaveAttribute("data-transit", "");
+  await expect(page.getByRole("group", { name: "Kollektivtransport" })).toHaveCount(0);
+  // No live vehicles until it's brought forward.
+  await expect(map.locator(".transit-vehicles")).toHaveCount(0);
+  const grønland = await onMap(page, 59.91279, 10.76017);
+  await page.mouse.click(grønland.x, grønland.y);
+  const board = page.getByRole("region", { name: "Avganger fra Grønland" });
+  await expect(board).toBeVisible();
+  await expect(map).not.toHaveAttribute("data-transit", "");
+  await page.keyboard.press("Escape");
+  await expect(board).toBeHidden();
+
+  // Pointed at, a line says whose track it is and how old.
+  await page.goto("/?kart=60.69832,10.60905,13");
+  await expect(map).toHaveAttribute("data-basemap", "idle");
+  await expect(map).toHaveAttribute("data-transit-network", "loaded");
+  await settled(page);
+  const track = await onMap(page, 60.69832, 10.60905);
+  await expect
+    .poll(async () => {
+      // What it's found in is read once the network is drawn.
+      await page.mouse.move(track.x + 60, track.y + 60);
+      await page.mouse.move(track.x, track.y);
+      return page.locator(".transit-tip").textContent({ timeout: 500 }).catch(() => "");
+    })
+    .toContain("Gjøvikbanen, åpnet 1902");
+
+  // In 1900 it wasn't there, nor is there a timetable to open.
+  await page.goto("/?kart=59.91279,10.76017,15&ar=1900");
+  await expect(map).toHaveAttribute("data-transit-network", "loaded");
+  await settled(page);
+  const then = await onMap(page, 59.91279, 10.76017);
+  await page.mouse.click(then.x, then.y);
+  await expect(board).toBeHidden();
+  await expect(page.getByRole("region", { name: "Banenettet i 1900" })).toContainText("Gjøvikbanen");
+});
+
+test("a project is named on the map, and its name lights it up and opens it", async ({ page, request }) => {
+  await entur(page);
+  // On ground of its own, where no other run's name takes its room.
+  const [lat, lng] = [61.2 + Math.random() * 0.3, 7.6 + Math.random() * 0.4];
+  const project = apart(seedProjects[0], {
+    id: `navn-${test.info().parallelIndex}-${Date.now()}`,
+    ...phased({ status: "construction", year: "2031", phaseDates: { construction: "2024" } }),
+    center: [lat, lng],
+    geometry: [[lat - 0.001, lng - 0.002], [lat + 0.001, lng - 0.002], [lat + 0.001, lng + 0.002], [lat - 0.001, lng + 0.002]],
+  });
+  await createProject(request, project, await newModerator());
+  await page.goto(`/?kart=${lat},${lng},15`);
+  await expect(page.locator("[data-project-map]")).toHaveAttribute("data-transit-network", "loaded");
+  await settled(page);
+  /** The middle of its name, in the window. */
+  const name = () =>
+    page.locator("[data-map-view]").evaluate((element, id) => {
+      const { titlesForTests: titles } = element as unknown as { titlesForTests?: () => { project: string; at: [number, number] }[] };
+      const { x, y } = element.getBoundingClientRect();
+      const at = titles?.().find(({ project }) => project === id)?.at;
+      return at ? { x: x + at[0], y: y + at[1] } : null;
+    }, project.id);
+  await expect.poll(name).not.toBeNull();
+  const at = (await name())!;
+  expect((await drawnLayers(page, project.id))["p-up-edge"]).toBeUndefined();
+  await page.mouse.move(at.x + 1, at.y);
+  await page.mouse.move(at.x, at.y);
+  await expect.poll(async () => litUp(await drawnLayers(page, project.id))).toEqual(isLitUp);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.locator("[data-project-post]").getByRole("heading", { level: 1, name: project.title })).toBeVisible();
 });
 
 test("vehicles open their cards, and the transit bar colours the lines by line, frequency or speed, and leaves out modes and vehicles", async ({
@@ -689,5 +759,8 @@ test.describe("on phones", () => {
     await expect(drawer).toHaveCount(0);
     await press(59.9115, 10.7565);
     await expect(tram).toBeVisible();
+    // It goes with the vehicles.
+    await page.locator("[data-transit-bar]").getByRole("checkbox", { name: "Kjøretøy" }).tap();
+    await expect(drawer).toHaveCount(0);
   });
 });

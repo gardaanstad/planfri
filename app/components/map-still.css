@@ -61,14 +61,12 @@
   overflow: visible;
 }
 
-.map-still-halo {
-  fill: none;
-  stroke: var(--still-halo, #fff);
-  stroke-width: 2px;
+.map-still-dots circle {
+  stroke: var(--still-rim, #fff);
 }
 
 :root[data-still-tone="dark"] {
-  --still-halo: #1a1f1c;
+  --still-rim: #1a1f1c;
 }
 
 /*

@@ -7,8 +7,9 @@
  * paving, what grows its parks. Cycle and bus lanes keep their hue, but so
  * little of it that a project's colour is the only strong one in sight.
  *
- * A planned layout and a cross-section keep the streets' full colours
- * (`streetPalette`), so a plan stands out from what's there today.
+ * A planned layout is painted alike, its project's outline telling it from
+ * what's there today; a cross-section keeps the streets' full colours
+ * (`streetPalette`).
  */
 import { type StreetPaint, type StreetTone, streetPaints, streetPalette, streetZoom, strength } from "../lib/street-look";
 import { palettes } from "./map-palette";

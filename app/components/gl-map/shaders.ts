@@ -83,8 +83,9 @@ void main() {
   v_dashes = look(row, 2);
   vec2 extrude = a_extrude.xy / 63.0;
   // MapLibre's line-offset: the line moved so many CSS pixels to its right
-  // (mitred lines only, as the districts' bands are).
-  float reach = v_shape.x - a_extrude.z * v_shape.w;
+  // (mitred lines only, as the districts' bands are). Below zero it's an
+  // outline's instead: how far from its middle nothing is drawn.
+  float reach = v_shape.x - a_extrude.z * max(v_shape.w, 0.0);
   gl_Position = vec4(a_pos * u_scale + u_offset + extrude * reach * u_px, 0.0, 1.0);
   v_normal = a_extrude.zw;
   v_distance = a_distance * u_per_unit;
@@ -134,6 +135,7 @@ void main() {
   // From the middle of the line, or from its end's point at a round cap.
   float distance = length(v_normal) * outset;
   float alpha = clamp((outset - distance) / blur, 0.0, 1.0);
+  if (v_shape.w < 0.0) alpha = min(alpha, clamp((distance + v_shape.w) / blur + 0.5, 0.0, 1.0));
   float dash = dashCoverage(v_dashes, v_shape.z, v_distance, distance, round ? outset - 0.5 * blur : outset, blur, round);
   color = v_color * (round ? min(alpha, dash) : alpha * dash);
 }`;
@@ -195,6 +197,8 @@ in vec4 a_color;
 in vec4 a_stroke;
 in vec4 a_style;
 uniform vec2 u_px;
+// How large they are at this zoom, of their size close in.
+uniform float u_size;
 ${placeGlsl}
 out vec2 v_at;
 out vec4 v_color;
@@ -202,12 +206,13 @@ out vec4 v_stroke;
 out vec2 v_size;
 void main() {
   // Radius, stroke width; colour and stroke opacities.
-  float outer = a_style.x + a_style.y + 1.0;
+  vec2 size = a_style.xy * u_size;
+  float outer = size.x + size.y + 1.0;
   gl_Position = vec4(placed(a_world) + a_corner * outer * u_px, 0.0, 1.0);
   v_at = a_corner * outer;
   v_color = vec4(a_color.rgb, 1.0) * a_color.a * a_style.z;
   v_stroke = vec4(a_stroke.rgb, 1.0) * a_stroke.a * a_style.w;
-  v_size = a_style.xy;
+  v_size = size;
 }`;
 
 export const dotFragment = `#version 300 es

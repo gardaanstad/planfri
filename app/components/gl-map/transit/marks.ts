@@ -13,8 +13,8 @@ import type { Fades } from "../fades";
 import { bindTexture, describe, type Layout, type Program, type Px, setPlaces, worldParts } from "../gl";
 import type { Mark } from "../label-layer";
 import type { Letters, Weight } from "./letters";
-import { rgbOf } from "./lines";
-import { haloGrows, markPalette, modeOrder, nameHalo, nameHeavy, nameSize, pillBorder, pillScale, pillThicknessAt, ringGrows, strandSpacing, type TransitView } from "./look";
+import { rgbOf, yearsFrom } from "./lines";
+import { haloGrows, laterIn, markPalette, modeOrder, nameHalo, nameHeavy, nameSize, pillBorder, pillScale, pillThicknessAt, ringGrows, strandSpacing, type TransitView } from "./look";
 import { type PlacedBadge, type PlacedName, type Placing, stepOf } from "./places";
 
 /** A badge's chips, or a plate's one, laid out: each a box from the badge's middle with letters over it. */
@@ -147,6 +147,8 @@ type Shown = { shown: boolean; at: number } & ({ name: PlacedName; badge?: undef
 /** How the marks show for a frame. */
 export type MarksLook = {
   view: TransitView;
+  /** The year shown: a station not yet open then doesn't. */
+  year: number;
   /** How much of a mode shows, 0 to 1. */
   shows: (mode: TransitMode) => number;
   /** How far all but what's brought out is faded back, and how much shows beside projects. */
@@ -215,7 +217,7 @@ export class Marks {
             station.id,
             station.from,
             bit,
-            0,
+            station.opened ? Math.max(1, station.opened - yearsFrom) : 0,
             1,
             -1e9,
           ],
@@ -252,8 +254,9 @@ export class Marks {
 
   /** What the base map's labels are to keep clear of, about the view: the pills and what's placed. */
   marks: Mark[] = [];
-  /** The names written there. */
+  /** The stations' names written there, and the projects'. */
   names: string[] = [];
+  titles: string[] = [];
 
   /** Writes out what's about the view, if it isn't; says whether it did. */
   update(camera: Camera): boolean {
@@ -273,6 +276,7 @@ export class Marks {
     this.letters.start();
     const marks: Mark[] = [];
     this.names = [];
+    this.titles = [];
     const write = (text: string, weight: Weight, size: number, at: readonly number[], x: number, y: number, id: number, fade: readonly [number, number], colors: readonly [Rgba8, Rgba8], haloWidth: number) => {
       const type = this.type.scaleAt(size);
       for (const letter of this.type.line(text, weight, size))
@@ -284,15 +288,16 @@ export class Marks {
         const { station, height } = one.name.name;
         if (!near(station.x, station.y)) continue;
         const size = nameSize(station.rank, one.zoom);
-        const weight = nameHeavy(station.rank) ? "heavy" : "light";
+        const weight = this.heavy(station) ? "heavy" : "light";
         const at = worldParts(station.x, station.y);
         const lines = linesOf(station.name, (text) => this.type.width(text, weight, size), size);
         lines.forEach((line, i) => {
           const y = one.name.y - height / 2 + size * lineHeight * (i + 0.5);
-          write(line, weight, size, at, one.name.x - this.type.width(line, weight, size) / 2, y, station.id, fade, [inkBytes, haloBytes], nameHalo);
+          // A project's is in its status's ink, and no feature of the network's.
+          write(line, weight, size, at, one.name.x - this.type.width(line, weight, size) / 2, y, station.title ? 0 : station.id, fade, [station.title ? bytes(station.title.ink) : inkBytes, haloBytes], nameHalo);
         });
         if (!one.shown) continue;
-        this.names.push(station.name);
+        (station.title ? this.titles : this.names).push(station.name);
         const { x, y } = one.name;
         const half = one.name.name.width / 2;
         marks.push([station.x, station.y, x - half, y - height / 2, x + half, y + height / 2]);
@@ -311,8 +316,8 @@ export class Marks {
     this.letters.done();
     const zoom = stepOf(camera.zoom);
     for (const station of this.stations) {
-      if (zoom < station.from || !near(station.x, station.y)) continue;
-      const half = ((this.view === "lines" ? station.strands - 1 : 0) * strandSpacing(this.view, station.mode, zoom) + pillThicknessAt(station.mode, zoom)) / 2;
+      if (zoom < station.from + laterIn(this.view) || !near(station.x, station.y)) continue;
+      const half = ((this.view === "lines" ? station.strands - 1 : 0) * strandSpacing(this.view, station.mode, zoom) + pillThicknessAt(station.mode, zoom, this.view)) / 2;
       marks.push([station.x, station.y, -half, -half, half, half]);
     }
     this.marks = marks;
@@ -335,10 +340,11 @@ export class Marks {
     const { box, letter } = this.programs;
     take(box);
     const { zoom } = camera;
-    gl.uniform1f(box.uniforms.u_zoom, zoom);
+    gl.uniform1f(box.uniforms.u_zoom, zoom - laterIn(look.view));
+    gl.uniform1f(box.uniforms.u_year, look.year - yearsFrom);
     gl.uniform4fv(
       box.uniforms.u_modes,
-      modeOrder.flatMap((mode) => [strandSpacing(look.view, mode, zoom), pillThicknessAt(mode, zoom), ladderAt(pillBorder, zoom), look.shows(mode)]),
+      modeOrder.flatMap((mode) => [strandSpacing(look.view, mode, zoom), pillThicknessAt(mode, zoom, look.view), ladderAt(pillBorder, zoom) * (look.view === "rest" ? 0.8 : 1), look.shows(mode)]),
     );
     this.pills.draw();
     this.chips.draw();
@@ -354,10 +360,13 @@ export class Marks {
     return now < this.until;
   }
 
+  /** At rest, names are the map's: none written heavier than its own stations'. */
+  private heavy = ({ rank }: StationPoint) => this.view !== "rest" && nameHeavy(rank);
+
   /** How big a name is written, for placing it. */
   measure(station: StationPoint, zoom: number) {
     const size = nameSize(station.rank, zoom);
-    const weight = nameHeavy(station.rank) ? "heavy" : "light";
+    const weight = this.heavy(station) ? "heavy" : "light";
     const lines = linesOf(station.name, (text) => this.type.width(text, weight, size), size);
     return { width: Math.max(...lines.map((line) => this.type.width(line, weight, size))), height: lines.length * size * lineHeight };
   }

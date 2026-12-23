@@ -3,7 +3,9 @@
  * that picks its picture, and the projects' dots and groups drawn over it,
  * as the map would group them at each zoom the pictures are drawn at.
  */
-import { circleSize, groupsAt } from "../../components/map-groups";
+import { circleSize, groupsAt, ringOf } from "../../components/map-groups";
+import { dotSizeAt } from "../../components/gl-map/sizes";
+import { disc } from "../../components/project-paint";
 import { drawnOf, statusStack } from "../../components/map-projects";
 import { boxOf } from "../../components/map-view";
 import { panelSizing } from "../../components/panel-resizer";
@@ -90,8 +92,10 @@ export function stillMarks(projects: ListProject[], phone: boolean, version: str
         .map((entry) => {
           const [cx, cy] = [at(x(entry.anchor[0])), at(y(entry.anchor[1]))];
           const fade = entry.fade === 1 ? "" : String(entry.fade);
-          // Its colour within 5px, a 2px halo round it (`dotRadius`).
-          return `<circle cx="${cx}" cy="${cy}" r="5" fill="${statuses[entry.project.status].color}"${fade && ` fill-opacity="${fade}"`}/><circle cx="${cx}" cy="${cy}" r="6" class="map-still-halo"${fade && ` stroke-opacity="${fade}"`}/>`;
+          // A disc of its status's colour on a rim of the map's ground, as project-paint.ts draws it.
+          const { radius, rim } = disc[entry.project.status];
+          const size = dotSizeAt(zoom);
+          return `<circle cx="${cx}" cy="${cy}" r="${at((radius + rim / 2) * size)}" fill="${statuses[entry.project.status].color}" stroke-width="${at(rim * size)}"${fade && ` opacity="${fade}"`}/>`;
         })
         .join("");
       const pills = groups
@@ -99,7 +103,7 @@ export function stillMarks(projects: ListProject[], phone: boolean, version: str
           const count = group.members.length;
           // Over the groups north of it, as the map stacks them.
           const lat = group.members.reduce((sum, entry) => sum + entry.project.center[0], 0) / count;
-          const place = `--x:${px(x(group.at[0]))};--y:${px(y(group.at[1]))};z-index:${Math.round((90 - lat) * 100)}`;
+          const place = `--x:${px(x(group.at[0]))};--y:${px(y(group.at[1]))};z-index:${Math.round((90 - lat) * 100)};--ring:${ringOf(group.members.map((entry) => entry.project.status))}`;
           if (group.city)
             return `<span class="still-group is-named" style="${place}"><span><b>${escape(group.city)}</b><i>${count}</i></span></span>`;
           const size = circleSize(count);

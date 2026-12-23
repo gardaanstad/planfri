@@ -15,6 +15,7 @@ import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
 import { cx } from "../lib/cn";
+import type { ListProject } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
 import { endStill } from "../lib/map-still";
 import { bakedBase, basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
@@ -24,6 +25,7 @@ import { worldOf, type XY } from "./map-view";
 import { GlMap, type PointEvent } from "./gl-map/gl-map";
 import { likelyCamera } from "./gl-map/ahead";
 import { warm } from "./gl-map/engine";
+import { restPaint } from "./gl-map/transit/look";
 import type { Mark } from "./gl-map/label-layer";
 import { type GlProjectSink, glProjectSink } from "./gl-projects";
 import { palettes } from "./map-palette";
@@ -59,13 +61,22 @@ const GlStreets = streetsPart.component((part) => part.GlStreets);
 /** OpenStreetMap's own map's tiles (map-style.ts's `osmStyle`). */
 const osmTiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
+const noProjects: ListProject[] = [];
+
 /** Where the baked overview is served; the specs' builds draw no base map. */
 const baseOf = () => (basemapEnabled() ? bakedBase : null);
 
-/** The halo round shapes and dots in the base map's tone, and the keyboard's ring (see project-map.css). */
+/** The map's own colours in its tone, which the projects are drawn with (project-paint.ts), and the keyboard's ring (see project-map.css). */
 function inkOf(tone: BaseTone, element: Element | null): Ink {
   const accent = (element && getComputedStyle(element).getPropertyValue("--color-accent").trim()) || "#1f5a43";
-  return { halo: tone === "dark" ? rgbaOf(palettes.dark.land) : [1, 1, 1, 1], accent: rgbaOf(accent) };
+  const { road, land } = palettes[tone];
+  const { rail, metro, tram } = restPaint[tone];
+  return {
+    ground: tone === "dark" ? rgbaOf(land) : [1, 1, 1, 1],
+    accent: rgbaOf(accent),
+    road: rgbaOf(road),
+    rail: { rail: rgbaOf(rail), metro: rgbaOf(metro), tram: rgbaOf(tram) },
+  };
 }
 
 // As this code loads, while the page hydrates: the drawing starts on the
@@ -83,7 +94,9 @@ if (typeof window !== "undefined" && !maplibreChosen()) {
 }
 
 export default function PlanfriMap(props: Props) {
-  const { projects, selectedId, selectedGroup, layer = "standard", transit, osm, streets, pickedPoints, docked = false, standby = false, frame = false } = props;
+  const { projects, selectedId, selectedGroup, layer = "standard", osm, streets, pickedPoints, docked = false, standby = false, frame = false } = props;
+  // OpenStreetMap's own map has the railways: the network lies over it only brought forward.
+  const transit = layer === "osm" && props.transit?.view === "rest" ? undefined : props.transit;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<GlMap | null>(null);
   const theme = useTheme();
@@ -91,8 +104,17 @@ export default function PlanfriMap(props: Props) {
   const baseTone: BaseTone = theme === "dark" && layer === "standard" ? "dark" : "light";
   const [opened] = useState(() => openedOn(props));
   const drawing = opened.drawing !== null;
-  // Whether a project is open: the others step back.
-  const selecting = Boolean(selectedId || selectedGroup?.length);
+  // Whether a project is open, or a station or a line of the network: the others step back.
+  const selecting = Boolean(selectedId || selectedGroup?.length || transit?.selectedId);
+  // Its own first view is in: the network at rest, no part of what the map
+  // comes up with, waits for that with its code and its files.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!map || settled) return;
+    const rest = () => setSettled(true);
+    map.on("idle", rest);
+    return () => void map.off("idle", rest);
+  }, [map, settled]);
   const latest = useLatest({ ...props, baseTone, standby });
   // What the root says of the map, only while it's the map in use.
   const states = useRef(rootState());
@@ -110,7 +132,7 @@ export default function PlanfriMap(props: Props) {
   // The projects; none on a drawing map. Going (`standby`), they stay drawn
   // as they were while the map fades, but their groups and stand-ins go at
   // once, MapLibre's taking over.
-  const { layer: projectLayer, highlight, layOut } = useProjectLayer(map && !standby && !drawing ? map.surface : null, props, () => {
+  const { layer: projectLayer, highlight, layOut, absorb } = useProjectLayer(map && !standby && !drawing ? map.surface : null, props, () => {
     const made = glProjectSink(map!, inkOf(baseTone, container.current));
     made.setSelecting(selecting);
     sink.current = made;
@@ -301,7 +323,7 @@ export default function PlanfriMap(props: Props) {
   useEffect(() => {
     if (!map || standby || !lines || !candidatesCode) return;
     const { glCandidates, osmCandidates } = candidatesCode;
-    const drawn = glCandidates(map, lines, inkOf(latest.current.baseTone, container.current).halo);
+    const drawn = glCandidates(map, lines, inkOf(latest.current.baseTone, container.current).ground);
     const layer = osmCandidates(map.surface, lines, {
       state: drawn.state,
       // Drawing, a press makes the line the drawing.
@@ -332,7 +354,7 @@ export default function PlanfriMap(props: Props) {
     map?.setTone(baseTone);
     const ink = inkOf(baseTone, container.current);
     sink.current?.setInk(ink);
-    candidates.current?.drawn.setHalo(ink.halo);
+    candidates.current?.drawn.setHalo(ink.ground);
   }, [map, baseTone]);
   useEffect(() => {
     map?.setRaster(layer === "osm" && basemapEnabled() ? osmTiles : null);
@@ -346,7 +368,7 @@ export default function PlanfriMap(props: Props) {
       data-map-style={layer}
       data-base-tone={baseTone}
       data-selection={selecting ? "" : undefined}
-      data-transit={transit ? "" : undefined}
+      data-transit={transit && transit.view !== "rest" ? "" : undefined}
       data-draw-picked-points={drawing && pickedPoints?.length ? "" : undefined}
       data-drawing={drawing ? "true" : undefined}
       data-credits={docked ? "docked" : undefined}
@@ -363,7 +385,7 @@ export default function PlanfriMap(props: Props) {
       {!docked && (
         <p className="map-attribution" data-map-attribution={standby ? undefined : ""} dangerouslySetInnerHTML={{ __html: (layer === "osm" ? osmAttribution : mapAttribution) + (transit ? ` · ${enturCredit}` : "") }} />
       )}
-      {transit && !drawing && !frame && (
+      {transit && !drawing && !frame && (settled || transit.view !== "rest" || transit.year != null) && (
         <GlTransit
           map={map}
           pointerRef={transitPointer}
@@ -371,7 +393,11 @@ export default function PlanfriMap(props: Props) {
           tone={baseTone}
           // While projects share the map, the network steps back.
           quiet={Boolean(projects?.length)}
+          shown={projects ?? noProjects}
           onNetwork={(state) => states.current.set("data-transit-network", state)}
+          onAbsorb={absorb}
+          onTitle={highlight}
+          openId={selectedId ?? null}
         />
       )}
       {map && streets && <GlStreets map={map} pointerRef={streetsPointer} streets={streets} active={!standby} layOut={layOut} />}

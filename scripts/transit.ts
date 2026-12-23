@@ -35,6 +35,7 @@ import {
 import { type TransitFile, transitFileAddress, transitFileNames, transitFiles, type TransitNetworkIndexFile, type TransitRailways } from "../app/lib/transit";
 import { packFeatures, type TransitPacked, unpackFeatures } from "../app/lib/transit-pack";
 import { buildConstruction } from "../app/lib/transit-construction";
+import { farOf, type HistoryTable, historyOf } from "../app/lib/transit-history";
 import { nameRailways } from "../app/lib/transit-railways";
 import { buildSpeeds } from "../app/lib/transit-speeds";
 
@@ -272,6 +273,13 @@ if (!split && existsSync(join(out, transitFiles.marks))) {
   console.log(`Since the last build, gone: ${gone.join(", ") || "none"}; new: ${added.join(", ") || "none"}.`);
   if (gone.length > 3) console.warn(`That's many: is a line closed on ${weekday}? Try another --date.`);
 }
+// When it all opened, read off a table of our own.
+const { history, unwalked } = historyOf(
+  servedNetwork.edges.features,
+  servedNetwork.marks.features,
+  JSON.parse(readFileSync(join(import.meta.dir, "..", "assets", "transit-history.json"), "utf8")) as HistoryTable,
+);
+for (const { line, opened, from, to, why } of unwalked) console.warn(`History: ${line} (${opened}), ${from} – ${to}: ${why}`);
 mkdirSync(join(out, "transit"), { recursive: true });
 const files: Record<TransitFile, string> = {
   edges: JSON.stringify(packFeatures(servedNetwork.edges)),
@@ -283,6 +291,8 @@ const files: Record<TransitFile, string> = {
   railways: JSON.stringify(railways),
   speeds: JSON.stringify(packFeatures(speeds)),
   construction: JSON.stringify(packFeatures(construction)),
+  history: JSON.stringify(history),
+  far: JSON.stringify(farOf(servedNetwork.edges.features, history)),
 };
 // Each file is named by its content (edges.0123456789ab.json), so browsers
 // keep it for good, and the map learns the names from transit-version.ts.

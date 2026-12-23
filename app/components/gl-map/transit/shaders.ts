@@ -29,6 +29,8 @@ in vec4 a_part;
 in vec2 a_place;
 in float a_id;
 in vec4 a_color;
+// When it opened and when it closed, in years from 1850: 0 and 255 where that's not told, or not so.
+in vec2 a_years;
 uniform vec2 u_px;
 uniform float u_per_unit;
 uniform float u_half_pixel;
@@ -47,6 +49,9 @@ uniform float u_lift;
 uniform float u_dim;
 uniform bool u_lit_only;
 uniform float u_opacity;
+// The year shown, counted alike; and a line new then: its colour, and for how many years it is (0, never).
+uniform float u_year;
+uniform vec4 u_fresh;
 ${placeGlsl}
 ${stateGlsl}
 out vec2 v_normal;
@@ -77,6 +82,10 @@ void main() {
     shows = u_opacity * u_dim;
   } else if (strand) shows *= mix(1.0, 0.16, u_dim);
   else if (kind == 3) shows *= 1.0 - u_dim;
+  // Not there before it opened, nor once it's closed, coming and going as the year does.
+  shows *= clamp(u_year - a_years.x + 1.0, 0.0, 1.0) * (a_years.y > 254.5 ? 1.0 : clamp(a_years.y - u_year, 0.0, 1.0));
+  float fresh = u_fresh.a > 0.0 && a_years.x > 0.0 && strand ? clamp((u_fresh.a - (u_year - a_years.x)) / 1.5, 0.0, 1.0) : 0.0;
+  width *= 1.0 + 0.5 * fresh;
   if (shows <= 0.0) width = 0.0;
   float outset = width > 0.0 ? width / 2.0 + u_half_pixel : 0.0;
   float side = a_extrude.z;
@@ -97,6 +106,7 @@ void main() {
     float light = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
     rgb = mix(rgb, vec3(1.0), u_lift * clamp((0.34 - light) / 0.34, 0.0, 1.0));
     rgb = mix(u_paper, rgb, u_lit_only ? 1.0 : u_keep);
+    rgb = mix(rgb, u_fresh.rgb, fresh);
   }
   v_color = vec4(rgb * shows, shows);
   v_dashes = strand ? u_dashes[mode] : vec4(0.0);
@@ -134,7 +144,7 @@ in vec4 a_world;
 in vec4 a_pill;
 // A pill: how much thicker than its mode's, how much it's grown (px), its edge (0, the mode's own), 0. A chip: half its size, its corner, its edge.
 in vec4 a_box;
-// Its feature; the zoom it comes in at; which bits it needs to show (0, always); which kind's opacity it takes.
+// Its feature; the zoom it comes in at; which bits it needs to show (0, always); the year it opened, from 1850 (0, not told).
 in vec4 a_when;
 in vec4 a_fill;
 in vec4 a_edge;
@@ -145,6 +155,7 @@ uniform float u_zoom;
 uniform vec4 u_modes[5];
 uniform float u_dim;
 uniform float u_quiet;
+uniform float u_year;
 ${placeGlsl}
 ${fadeGlsl}
 ${stateGlsl}
@@ -176,6 +187,7 @@ void main() {
     float in_ = look.w > 0.0 ? clamp((u_zoom - a_when.y + brought * 2.5) * 3.0 + 1.0, 0.0, 1.0) : 0.0;
     uint needs = uint(a_when.z);
     if (needs != 0u && (state & needs) == 0u) in_ = 0.0;
+    in_ *= clamp(u_year - a_when.w + 1.0, 0.0, 1.0);
     float thick = look.y * a_box.x / 2.0;
     v_half = (vec2(strands * look.x / 2.0 + thick, thick) + a_box.y) * in_;
     v_corner = vec2(v_half.y, a_box.z > 0.0 ? a_box.z : look.z);

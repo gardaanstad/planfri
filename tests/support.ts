@@ -698,6 +698,17 @@ export async function drawnLayers(page: Page, id: string): Promise<Record<string
 }
 
 /**
+ * An area drawn as when it's open, hovered or its card is: over the rest,
+ * filled with its status, its outline firmer; not in its own tier as well.
+ */
+export const litUp = (drawn: Record<string, DrawnPaint>) => ({
+  filled: drawn["p-up-fill"]?.opacity > 0.45,
+  edge: drawn["p-up-edge"]?.opacity,
+  elsewhere: Object.keys(drawn).filter((layer) => !layer.startsWith("p-up-")),
+});
+export const isLitUp = { filled: true, edge: 1, elsewhere: [] };
+
+/**
  * Presses a project on the map as a person would: with the mouse, or a tap
  * on a touch screen, at a point on its shape or dot where the map draws it
  * on top of every other project and nothing on the page lies over the map.

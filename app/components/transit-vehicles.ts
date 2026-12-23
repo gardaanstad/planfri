@@ -635,6 +635,8 @@ export function showVehicles(
       }
       return Boolean(found);
     },
+    /** Whether a press at this point would be on a vehicle. */
+    over: (point: [number, number]) => Boolean(find(point, coarse ? 10 : 0)),
     /** A press at this point: opens the vehicle there, or closes the open one. Whether it hit a vehicle. */
     press(point: [number, number]) {
       const found = find(point, coarse ? 10 : 0);

@@ -385,8 +385,9 @@ variant); never use `@media (hover)` by hand.
   corner, cut out of the surface by a ring, and its icon goes from `muted`
   to `ink` (`data-active`: `tileCell`, `washChoice`, `iconChoiceCell`); so does the bell
   while alerts are new. The dot and the ink come together.
-- **The map's modes** (Tidsreise, Kollektivtransport, a moderator's Nye
-  veier og baner): a button each at the top of the map's controls, one at a
+- **The map's modes** (Kollektivtransport, which brings the network forward,
+  a moderator's Nye veier og baner; on phones Tidsreise, whose rail is always
+  there on desktop): a button each at the top of the map's controls, one at a
   time, washed with its dot while on. Over them, close in,
   "Planlagte gater", the same but no mode: on or off beside any.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").

@@ -10,6 +10,7 @@ import { type Camera, cornerOf } from "./camera";
 import type { GroundDashes } from "./dashes";
 import { drawRange, dropMesh, type Layout, makeMesh, type Mesh, premultiply, type Program, type Px, quadCorners, Quads, type Rgba, setPlaces, worldParts } from "./gl";
 import { lineLook, Looks } from "./looks";
+import { dotSizeAt, type Size, sizeAt } from "./sizes";
 
 /**
  * A project's shape: its points on the world (zoom 0's pixels, x and y in
@@ -24,8 +25,14 @@ export type ProjectStroke = {
   fill: boolean;
   color: Rgba;
   opacity: number;
-  /** In CSS pixels; a district band's follows the zoom (`band`). */
-  width: number;
+  /** In CSS pixels, by the zoom where it's a ladder; a district band's follows the zoom its own way (`band`). */
+  width: Size;
+  /** An outline, two lines with nothing drawn between them: how far apart they are inside. */
+  inner?: Size;
+  /** Gone on the way from one zoom to another: what the map has of its own closer in. */
+  until?: readonly [from: number, to: number];
+  /** Coming on the way from one zoom to another: too fine to be read farther out. */
+  since?: readonly [from: number, to: number];
   /** On and off in CSS pixels, held to the ground between whole zooms (dashes.ts). */
   dashes?: [number, number];
   join: "round" | "miter";
@@ -35,6 +42,9 @@ export type ProjectStroke = {
   /** The base map's names keep clear of it (`linesUp`). */
   clear?: boolean;
 };
+
+/** How far on the way from one zoom to another, 0 to 1. */
+const along = ([from, to]: readonly [from: number, to: number], zoom: number) => Math.max(0, Math.min(1, (zoom - from) / (to - from)));
 
 /** A project's dot, as MapLibre's circles: a disc ringed by its stroke, at its place on the world. */
 export type ProjectDot = {
@@ -170,23 +180,25 @@ export class ShapeLayer {
       if (!shape) continue;
       if (!halves.has(shape)) keys.push(key);
       // Its casing too.
-      halves.set(shape, Math.max(halves.get(shape) ?? 0, width / 2 + 2));
+      halves.set(shape, Math.max(halves.get(shape) ?? 0, sizeAt(width, 13) / 2 + 1));
     }
     return { lines: [...halves].map(([{ origin, box, points }, half]) => ({ origin, box, points, half })), name: keys.sort().join(" ") };
   }
 
-  draw(camera: Camera, px: Px, dpr: number, dashes: GroundDashes) {
-    this.drawStrokes(camera, px, dpr, dashes);
+  /** The dots: over the map's names and signs, as its own signs are. */
+  drawDots(camera: Camera, px: Px, dpr: number) {
     if (!this.dots.count) return;
     const { gl } = this;
     const { dot } = this.programs;
     gl.useProgram(dot.program);
     setPlaces(gl, dot, camera, px);
     gl.uniform1f(dot.uniforms.u_dpr, dpr);
+    gl.uniform1f(dot.uniforms.u_size, dotSizeAt(camera.zoom));
     this.dots.draw();
   }
 
-  private drawStrokes(camera: Camera, px: Px, dpr: number, dashes: GroundDashes) {
+  /** The shapes: in the map, under its names. */
+  drawStrokes(camera: Camera, px: Px, dpr: number, dashes: GroundDashes) {
     const { gl } = this;
     const { left, top, scale } = cornerOf(camera);
     const zoom = camera.zoom - 1;
@@ -197,17 +209,18 @@ export class ShapeLayer {
     const y1 = (top + camera.height + 32) / scale;
     // Those in view and what they look like now, a row each.
     const drawn: { shape: Shape; mesh: Mesh; fill: boolean }[] = [];
-    for (const { key, fill, join, cap, band, width, color, opacity, dashes: pattern } of this.strokes) {
+    for (const { key, fill, join, cap, band, width, inner, until, since, color, opacity, dashes: pattern } of this.strokes) {
       const shape = this.shapes.get(key);
       if (!shape || shape.box[2] < x0 || shape.box[0] > x1 || shape.box[3] < y0 || shape.box[1] > y1) continue;
-      const wide = band ? bandWidth(band, 1, zoom) : width;
-      if (!fill && wide <= 0) continue;
+      const wide = band ? bandWidth(band, 1, zoom) : sizeAt(width, camera.zoom);
+      const strength = opacity * (until ? 1 - along(until, camera.zoom) : 1) * (since ? along(since, camera.zoom) : 1);
+      if ((!fill && wide <= 0) || strength <= 0) continue;
       const mesh = fill ? shape.fill : this.stripOf(shape, join, cap);
       if (!mesh) continue;
-      const ink = premultiply(color, opacity);
+      const ink = premultiply(color, strength);
       this.looks.set(
         drawn.length,
-        fill ? ink : lineLook(ink, wide, dpr, { round: cap === "round", offset: band && bandWidth(band, 0.5, zoom), dashes: dashes.values(pattern) }),
+        fill ? ink : lineLook(ink, wide, dpr, { round: cap === "round", offset: band ? bandWidth(band, 0.5, zoom) : inner === undefined ? 0 : -Math.max(0.01, sizeAt(inner, camera.zoom) / 2), dashes: dashes.values(pattern) }),
       );
       drawn.push({ shape, mesh, fill });
     }

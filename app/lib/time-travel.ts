@@ -115,25 +115,45 @@ export function statusInYear(
   };
 }
 
-/** How far back the slider reaches at most: one old date shouldn't make it all history. */
-export const yearsBack = 30;
+/** The time rail's first year: Hovedbanen opened, and the network the map shows began. */
+export const firstYear = 1854;
 
-/**
- * The slider's years: from the earliest date there is (at most `yearsBack`
- * years ago) to the last Ferdig year.
- */
+/** The time rail's years: from the first railway to the last Ferdig year. */
 export function yearRange(projects: ListProject[], nowYear: number) {
-  let min = nowYear;
   let max = nowYear;
-  for (const project of projects) {
+  for (const project of projects)
     for (const step of project.timeline) {
       const year = step.date ? yearOf(step.date) : undefined;
-      if (year === undefined) continue;
-      if (year < min) min = year;
-      if (step.phase === "completed" && year > max) max = year;
+      if (step.phase === "completed" && year !== undefined && year > max) max = year;
     }
+  return { min: firstYear, max };
+}
+
+/** How many years up to this one have the most of the rail, with those to come; and how much the years before get. */
+const recentYears = 30;
+const earlyShare = 0.34;
+/** Where each year lies along the time rail, from 0 to 1: long gone, closer together. */
+export function yearScale(min: number, max: number, nowYear: number) {
+  const bend = Math.max(min, Math.min(max, nowYear - recentYears));
+  const early = bend > min ? (max > bend ? earlyShare : 1) : 0;
+  return {
+    /** The year from which they stand further apart. */
+    bend,
+    at: (year: number) => (year <= bend ? (early * (year - min)) / Math.max(1, bend - min) : early + ((1 - early) * (year - bend)) / Math.max(1, max - bend)),
+    yearAt: (share: number) => Math.round(share <= early ? min + (share / (early || 1)) * (bend - min) : bend + ((share - early) / (1 - early || 1)) * (max - bend)),
+  };
+}
+
+/** How many projects are done in each year, for the rail to show when it was built. */
+export function doneByYear(projects: ListProject[]) {
+  const done = new Map<number, number>();
+  for (const project of projects) {
+    if (project.programme) continue;
+    const step = project.timeline.findLast(({ phase }) => phase === "completed");
+    const year = step?.date ? yearOf(step.date) : undefined;
+    if (year !== undefined) done.set(year, (done.get(year) ?? 0) + 1);
   }
-  return { min: Math.max(min, nowYear - yearsBack), max };
+  return done;
 }
 
 // A project in a year: the project itself where nothing differs, else a
@@ -143,11 +163,15 @@ export function yearRange(projects: ListProject[], nowYear: number) {
 const copies = new WeakMap<ListProject, Map<string, ListProject>>();
 const uncertain = new WeakSet<ListProject>();
 const opening = new WeakSet<ListProject>();
+const toCome = new WeakSet<ListProject>();
 
 /** Drawn faint: a later phase may have begun by then too. */
 export const isUncertain = (project: ListProject) => uncertain.has(project);
 /** Done in the year shown. */
 export const isOpening = (project: ListProject) => opening.has(project);
+
+/** Not done today, though it is in the year shown: the base map doesn't have it. */
+export const isYetToCome = (project: ListProject) => toCome.has(project);
 
 function asOf(
   project: ListProject,
@@ -168,6 +192,7 @@ function asOf(
     copy = { ...project, status, shelved: shelved || undefined };
     if (!certain) uncertain.add(copy);
     if (opens) opening.add(copy);
+    if (status === "completed" && project.status !== "completed") toCome.add(copy);
     kept.set(key, copy);
   }
   return copy;

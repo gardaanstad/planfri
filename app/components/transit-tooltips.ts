@@ -16,6 +16,7 @@ import { cx } from "../lib/cn";
 import { tripsInWords } from "../lib/transit-routes";
 import { finishYear, type ListProject } from "../lib/data";
 import type { TransitStation } from "./map-api";
+import type { RailwayThen } from "./transit-pointer";
 import { element, nameAnd } from "./map-dom";
 
 /** A station whose name the map leaves out: its name and what calls there. */
@@ -30,8 +31,8 @@ export function lineChip(className: string, code: string, color: string) {
 }
 
 const lineOrder = new Intl.Collator("nb", { numeric: true });
-/** The lines under the pointer: each one's code and name, by code; and how often they run, together. */
-export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | null, trips = 0) {
+/** The lines under the pointer: each one's code and name, by code; and how often they run, together; and the track's own name and age. */
+export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | null, trips = 0, then: RailwayThen | null = null) {
   const known = ids.flatMap((id) => lines?.get(id) ?? []).sort((a, b) => lineOrder.compare(a.code, b.code));
   const rows = known.slice(0, 6).map((line) =>
     element(
@@ -42,9 +43,15 @@ export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | nu
     ),
   );
   const often = tripsInWords(trips);
-  const notes = [known.length > 6 && `og ${known.length - 6} til`, often && often[0].toUpperCase() + often.slice(1)];
+  // Whose track it is, and how old: Hovedbanen, åpnet 1854.
+  const track = then?.name && then.opened && `${then.name}, åpnet ${then.opened}`;
+  const notes = [track, known.length > 6 && `og ${known.length - 6} til`, often && often[0].toUpperCase() + often.slice(1)];
   return element("div", "flex max-w-72 flex-col gap-1", ...rows, ...notes.flatMap((note) => (note ? element("span", "text-xs text-muted", note) : [])));
 }
+
+/** A railway in another year than this: its name, and the years it opened and, if it has, closed. */
+export const historyTooltip = ({ name, mode, opened, closed }: RailwayThen) =>
+  nameAnd(name ?? transitModeLabels[mode], closed ? `${opened}–${closed}, nedlagt` : opened ? `Åpnet ${opened}` : transitModeLabels[mode]);
 
 /** A limit after a dot of its colour, or that none is known. */
 function limit<Tag extends "strong" | "span">(tag: Tag, className: string, dotSize: string, kmh: number, tone: "light" | "dark") {

@@ -5,8 +5,10 @@
  */
 import { lazyPart } from "./lazy-part";
 
-/** The transit layer. */
+/** The transit network, once the map has its own first view in. */
 export const transitPart = lazyPart(() => import("./gl-transit-layer"));
+/** Its live vehicles, which come only as it's brought forward. */
+export const vehiclesPart = lazyPart(() => import("./gl-transit-vehicles"));
 /** Streets drawn to scale (street-layer.ts). */
 export const streetsPart = lazyPart(() => import("./gl-streets"));
 /** A drawing's editor, on a drawing map. */

@@ -8,5 +8,7 @@ export const transitHashes = {
   "routes": "6c0f57198ae2",
   "railways": "0da81859a134",
   "speeds": "e27267a16867",
-  "construction": "e205f0fd6812"
+  "construction": "e205f0fd6812",
+  "history": "2c23c3ebf88f",
+  "far": "8bc32ab77faa"
 };

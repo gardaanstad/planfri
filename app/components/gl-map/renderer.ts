@@ -244,6 +244,7 @@ export class GlRenderer {
         return;
       case "hidden":
         this.hidden = { names: command.names, marks: command.marks };
+        this.transit?.setAround(command.marks);
         return this.give(() => this.hideLabels());
       case "plates":
         this.layers?.base?.plates.add(command.images);
@@ -310,6 +311,7 @@ export class GlRenderer {
             this.heard.onTransit,
             this.heard.onChange,
           );
+          this.transit.setAround(this.hidden.marks);
           this.transit.show(this.transitShow);
           if (this.vehicles) this.transit.showVehicles(this.vehicles);
           this.heard.onChange();
@@ -327,6 +329,7 @@ export class GlRenderer {
     this.layers?.base?.labels.setHidden(
       transit?.named.size ? new Set([...hidden.names, ...transit.named]) : hidden.names,
       transit?.keepClear.length ? [...hidden.marks, ...transit.keepClear] : hidden.marks,
+      transit?.titles,
     );
   }
 
@@ -455,9 +458,10 @@ export class GlRenderer {
         streets.drawOver(this.streetFrame);
       }
       this.transit?.drawLines(camera, px, this.dpr, this.dashes);
+      shapes.drawStrokes(camera, px, this.dpr, this.dashes);
     }
     const turning = this.transit?.drawMarks(camera, px, this.dpr) ?? false;
-    shapes.draw(camera, px, this.dpr, this.dashes);
+    shapes.drawDots(camera, px, this.dpr);
     const animating = fading || turning || this.dashes.fading;
     // Standing still, it's kept as it is for the vehicles to glide over.
     if (this.transit?.vehiclesGlide && !this.moving && !animating) still.take(this.canvas);
@@ -494,12 +498,24 @@ export class GlRenderer {
     this.clear(ground);
     this.clearBeyond(manifest, px);
     const view = tiles.view(camera, this.heading);
-    // The base map's own railways and ferries step back while the transit layer draws them, and its stations go.
-    // Its roads too, a little, and the names of neighbourhoods: it's the
-    // lines and stations that are read.
+    // The base map's own railways and ferries step back while the transit
+    // layer draws them, and its stations go. Its roads too, a little, and
+    // the names of neighbourhoods: it's the lines and stations that are read.
+    // The network at rest is part of the map: only its own lines and stations
+    // give way to it, and in another year than this the railways there are today.
     const { transit } = this;
-    const strength = (layer: string) =>
-      !transit ? 1 : goesAway(layer) ? 0 : stepsBack(layer) ? 0.35 : isRoad(layer) || /^place_(suburb|village|other)/.test(layer) ? quietRoads : 1;
+    const rest = transit?.atRest;
+    const { away = null } = transit ?? {};
+    const railways = away !== null ? 0 : 1 - 0.65 * (transit?.covers(camera.zoom) ?? 0);
+    // Before there were motorways, today's roads are a trace of what's to come.
+    const roads = away !== null && away < 1960 ? 0.45 : 1;
+    const strength = (layer: string) => {
+      if (!transit) return 1;
+      // At rest it names today's stations, whose signs are then the network's own.
+      if (goesAway(layer)) return rest && away === null && !layer.endsWith("_sign") ? 1 : 0;
+      if (rest) return layer === "ferry" ? 1 : stepsBack(layer) ? railways : isRoad(layer) ? roads : 1;
+      return stepsBack(layer) ? 0.35 : isRoad(layer) || /^place_(suburb|village|other)/.test(layer) ? quietRoads : 1;
+    };
     const look = { tone, zoom, dpr, dashes: this.dashes };
     streets?.setTone(tone);
     const { sets, fading: arriving } = streets?.sets(this.streetFrame) ?? { sets: [], fading: false };
@@ -522,14 +538,16 @@ export class GlRenderer {
       streets.drawOver(this.streetFrame, true);
     }
     transit?.drawLines(camera, px, dpr, this.dashes);
+    // The projects are in the map: over what they're of, under its names, signs and stations.
+    this.layers!.shapes.drawStrokes(camera, px, dpr, this.dashes);
     if (zoom >= repeatedFrom) tiles.relabel(view.drawn);
     // The roads' plates once the map is still and all its tiles are in.
-    plates.off = Boolean(transit);
+    plates.off = (Boolean(transit) && !rest) || roads < 1;
     if (!this.moving && view.complete && this.platesStale) {
       this.platesStale = false;
       plates.place(view.drawn, camera, streetStrength(camera.zoom) > 0 ? streetLook.gone : undefined);
     }
-    labels.update(view, camera, tone, { looks: looks.streets, batches: tiles.batches.streets, name: transit ? "transit" : "", drawn: streets }, this.moving);
+    labels.update(view, camera, tone, { looks: looks.streets, batches: tiles.batches.streets, name: transit ? (rest ? `rest ${away}` : "transit") : "", drawn: streets }, this.moving);
     const labelsFade = labels.draw(
       camera,
       px,

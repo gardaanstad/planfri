@@ -34,7 +34,14 @@ export type DrawnLine = {
   weight?: number;
   /** A band alone, no strands on it: how many strands it's as wide as, and where its middle lies. */
   band?: { across: number; at: number };
+  /** When it opened, and when it closed (`yearsFrom`): not told, or still open, without. */
+  opened?: number;
+  closed?: number;
 };
+
+/** Years are drawn as so many from here, in a byte: up to 2105. */
+export const yearsFrom = 1850;
+const yearByte = (year: number) => Math.max(1, Math.min(254, year - yearsFrom));
 
 /** How a set shows for a frame. */
 export type LinesLook = {
@@ -55,7 +62,13 @@ export type LinesLook = {
   lift: number;
   /** How far all but what's brought out is faded back. */
   dim: number;
+  /** Only what's brought out is drawn, over another set. */
+  litOnly?: boolean;
   opacity: number;
+  /** The year shown, on its way there from the last; what's not told when it opened shows in any. */
+  year: number;
+  /** What a line new in that year is drawn in, and for how many years it's new. */
+  fresh: { color: Rgb; years: number } | null;
 };
 
 export type Rgb = readonly [number, number, number];
@@ -84,6 +97,7 @@ const vertexLayout: Layout = {
     a_corner: [2, "SHORT", 24],
     a_place: [2, "SHORT", 28],
     a_id: [1, "UNSIGNED_SHORT", 32],
+    a_years: [2, "UNSIGNED_BYTE", 34],
     a_part: [4, "UNSIGNED_BYTE", 36],
     a_color: [4, "UNSIGNED_BYTE", 40, true],
   },
@@ -159,6 +173,8 @@ class Bands {
     }
     const weight = Math.round((line.weight ?? 1) * 64);
     const mode = modeOrder.indexOf(line.mode);
+    const opened = line.opened ? yearByte(line.opened) : 0;
+    const closed = line.closed ? yearByte(line.closed) : 255;
     return Array.from({ length: band ? 1 : strands.length }, (_, slot) => {
       const count = (last + 3) * 2;
       this.roomFor(count);
@@ -197,6 +213,8 @@ class Bands {
           i16[h + 14] = place;
           i16[h + 15] = weight;
           i16[h + 16] = line.id;
+          bytes[o + 34] = opened;
+          bytes[o + 35] = closed;
           bytes[o + 36] = mode;
           bytes[o + 37] = band ? bandKind : strandKind;
           bytes[o + 38] = slot;
@@ -426,8 +444,12 @@ export class Lines {
       gl.uniform1f(u.u_lift, look.lift);
       gl.uniform1f(u.u_dim, look.dim);
       gl.uniform1f(u.u_opacity, look.opacity);
-      gl.uniform1i(u.u_lit_only, 0);
-      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+      gl.uniform1f(u.u_year, look.year - yearsFrom);
+      gl.uniform4fv(u.u_fresh, look.fresh ? [...look.fresh.color, look.fresh.years] : [0, 0, 0, 0]);
+      if (!look.litOnly) {
+        gl.uniform1i(u.u_lit_only, 0);
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+      }
       if (look.dim > 0) {
         gl.uniform1i(u.u_lit_only, 1);
         gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);

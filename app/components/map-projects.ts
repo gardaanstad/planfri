@@ -15,11 +15,13 @@ import {
   type Status,
   transportMode,
 } from "../lib/data";
-import { isUncertain } from "../lib/time-travel";
+import { isUncertain, isYetToCome } from "../lib/time-travel";
 import { type Box, distanceToPath, innerWidth, insideRing, worldOf, type XY } from "./map-view";
 
 // ---------------------------------------------------------------------------
-// The look, in CSS pixels, as the map has always drawn it.
+// The look, in CSS pixels, as MapLibre's fallback draws it, whatever a line
+// is of over the map; the map's own renderer draws projects in it, as the
+// roads, railways and buildings they are (native-shapes.ts, project-paint.ts).
 
 /** An alignment's width; open or hovered, heavier. */
 export const lineWeight = (emphasized: boolean) => (emphasized ? 5 : 3.5);
@@ -134,6 +136,8 @@ export type Drawn = {
   /** The zoom from which its shape shows rather than its dot. */
   dotZoom: number;
   fade: number;
+  /** Done in the year shown, but not today: the map can't have it yet. */
+  toCome: boolean;
 };
 
 export function drawnOf(project: ListProject): Drawn {
@@ -165,6 +169,7 @@ export function drawnOf(project: ListProject): Drawn {
     anchor: worldOf(dot),
     dotZoom: dotZoomOf(project),
     fade: fadeOf(project),
+    toCome: isYetToCome(project),
   };
 }
 

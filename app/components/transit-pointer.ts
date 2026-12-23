@@ -16,12 +16,15 @@ import type { TransitCover, TransitLayer, TransitStation, TransitView } from "./
 import type { MapSurface } from "./map-surface";
 import { mapTooltip } from "./map-tooltip";
 import type { XY } from "./map-view";
-import { constructionTooltip, linesTooltip, madeTooltip, speedTooltip, stationTooltip } from "./transit-tooltips";
+import { constructionTooltip, historyTooltip, linesTooltip, madeTooltip, speedTooltip, stationTooltip } from "./transit-tooltips";
 import type { showVehicles } from "./transit-vehicles";
 
 /** What the transit layer answers the pointer with, under the projects and candidates. */
 export type TransitPointer = {
-  hover: (point: XY | null) => void;
+  /** Says whether something of the layer is under it. */
+  hover: (point: XY | null) => boolean;
+  /** Whether a press there is the layer's: on a vehicle, a station or a line. */
+  holds: (at: XY) => boolean;
   /** A press on the map where nothing over the layer took it. */
   press: (at: XY) => void;
   /** A press on a project or candidate: an open vehicle's card closes. */
@@ -43,9 +46,16 @@ export type TransitLineAt = {
   building: { name?: string; line: number | null } | null;
 };
 
+/** A railway in another year than this: its name, when it opened there, and when it closed, if it has. */
+export type RailwayThen = { name: string | null; mode: TransitMode; opened: number | null; closed: number | null };
+
 export type TransitLookup = {
+  /** The project whose name on the map is under a point. */
+  titleAt?: (point: XY) => string | null;
   /** What it colours the lines by. */
-  view: () => TransitView;
+  view: () => TransitView | "rest";
+  /** The railway under a point, by when it opened: in another year than this, as it was then. */
+  historyAt?: (point: XY, reach: number) => RailwayThen | null;
   /** The station, and the line, within so many pixels of a point. */
   stationAt: (point: XY, reach: number) => TransitStation | null;
   lineAt: (point: XY, reach: number) => TransitLineAt | null;
@@ -64,6 +74,7 @@ export function transitPointer(
     onStation,
     onMade,
     onPicked,
+    onTitle,
   }: {
     /** The layer as it stands, and the base map's tone. */
     now: () => { transit: TransitLayer; tone: "light" | "dark" };
@@ -72,6 +83,8 @@ export function transitPointer(
     onStation: (id: string | null) => void;
     /** The project that made the track under the pointer, to mark all of it, or none. */
     onMade: (id: string | null) => void;
+    /** The project whose name is under the pointer, to bring out, or none. */
+    onTitle?: (id: string | null) => void;
     /** Where what's pressed lies, to keep clear of what shows it (`moveClear`). */
     onPicked: (point: Point | null) => void;
   },
@@ -98,10 +111,11 @@ export function transitPointer(
   // What a tooltip names; none shows while the map moves. Lines are named
   // in the transit tip; a limit or a railway being built as a project is
   // (`plain`).
-  type Named = { key: string; at: Point; content: (() => HTMLElement) | null; station?: string; made?: string; plain?: boolean };
+  type Named = { key: string; at: Point; content: (() => HTMLElement) | null; station?: string; made?: string; title?: string; plain?: boolean };
   let current: Named | null = null;
   let station: string | null = null;
   let made: string | null = null;
+  let titled: string | null = null;
   let moving = false;
   const linesTip = mapTooltip(surface, { className: "transit-tip", offset: -12 });
   const plainTip = mapTooltip(surface, { className: "project-tooltip", offset: -10 });
@@ -120,6 +134,8 @@ export function transitPointer(
     if (under !== station) onStation((station = under));
     const project = current?.made ?? null;
     if (project !== made) onMade((made = project));
+    const title = current?.title ?? null;
+    if (title !== titled) onTitle?.((titled = title));
   };
   const hoverOn = (next: Named | null) => {
     const same = next && next.key === current?.key;
@@ -137,14 +153,32 @@ export function transitPointer(
     if (!point || moving || coarse) {
       vehicles()?.hover(null);
       over(null);
-      return hoverOn(null);
+      hoverOn(null);
+      return false;
     }
     // A vehicle under the pointer takes it: the lines beneath go quiet.
     if (vehicles()?.hover(point)) {
       over("vehicle");
-      return hoverOn(null);
+      hoverOn(null);
+      return true;
     }
+    const named = under(point);
+    hoverOn(named);
+    return named !== null;
+  };
+  /** The station or line under the pointer, and what a tooltip says of it. */
+  const under = (point: XY): Named | null => {
     const { transit, tone } = now();
+    const title = lookup.titleAt?.(point);
+    if (title) {
+      over("transit");
+      return { key: `title:${title}`, at: surface.unproject(point), content: null, title };
+    }
+    if (transit.year) {
+      const then = lookup.historyAt?.(point, 4) ?? null;
+      over(null);
+      return then && { key: `then:${Object.values(then).join()}`, at: surface.unproject(point), content: () => historyTooltip(then), plain: true };
+    }
     const speeds = lookup.view() === "speeds";
     const station = stationAt(point);
     // In the speed view, a station's limit too: on its line under the
@@ -157,9 +191,9 @@ export function transitPointer(
       const unnamed = !lookup.named(station);
       if (line?.speed == null || line.building)
         // A station the map leaves unnamed is named in a tooltip.
-        return hoverOn({ key: `station:${station.id}`, at: station.point, content: unnamed ? () => stationTooltip(station) : null, station: station.id });
+        return { key: `station:${station.id}`, at: station.point, content: unnamed ? () => stationTooltip(station) : null, station: station.id };
       const { speed } = line;
-      return hoverOn({
+      return {
         key: `station:${station.id}:${speed}:${unnamed}`,
         // At the pointer, as along the line, not snapped to the station.
         at,
@@ -174,19 +208,25 @@ export function transitPointer(
         },
         station: station.id,
         plain: true,
-      });
+      };
     }
-    if (!line) return hoverOn(null);
+    if (!line) {
+      // Track with no trains in the timetable: whose it is, and how old.
+      const then = lookup.historyAt?.(point, 4) ?? null;
+      return then && { key: `then:${Object.values(then).join()}`, at, content: () => historyTooltip(then), plain: true };
+    }
     if (line.building) {
       const { name } = line.building;
       const limit = speeds ? (line.speed ?? 0) : null;
-      return hoverOn({
+      return {
         key: `building:${limit}:${project?.id ?? name ?? ""}`,
         at,
         content: () => constructionTooltip(limit, line.mode, name, project, tone),
         plain: true,
-      });
+      };
     }
+    // It's likely to be pressed next.
+    loadSections().catch(() => {});
     const { speed, lines, trips } = line;
     const maker = line.section == null ? null : (transit.tracks?.madeBy(line.section, at) ?? null);
     const told = (key: string, content: () => HTMLElement, plain = false): Named => ({
@@ -196,8 +236,8 @@ export function transitPointer(
       made: maker?.id,
       plain,
     });
-    if (speed != null) return hoverOn(told(`speed:${speed}`, () => speedTooltip(speed, tone), true));
-    hoverOn(lines.length ? told(`lines:${lines.join()}`, () => linesTooltip(lines, transit.lines, trips)) : null);
+    if (speed != null) return told(`speed:${speed}`, () => speedTooltip(speed, tone), true);
+    return lines.length ? told(`lines:${lines.join()}`, () => linesTooltip(lines, transit.lines, trips, maker ? null : (lookup.historyAt?.(point, 4) ?? null))) : null;
   };
 
   // Presses, counted: a stretch picked once its sections are in is dropped
@@ -207,6 +247,10 @@ export function transitPointer(
     const pressed = ++presses;
     if (vehicles()?.press(at)) return;
     const { transit } = now();
+    const title = lookup.titleAt?.(at);
+    if (title) return transit.onProject?.(title);
+    // Another year has no timetable to open.
+    if (transit.year) return;
     const station = stationAt(at);
     onPicked(station?.point ?? null);
     if (station) return transit.onSelect(station);
@@ -261,6 +305,13 @@ export function transitPointer(
   window.addEventListener("keydown", escape, true);
   return {
     hover,
+    holds(at) {
+      if (vehicles()?.over(at) || lookup.titleAt?.(at)) return true;
+      if (now().transit.year) return false;
+      if (stationAt(at)) return true;
+      const line = lineAt(at);
+      return Boolean(line && (line.section != null || projectOf(line.building)));
+    },
     press,
     pressedOther: () => vehicles()?.close(),
     remove() {
@@ -272,6 +323,7 @@ export function transitPointer(
       over(null);
       if (station) onStation(null);
       if (made) onMade(null);
+      if (titled) onTitle?.(null);
     },
   };
 }
