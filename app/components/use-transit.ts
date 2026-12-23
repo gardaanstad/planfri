@@ -243,6 +243,8 @@ export function useTransit({
     pick,
     /** The network has been near enough to show: its panels may be asked for. */
     near: wanted,
+    /** What this was opened from, if it was from another panel. */
+    before: before ?? null,
     /** Steps back to what this was opened from, if it was from another panel. */
     back: before && back,
     open,

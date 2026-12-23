@@ -160,7 +160,9 @@ export function createProjectLayer(
   /** A line the network has, with none of its own for now. */
   const inNetwork = (id: string) => {
     const { project, toCome } = drawn.get(id) ?? {};
-    return project?.status === "completed" && !toCome && absorbed.has(id) && !isSelected(id) && id !== highlightedId && id !== pointedId && id !== focusedId;
+    if (project?.status !== "completed" || toCome || !absorbed.has(id) || id === focusedId) return false;
+    // Open, the network draws its track whole; brought out for a moment, or as one of a programme's, it has a line of its own.
+    return id === selectedId || (!group.has(id) && id !== highlightedId && id !== pointedId);
   };
   // The alignment or dot under the pointer, drawn as its card's hover draws it.
   let pointedId: string | null = null;

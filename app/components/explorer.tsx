@@ -1335,19 +1335,23 @@ export default memo(function Explorer({
     openFromTransit.current = (id: string) => openPost(id, {}, true);
   });
   const tracks = useProjectTracks(transit.near, projects);
-  // Marked on the map: the project pointed at in the panel, else the one
-  // that made the stretch it tells of.
-  const { pick: transitPick, pointed } = transit;
-  const markedProject = pointed ?? (transitPick?.kind === "section" ? (tracks?.madeBy(transitPick.corridor, transitPick.point)?.id ?? null) : null);
+  // On the map: the project that made the stretch the panel tells of, drawn
+  // whole, or outlined round the line opened from it; and marked, the one
+  // pointed at in the panel.
+  const { pick: transitPick, before: pickBefore, pointed } = transit;
+  const stretch = transitPick?.kind === "section" ? transitPick : transitPick?.kind === "line" && pickBefore?.kind === "section" ? pickBefore : null;
+  const openedProject = (stretch && tracks?.madeBy(stretch.corridor, stretch.point)?.id) ?? null;
+  const openedAlone = stretch === transitPick;
   const transitLayer = useMemo(
     () => ({
         ...transit.layer,
         projects,
         tracks,
-        project: markedProject,
+        project: pointed,
+        opened: openedProject === null ? null : { id: openedProject, alone: openedAlone },
         onProject: (id: string) => openFromTransit.current(id),
       }),
-    [transit.layer, projects, tracks, markedProject],
+    [transit.layer, projects, tracks, pointed, openedProject, openedAlone],
   );
 
   // Brought forward, the network's colours, views and vehicles come up over

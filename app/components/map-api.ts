@@ -89,6 +89,12 @@ export type TransitLayer = {
   tracks?: ProjectTracks | null;
   /** The project whose track is marked: the picked stretch's, or one pointed at in a panel. */
   project?: string | null;
+  /**
+   * The project the panel tells of, whose track is drawn whole: `alone` while
+   * it's what is picked, not its lines, which then stay in till one is asked
+   * about; else outlined round the line that is.
+   */
+  opened?: { id: string; alone: boolean } | null;
   /** The pick open: a station, a line, or a stretch of one. */
   selectedId: string | null;
   /** The vehicle open in a sheet, if that's what is. */

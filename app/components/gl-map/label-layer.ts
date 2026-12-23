@@ -77,8 +77,12 @@ const sameName = 40;
 const sameStreet = 300;
 /** A part of town and the station in it often share a name: it's written once, by the one placed first. */
 const samePlace = 160;
+/** Stations' and the parts of towns' layers. */
+const placeLayers = /^(poi_(station|subway)|place_(suburb|other|village))$/;
+/** A station's name without what tells it from another mode's there: the metro's "Sinsen T" is the map's "Sinsen". */
+const placeOf = (name: string) => name.replace(/ (T|stasjon)$/, "");
 const reachOf = (layer: string): [kind: string, reach: number] =>
-  layer.startsWith("highway_name") ? [layer, sameStreet] : /^(poi_(station|subway)|place_(suburb|other|village))$/.test(layer) ? ["place", samePlace] : [layer, sameName];
+  layer.startsWith("highway_name") ? [layer, sameStreet] : placeLayers.test(layer) ? ["place", samePlace] : [layer, sameName];
 /** Between placings while the map zooms and nothing else changes, in milliseconds: the names' places among the marks shift with the zoom. */
 const placedEvery = 100;
 
@@ -163,6 +167,7 @@ export class LabelLayer {
   private live = new Set<LabelSet>();
   private names = new Set<string>();
   private titles = new Set<string>();
+  private stations = new Set<string>();
   private marks: Mark[] = [];
   private marksVersion = 0;
   private lines: LineUp[] = [];
@@ -183,10 +188,11 @@ export class LabelLayer {
     private fades: Fades,
   ) {}
 
-  /** City labels the map's groups name, any a project is named the same as (`titles`), and boxes its groups and dots take: labels under them hide. */
-  setHidden(names: Set<string>, marks: Mark[], titles: Set<string> = new Set()) {
+  /** City labels the map's groups name, any a project is named the same as (`titles`), stations the transit layer names itself, and boxes its groups and dots take: labels under them hide. */
+  setHidden(names: Set<string>, marks: Mark[], titles: Set<string> = new Set(), stations: Set<string> = new Set()) {
     this.names = names;
     this.titles = titles;
+    this.stations = new Set([...stations].map(placeOf));
     this.marks = marks;
     this.marksVersion++;
     if (this.marked) return;
@@ -196,7 +202,7 @@ export class LabelLayer {
 
   /** Whether a label's name is on the map already, over it. */
   private isNamed(name: string, layer: string) {
-    return this.titles.has(name) || (cityLayers.has(layer) && this.names.has(name));
+    return this.titles.has(name) || (cityLayers.has(layer) && this.names.has(name)) || (this.stations.size > 0 && placeLayers.test(layer) && this.stations.has(placeOf(name)));
   }
 
   /** The projects' lines, which names and plates lie clear of rather than under: placed anew as others are drawn, not as one grows under the pointer. */

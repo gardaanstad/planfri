@@ -73,6 +73,7 @@ function stretchesThen(corridors: Corridor[], { lines, opened, others }: Transit
   ];
 }
 
+const noLines: string[] = [];
 const listOf = (key: string) => (key ? key.split(",") : null);
 
 /** A project's track, for the renderer to mark. */
@@ -80,6 +81,9 @@ const trackOf = (tracks: TransitLayer["tracks"], id: string | null) => {
   const pieces = id && tracks ? tracks.pieces(id) : null;
   return id && tracks && pieces ? { id, pieces, color: statuses[tracks.statusOf(id)].color } : null;
 };
+
+/** Whether a project is still to come in the year shown. */
+const isAhead = (shown: readonly ListProject[], id: string) => shown.some((project) => project.id === id && isYetToCome(project));
 
 /** The track the finished projects on the map made, for the renderer to outline; not of one that's drawn out over it, nor still to come. */
 const madeOf = (tracks: TransitLayer["tracks"], shown: readonly ListProject[]) => {
@@ -165,29 +169,35 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
   // The station under the pointer, and where a station or stretch was just
   // picked, to keep clear of what shows it.
   const [hovered, setHovered] = useState<string | null>(null);
-  // The project whose track is under the pointer; else the one the panel tells of.
+  // The project whose track is under the pointer; else the one pointed at in the panel.
   const [made, setMade] = useState<string | null>(null);
-  const marked = made ?? transit.project ?? null;
   const { tracks } = transit;
+  // The project that's open, in the panel of its stretch or on its own page, where the network has all of it.
+  const opened = transit.opened?.id ?? (openId && tracks?.statusOf(openId) === "completed" && tracks.isWhole(openId) && !isAhead(shown, openId) ? openId : null);
+  const alone = opened !== null && (transit.opened?.alone ?? true);
+  const marked = made ?? transit.project ?? null;
   const { projects } = transit;
   useEffect(() => {
-    onAbsorb(new Set(drawn && tracks ? projects?.filter((project) => project.status === "completed" && tracks.pieces(project.id)).map(({ id }) => id) : []));
+    onAbsorb(new Set(drawn && tracks ? projects?.filter((project) => project.status === "completed" && tracks.pieces(project.id) && (project.id !== openId || tracks.isWhole(openId))).map(({ id }) => id) : []));
     return () => onAbsorb(new Set());
-  }, [drawn, tracks, projects, onAbsorb]);
+  }, [drawn, tracks, projects, openId, onAbsorb]);
   const outlined = useMemo(() => madeOf(tracks, shown), [tracks, shown]);
-  const titles = useMemo(() => (near ? titlesOf(shown, openId, tone) : null), [near, shown, openId, tone]);
+  const nameOnly = opened ?? openId;
+  const titles = useMemo(() => (near ? titlesOf(shown, nameOnly, tone) : null), [near, shown, nameOnly, tone]);
   const picked = useRef<Point | null>(null);
   // The live vehicles, and the line of the one open.
   const vehicles = useRef<ReturnType<typeof showVehicles> | null>(null);
   const [vehicleLine, setVehicleLine] = useState<string | null>(null);
-  // Lines brought out: by the panel, else an open vehicle's, else a picked line's or stretch's.
-  const highlight = (transit.highlight ?? (vehicleLine ? [vehicleLine] : transit.kept))?.join() ?? "";
+  // Lines brought out: by the panel, else an open vehicle's, else a picked line's or stretch's, unless it's a project that's picked.
+  const highlight = (transit.highlight ?? (vehicleLine ? [vehicleLine] : alone ? null : transit.kept))?.join() ?? "";
+  // Those that keep their strength: with a project picked, none.
+  const fading = highlight ? listOf(highlight) : alone ? noLines : null;
   const codes = listOf(highlight)?.map((id) => transit.lines?.get(id)?.code ?? "").join() ?? "";
-  const pickedKey = transit.picked?.join() ?? "";
+  const pickedKey = (!alone && transit.picked?.join()) || "";
   const hiddenKey = transit.hidden.join();
-  const latest = useRef({ transit, tone, highlight, onNetwork, onTitle, titles });
+  const latest = useRef({ transit, tone, fading, opened, onNetwork, onTitle, titles });
   useEffect(() => {
-    latest.current = { transit, tone, highlight, onNetwork, onTitle, titles };
+    latest.current = { transit, tone, fading, opened, onNetwork, onTitle, titles };
   });
 
   // Told as anything of it changes; off as this goes.
@@ -205,15 +215,16 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
       picked: listOf(pickedKey) ?? [],
       hovered,
       building: statuses.construction.color,
-      track: trackOf(tracks, marked),
-      made: outlined && { ...outlined, aside: openId !== null },
+      track: marked === opened ? null : trackOf(tracks, marked),
+      opened: trackOf(tracks, opened),
+      made: outlined && { ...outlined, aside: nameOnly !== null },
       titles,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by what's in it
-    [tone, view, near, year, hiddenKey, quiet, highlight, codes, pickedKey, hovered, tracks, marked, outlined, titles, openId],
+    [tone, view, near, year, hiddenKey, quiet, highlight, codes, pickedKey, hovered, tracks, marked, opened, outlined, titles, nameOnly],
   );
   useEffect(() => map?.setTransit(show), [map, show]);
-  useEffect(() => vehicles.current?.fade(listOf(highlight)), [highlight]);
+  useEffect(() => vehicles.current?.fade(latest.current.fading), [highlight, alone]);
   useEffect(() => {
     if (!map || !near) return;
     latest.current.onNetwork("loading");
@@ -286,7 +297,7 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
       });
       vehicles.current = made;
       made.hide(latest.current.transit.hidden);
-      made.fade(listOf(latest.current.highlight));
+      made.fade(latest.current.fading);
     });
     return () => {
       window.clearTimeout(soon);
@@ -359,7 +370,8 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
         vehicles: () => vehicles.current,
         onStation: setHovered,
         onMade: setMade,
-        onTitle: (id) => latest.current.onTitle(id),
+        // The open one's track is out already.
+        onTitle: (id) => latest.current.onTitle(id === latest.current.opened ? null : id),
         onPicked: (point) => {
           picked.current = point;
         },

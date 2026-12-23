@@ -55,6 +55,10 @@ export const trackMargin: TransitLadder = [[6, 6], [9, 9], [12, 13], [16, 18]];
 export const trackEdge: TransitLadder = [[6, 2], [12, 3], [16, 4]];
 export const trackFill: Record<TransitTone, number> = { light: 0.34, dark: 0.42 };
 
+/** An open project's track, drawn whole over the network, and the map's tone past it on both sides together: wider than any line at rest, as it's what is asked about. */
+export const openWidth: TransitLadder = [[6, 2.4], [9, 3.2], [12, 4.2], [14, 5], [16, 6.2], [19, 9]];
+export const openCasing: TransitLadder = [[6, 1.2], [9, 2], [12, 3], [16, 4]];
+
 /** Track a finished project made, outlined: the room on each side between the lines and their outline, and how wide that is. */
 export const outlineGap: TransitLadder = [[8, 0.5], [11, 0.9], [13, 1.5], [16, 2.2]];
 export const outlineWidth: TransitLadder = [[8, 0.7], [11, 0.95], [13, 1.35], [16, 1.7]];

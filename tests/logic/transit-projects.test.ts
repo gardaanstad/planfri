@@ -5,7 +5,7 @@ import { type Drawn, eased, stance, stanceAt } from "../../app/components/transi
 import type { ListProject, Point } from "../../app/lib/data";
 import { type TransitFile, transitFiles } from "../../app/lib/transit";
 import { buildTransit, type EnturLine } from "../../app/lib/transit-build";
-import { cutAlong } from "../../app/lib/transit-network";
+import { cutAlong, stationsOn } from "../../app/lib/transit-network";
 import { projectTracks, trackFinder } from "../../app/lib/transit-projects";
 import { metresPerPixel, snapCorridors, worldPoint } from "../../app/lib/transit-snap";
 import { unpackFeatures } from "../../app/lib/transit-pack";
@@ -152,4 +152,15 @@ test("a vehicle lies along its track, bent as it is, turning evenly through a be
   // Off any track, as it says; saying nothing, there's no telling.
   expect(stanceAt({ ...item, track: null } as Drawn, 20, 2)).toEqual({ facing: 90, bow: 0 });
   expect(stanceAt({ ...item, track: null, bearing: null } as Drawn, 20, 2)).toBeNull();
+});
+
+test("a project's stations are those on its own track, not on the lines beside it", () => {
+  // Lørenbanen: from the ring by Sinsen to Grorudbanen short of Økern, past Hasle on the line below.
+  const loren = project("loren", [[59.93385, 10.78235], [59.9318, 10.7845], [59.9297, 10.7894], [59.9284, 10.7925], [59.9262, 10.7934], [59.9244, 10.7961], [59.9249, 10.7995], [59.927, 10.8036]], { categories: ["Samferdsel", "T-bane"] });
+  const names = unpackFeatures(served<Parameters<typeof unpackFeatures>[0]>("marks")).features.flatMap(({ properties: p, geometry }) => {
+    const [x, y] = worldPoint((geometry.coordinates as number[])[1], (geometry.coordinates as number[])[0]);
+    return p.k === "t" ? [{ name: String(p.name), mode: p.m as "metro", x, y }] : [];
+  });
+  const pieces = tracksOf(loren).pieces("loren")!;
+  expect(stationsOn(names, corridors, pieces).map(({ name }) => name)).toEqual(["Løren"]);
 });

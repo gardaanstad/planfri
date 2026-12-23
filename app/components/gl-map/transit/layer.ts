@@ -12,7 +12,7 @@
  */
 import { ladderAt, speedModes, textOn, type TransitHistory, type TransitMode, type TransitRailways } from "../../../lib/transit";
 import { paperRgb, transitDashes, transitPalette, type TransitTone, buildingDashes, quietMarks, quietStrength, speedQuietStrength } from "../../../lib/transit-look";
-import { type Corridor, cutAlong, readConstruction, readCorridors, readFar, readHistory, readRailways, readSpeeds, readStations, type StationPoint, type Stretch } from "../../../lib/transit-network";
+import { type Corridor, cutAlong, readConstruction, readCorridors, readFar, readHistory, readRailways, readSpeeds, readStations, type StationPoint, stationsOn, type Stretch } from "../../../lib/transit-network";
 import { loadNetworkIndex, type TransitNetworkIndex } from "../../../lib/transit-index";
 import { type Camera, cornerOf } from "../camera";
 import type { GroundDashes } from "../dashes";
@@ -31,8 +31,9 @@ import {
   frequencyWidth,
   laterIn,
   markPalette,
-  modeOrder,
   modesIn,
+  openCasing,
+  openWidth,
   outlineGap,
   outlineWidth,
   pillScale,
@@ -84,6 +85,8 @@ export type TransitShow = {
   building: string;
   /** A project's track, marked under its lines: each corridor's id and how far along it from and to, in the project's colour. */
   track: { id: string; pieces: [id: number, from: number, to: number][]; color: string } | null;
+  /** The open project's track, drawn whole over the network while no line is brought out, its stations named; else outlined round those that are. */
+  opened: TransitShow["track"];
   /** All the track finished projects made, outlined: its pieces as `track`'s, and what they're of, to tell them from others. */
   made: { of: string; pieces: [id: number, from: number, to: number][]; color: string; /** A project's open: the others step back. */ aside: boolean } | null;
   /** The projects' names, written on the map among the others at rest; `of` tells one set from another. */
@@ -109,6 +112,9 @@ const farUntil = 10;
 const atRest: DrawnLine["strands"] = [{ at: 0, color: "#000000" }];
 /** Up to this one, the railways at rest are drawn from their file for far out (transit-history.ts's `farDetail`). */
 const drawnFarUntil = 8.5;
+
+/** A project's track shown, or the last, going out, and since when it has been so. */
+type Shown = { is: NonNullable<TransitShow["track"]>; shown: boolean; at: number } | null;
 
 type Programs = { lines: Program; box: Program; letter: Program };
 
@@ -144,8 +150,13 @@ export class TransitLayer {
   /** The railways as they're drawn far out, and when they came: they fade in over the map's first view. */
   private far: { lines: DrawnLine[]; at: number } | null = null;
   private opening = false;
-  /** The project's track marked, or the last, going out, and since when it has been so. */
-  private track: { is: NonNullable<TransitShow["track"]>; shown: boolean; at: number } | null = null;
+  /** The project's track marked, and the open one's. */
+  private track: Shown = null;
+  private opened: Shown = null;
+  /** The open project's stations and their names, by id. */
+  private stationsOf: { id: string; ids: Set<number> } | null = null;
+  /** Lines are brought out, or on their way back: not only a project's stations. */
+  private bringing = false;
   /** Since when there's track to outline: it fades in as it's first found. */
   private madeAt: number | null = null;
   private states: WebGLTexture;
@@ -199,10 +210,8 @@ export class TransitLayer {
     const calls = new Map<number, number>();
     for (const features of index?.lines.values() ?? []) for (const id of features.keys()) calls.set(id, (calls.get(id) ?? 0) + 1);
     this.read = { corridors, stations, names, calls, letters, grid: new LineGrid(corridors) };
-    this.marks = new Marks(this.gl, this.programs, letters, stations, this.fades);
+    this.marks = new Marks(this.gl, this.programs, letters, stations, this.fades, this.roomFor(corridors, stations, names));
     this.lettered();
-    const last = [...corridors, ...stations, ...names].reduce((most, { id }) => Math.max(most, id), 0);
-    this.stateData = new Uint16Array(1024 * Math.ceil((last + 1) / 1024));
     this.setStates();
     this.onChange();
     void files.railways().then((railways) => {
@@ -214,6 +223,14 @@ export class TransitLayer {
       this.onChange();
     });
   }
+
+  /** Room for every feature's state, and one more for the projects' names; says which that is. */
+  private roomFor(...features: { id: number }[][]) {
+    this.titleId = features.flat().reduce((most, { id }) => Math.max(most, id), 0) + 1;
+    this.stateData = new Uint16Array(1024 * Math.ceil((this.titleId + 1) / 1024));
+    return this.titleId;
+  }
+  private titleId = 0;
 
   /** The network at rest: part of the map, which stays as it is around it. */
   get atRest() {
@@ -240,20 +257,35 @@ export class TransitLayer {
       void this.open();
     }
     if (before && before.view !== next.view) this.turning = { from: before.view, at: this.fades.now() };
-    const { track } = this;
     const now = this.fades.now();
     if (!next.made) this.madeAt = null;
     else this.madeAt ??= now;
     const year = next.year ?? thisYear();
     if (year !== this.years.to) this.years = { to: year, from: before ? this.year(now) : year, at: now };
-    if (next.track && next.track.id !== track?.is.id) this.track = { is: next.track, shown: true, at: this.fades.turned(true, 0, now) };
-    else if (track && track.shown !== Boolean(next.track)) this.track = { is: track.is, shown: !track.shown, at: this.fades.turned(!track.shown, this.fades.opacity(track.shown, track.at, now), now) };
+    this.track = this.turned(this.track, next.track, now);
+    this.opened = this.turned(this.opened, next.opened, now);
     if (next.view === "speeds" && !this.speeds)
       void files.speeds().then((speeds) => {
         this.speeds = speeds;
         this.replace();
       });
     this.setStates();
+  }
+
+  /** A project's track as the page has it now: a new one comes in, one let go of goes out. */
+  private turned(before: Shown, next: TransitShow["track"], now: number): Shown {
+    if (next && next.id !== before?.is.id) return { is: next, shown: true, at: this.fades.turned(true, 0, now) };
+    if (!before || before.shown === Boolean(next)) return before;
+    return { is: before.is, shown: !before.shown, at: this.fades.turned(!before.shown, this.fades.opacity(before.shown, before.at, now), now) };
+  }
+
+  /** The stations the open project's track runs through, while it's that which is brought out rather than lines. */
+  private openStations(): Set<number> | null {
+    const { stands, read } = this;
+    if (!stands?.opened || stands.lines?.length || !read) return null;
+    const { id, pieces } = stands.opened;
+    if (this.stationsOf?.id !== id) this.stationsOf = { id, ids: new Set(stationsOn([...read.stations, ...read.names], read.corridors, pieces).map((station) => station.id)) };
+    return this.stationsOf.ids;
   }
 
   /** More to place is in: every step's is worked out anew. */
@@ -278,6 +310,15 @@ export class TransitLayer {
         data[id] |= bits & 255 || 1;
         lit = true;
       }
+    if (lit) this.bringing = true;
+    // An open project's track is drawn over the network: of that, its stations alone are brought out.
+    const own = this.openStations();
+    if (own) {
+      this.bringing = false;
+      lit = true;
+      for (const id of own) data[id] |= 1;
+      data[this.titleId] |= 1;
+    }
     const mark = (stop: string, bit: number) => {
       for (const id of index?.stations.get(stop) ?? []) data[id] |= bit;
     };
@@ -460,6 +501,7 @@ export class TransitLayer {
     }
     this.drawMade(camera, px, dpr, dashes, outlined * (1 - 0.6 * Math.max(dim, stands.made?.aside ? 1 : 0)));
     this.drawTrack(camera, px, dpr, dashes, now);
+    if (stands.view !== "rest") this.drawRound(camera, px, dpr, dashes, now);
     // As the view changes, the one going fades out under the one coming.
     const { turning } = this;
     const turned = turning ? Math.min(1, (now - turning.at) / this.fades.length) : arrived;
@@ -469,8 +511,10 @@ export class TransitLayer {
     if (stands.view === "rest") {
       // The network stays as it is, a step back, and what's brought out lies over it in its own colours.
       coming?.draw(camera, px, dpr, dashes, { ...this.look("rest", camera, turned, 0), keep: 1 - 0.45 * dim });
-      if (dim > 0) this.linesOf("lines", stands.tone, camera.zoom)?.draw(camera, px, dpr, dashes, { ...this.look("lines", camera, turned, dim), keep: 1, litOnly: true });
+      this.drawRound(camera, px, dpr, dashes, now);
+      if (dim > 0 && this.bringing) this.linesOf("lines", stands.tone, camera.zoom)?.draw(camera, px, dpr, dashes, { ...this.look("lines", camera, turned, dim), keep: 1, litOnly: true });
     } else coming?.draw(camera, px, dpr, dashes, this.look(stands.view, camera, turned, dim));
+    this.drawOpened(camera, px, dpr, dashes, now);
     if (!this.told && read) {
       this.told = true;
       this.heard({ type: "drawn" });
@@ -498,13 +542,57 @@ export class TransitLayer {
     set.draw(camera, px, dpr, dashes, { ...look, edge: () => margin, edgeColor: pale });
   }
 
-  /** Pieces of the network as a band under its lines: as wide as they are, side by side (`whole`) or as one. */
-  private under(pieces: readonly (readonly [id: number, from: number, to: number])[], whole: boolean): DrawnLine[] {
+  /** How much of the open project's track shows. */
+  private openOpacity(now: number) {
+    const { opened, stands, read } = this;
+    if (!opened || !stands || !read) return 0;
+    const opacity = this.fades.opacity(opened.shown, opened.at, now);
+    if (opacity <= 0 && !opened.shown) this.opened = null;
+    return opacity;
+  }
+
+  /** The open project's track, whole: one line in its status's colour over the network, the map's tone about it. */
+  private drawOpened(camera: Camera, px: Px, dpr: number, dashes: GroundDashes, now: number) {
+    const opacity = this.openOpacity(now);
+    if (!opacity || !this.opened || this.stands!.lines?.length) return;
+    const { is } = this.opened;
+    const { tone, view } = this.stands!;
+    const { zoom } = camera;
+    const set = this.set(`open ${is.id}`, () => this.under(is.pieces, false));
+    const width = (mode: TransitMode) => Math.max(ladderAt(openWidth, zoom), strandWidth(view, mode, zoom) + 1);
+    const look: LinesLook = { ...this.look(view, camera, opacity, 0), shows: () => 1, fresh: null, width: () => 0 };
+    // Past its own outline at rest, which it takes the place of.
+    const about = (mode: TransitMode) => Math.max(width(mode) + ladderAt(openCasing, zoom), strandWidth("rest", mode, zoom) + 2 * (ladderAt(outlineGap, zoom) + ladderAt(outlineWidth, zoom)) + 0.5);
+    set.draw(camera, px, dpr, dashes, { ...look, edge: about, edgeColor: rgbOf(transitPalette[tone].casing) });
+    set.draw(camera, px, dpr, dashes, { ...look, edge: width, edgeColor: rgbOf(is.color) });
+  }
+
+  /** While lines are brought out, the open project's track is a thin outline round them, as at rest. */
+  private drawRound(camera: Camera, px: Px, dpr: number, dashes: GroundDashes, now: number) {
+    const opacity = this.openOpacity(now);
+    if (!opacity || !this.opened || !this.stands!.lines?.length) return;
+    const { is } = this.opened;
+    const { tone, view } = this.stands!;
+    const { zoom } = camera;
+    const lines = view === "lines" || view === "rest";
+    const brought = this.stands!.lines!;
+    const set = this.set(`round ${is.id} ${lines} ${brought.join()}`, () => this.under(is.pieces, lines, brought));
+    const look: LinesLook = { ...this.look(lines ? "lines" : view, camera, opacity, 0), shows: () => 1, fresh: null };
+    const room = 2 * ladderAt(outlineGap, zoom) + ladderAt(casing, zoom);
+    set.draw(camera, px, dpr, dashes, { ...look, edge: () => room + 2 * ladderAt(outlineWidth, zoom), edgeColor: rgbOf(is.color) });
+    set.draw(camera, px, dpr, dashes, { ...look, edge: () => room, edgeColor: rgbOf(transitPalette[tone].casing) });
+  }
+
+  /** Pieces of the network as a band under its lines: as wide as they are, side by side (`whole`; those of `lines` alone, if they're there), or as one down their middle. */
+  private under(pieces: readonly (readonly [id: number, from: number, to: number])[], whole: boolean, lines?: readonly string[]): DrawnLine[] {
     const byId = new Map(this.read!.corridors.map((corridor) => [corridor.id, corridor]));
     return pieces.flatMap(([id, from, to]) => {
       const corridor = byId.get(id);
       const points = corridor ? cutAlong(corridor.points, from, to) : [];
-      return corridor && points.length > 2 ? [{ id: 0, mode: corridor.mode, way: wayOf(points), strands: [], band: { across: whole ? corridor.strands.length : 1, at: whole ? corridor.shift : 0 } }] : [];
+      if (!corridor || points.length <= 2) return [];
+      const own = whole && lines ? corridor.strands.filter((strand) => strand.lines.some((line) => lines.includes(line))).map(({ at }) => at) : [];
+      const band = own.length ? { across: Math.max(...own) - Math.min(...own) + 1, at: (Math.max(...own) + Math.min(...own)) / 2 } : { across: whole ? corridor.strands.length : 1, at: corridor.shift };
+      return [{ id: 0, mode: corridor.mode, way: wayOf(points), strands: [], band }];
     });
   }
 
@@ -532,9 +620,9 @@ export class TransitLayer {
     if (!stands || !read || !marks) return;
     const zoom = Math.max(4, Math.min(19, stepOf(camera.zoom)));
     marks.setLook(stands.tone, stands.view);
-    // Lines brought out name their stations before the rest.
+    // Lines brought out name their stations before the rest, as an open project does.
     const lines = this.index && stands.lines?.length ? stands.lines : null;
-    const look = [zoom, stands.view, stands.tone, stands.hidden.join(), lines?.join(), lines && stands.codes?.join(), stands.year, stands.titles?.of, this.around.version].join(" ");
+    const look = [zoom, stands.view, stands.tone, stands.hidden.join(), lines?.join(), lines && stands.codes?.join(), !lines && stands.opened?.id, stands.year, stands.titles?.of, this.around.version].join(" ");
     // The view and half of one around it, as they're written out (marks.ts).
     const { left, top, scale } = cornerOf(camera);
     const [w, h] = [camera.width, camera.height];
@@ -565,8 +653,10 @@ export class TransitLayer {
     if (!marks.update(camera)) return;
     this.version++;
     // At rest, a city's name lies over its railways, as over its roads.
-    this.keepClear = stands.view === "rest" ? marks.marks : [...marks.marks, ...this.lineMarks(marks.around, zoom)];
+    // What's brought out over them, they keep off, and leave its stations' names to it.
+    this.keepClear = [...marks.marks, ...this.lineMarks(marks.around, zoom)];
     this.named = new Set(marks.names);
+    this.brought = new Set(stands.view === "rest" && (lines || this.openStations()) ? marks.names : []);
     this.titles = new Set(marks.titles);
   }
 
@@ -583,16 +673,34 @@ export class TransitLayer {
   keepClear: Mark[] = [];
   named: Set<string> = new Set();
   titles: Set<string> = new Set();
+  /** Of the stations' names, those written out for what's brought out at rest: the map's own of the same place give way. */
+  brought: Set<string> = new Set();
+
+  /** The lines names keep clear of, and half as wide as they are: all of them brought forward, at rest those brought out. */
+  private broad(zoom: number): { points: readonly number[]; half: number }[] {
+    const { view, hidden, lines, opened } = this.stands!;
+    const { corridors } = this.read!;
+    const halfOf = ({ mode, strands }: Corridor, as: TransitView) => (strandWidth(as, mode, zoom) + (as === "lines" ? strands.length - 1 : 0) * strandSpacing(as, mode, zoom)) / 2 + 1;
+    if (view !== "rest") return corridors.flatMap((corridor) => (this.shows(view, corridor.mode, zoom + 0.5, hidden) ? { points: corridor.points, half: halfOf(corridor, view) } : []));
+    if (lines?.length) {
+      const lit = this.litOf(lines);
+      return corridors.flatMap((corridor) => (lit.has(corridor.id) ? { points: corridor.points, half: halfOf(corridor, "lines") + 1 } : []));
+    }
+    if (!opened) return [];
+    const byId = new Map(corridors.map((corridor) => [corridor.id, corridor]));
+    return opened.pieces.map(([id, from, to]) => ({ points: cutAlong(byId.get(id)?.points ?? [], from, to), half: (ladderAt(openWidth, zoom) + ladderAt(openCasing, zoom)) / 2 }));
+  }
+  /** The features of some lines. */
+  private litOf(lines: readonly string[]) {
+    return new Set(lines.flatMap((line) => [...(this.index?.lines.get(line)?.keys() ?? [])]));
+  }
 
   /** Boxes along the lines about the view, as wide as they are. */
   private lineMarks([x0, y0, x1, y1]: readonly number[], zoom: number): Mark[] {
-    const { view, hidden } = this.stands!;
     // At the step's end, as close as it gets before they're placed again.
     const apart = 14 / 2 ** (zoom + 0.5);
     const out: Mark[] = [];
-    for (const { mode, strands, points } of this.read!.corridors) {
-      if (!this.shows(view, mode, zoom + 0.5, hidden)) continue;
-      const half = (strandWidth(view, mode, zoom) + (view === "lines" ? strands.length - 1 : 0) * strandSpacing(view, mode, zoom)) / 2 + 1;
+    for (const { points, half } of this.broad(zoom)) {
       let next = 0;
       for (let i = 2; i < points.length; i += 2) {
         const [ax, ay, bx, by] = [points[i - 2], points[i - 1], points[i], points[i + 1]];
@@ -624,33 +732,37 @@ export class TransitLayer {
     const namesLater = later + (view === "rest" ? 1.25 : 0);
     const shown = (mode: TransitMode) => this.shows(view, mode, zoom, hidden) >= 1;
     const lines = view === "lines";
-    const width = new Map(modeOrder.map((mode) => [mode, { half: strandWidth(view, mode, zoom) / 2, spacing: strandSpacing(view, mode, zoom) }]));
-    const lit = new Set<number>();
-    for (const line of brought ?? []) for (const id of this.index!.lines.get(line)?.keys() ?? []) lit.add(id);
+    // What's named alone: the stations of the lines brought out, or of the open project.
+    const lit = brought ? this.litOf(brought) : this.openStations();
+    // At rest, lines brought out lie side by side over the map's one.
+    const bundled = ({ id }: { id: number }) => lines || (view === "rest" && Boolean(brought) && lit!.has(id));
+    const asDrawn = (station: StationPoint) => (bundled(station) ? station : { ...station, strands: 1, shift: 0 });
+    const open = new Set(brought || !lit ? [] : stands.opened!.pieces.map(([id]) => id));
     // At rest the base map names today's stations, among its other places, but for a line's brought out.
-    const toPlace: NameToPlace[] = (view === "rest" && stands.year === null && !brought ? [] : names)
-      // Brought out, a line's stations are named two steps sooner, and the others not at all.
-      .filter(({ id, mode, from, opened = 0 }) => (brought ? lit.has(id) && zoom >= from - 2.5 : shown(mode) && zoom >= from + namesLater && opened <= (stands.year ?? opened)))
-      .map((station) => ({ station, first: Boolean(brought), calls: calls.get(station.id) ?? 0, ...this.marks!.measure(station, zoom) }));
+    const toPlace: NameToPlace[] = (view === "rest" && stands.year === null && !lit ? [] : names)
+      // Brought out, a line's or a project's stations are named two steps sooner, and the others not at all.
+      .filter(({ id, mode, from, opened = 0 }) => (lit ? lit.has(id) && zoom >= from - 2.5 : shown(mode) && zoom >= from + namesLater && opened <= (stands.year ?? opened)))
+      .map((station) => ({ station, first: Boolean(lit), calls: calls.get(station.id) ?? 0, ...this.marks!.measure(station, zoom) }));
     // The projects', but while a line is brought out.
     for (const station of (view === "rest" && !brought && stands.titles?.names) || []) if (zoom >= station.from) toPlace.push({ station, first: false, calls: station.title!.first, ...this.marks!.measure(station, zoom) });
     return {
       zoom,
-      stations: stations.filter(({ from, mode }) => zoom >= from + later && shown(mode)).map((station) => (lines ? station : { ...station, strands: 1, shift: 0 })),
-      pill: ({ mode, rank, title }) => title ? { spacing: 0, thickness: title.room } : ({ spacing: width.get(mode)!.spacing, thickness: pillThicknessAt(mode, zoom, view) * pillScale(rank) }),
-      names: toPlace.map((name) => (lines ? name : { ...name, station: { ...name.station, strands: 1, shift: 0 } })),
+      stations: stations.filter(({ from, mode }) => zoom >= from + later && shown(mode)).map(asDrawn),
+      pill: ({ mode, rank, title }) => title ? { spacing: 0, thickness: title.room } : ({ spacing: strandSpacing("lines", mode, zoom), thickness: pillThicknessAt(mode, zoom, view) * pillScale(rank) }),
+      names: toPlace.map((name) => ({ ...name, station: asDrawn(name.station) })),
       marks: this.around.marks,
       // At rest, lines go unnamed but for those brought out: the map says what they are as they're pointed at.
-      badges: view === "rest" ? (brought ? this.badges(zoom, letters, tone, corridors, shown, lit) : []) : [
-        ...(view === "speeds" ? this.plates(zoom, letters, tone) : view === "frequency" ? this.frequencies(zoom, letters, tone) : this.badges(zoom, letters, tone, corridors, shown, brought ? lit : null)),
-        ...(brought ? [] : this.railwayNames(zoom, letters, tone, corridors, shown)),
+      badges: view === "rest" ? (brought ? this.badges(zoom, letters, tone, corridors, shown, lit!) : []) : [
+        ...(view === "speeds" ? this.plates(zoom, letters, tone) : view === "frequency" ? this.frequencies(zoom, letters, tone) : this.badges(zoom, letters, tone, corridors, shown, lit)),
+        ...(lit ? [] : this.railwayNames(zoom, letters, tone, corridors, shown)),
       ],
       lines: grid,
       halfWidth: (line) => {
-        const { mode, strands } = corridors[line];
+        const { id, mode, strands } = corridors[line];
+        if (open.has(id)) return ladderAt(openWidth, zoom) / 2;
+        if (bundled({ id })) return (strandWidth("lines", mode, zoom) + (strands.length - 1) * strandSpacing("lines", mode, zoom)) / 2;
         if (!shown(mode) || mode === "ferry") return 0;
-        const { half, spacing } = width.get(mode)!;
-        return half + ((lines ? strands.length - 1 : 0) * spacing) / 2;
+        return strandWidth(view, mode, zoom) / 2;
       },
     };
   }
@@ -720,11 +832,12 @@ export class TransitLayer {
     if (!dimming && !this.dimming.to && this.litBefore.length) {
       this.litBefore = [];
       this.litBits.clear();
+      this.bringing = false;
       this.dimming.from = 0;
       this.setStates();
     }
-    const marking = this.track && this.fades.opacity(this.track.shown, this.track.at, now) !== Number(this.track.shown);
-    return fading || dimming || this.coming || this.placing || Boolean(this.turning) || Boolean(marking);
+    const marking = [this.track, this.opened].some((one) => one && this.fades.opacity(one.shown, one.at, now) !== Number(one.shown));
+    return fading || dimming || this.coming || this.placing || Boolean(this.turning) || marking;
   }
 
   // -------------------------------------------------------------------------

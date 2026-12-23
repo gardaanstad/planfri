@@ -177,6 +177,8 @@ export class Marks {
     private type: Letters,
     private stations: StationPoint[],
     private fades: Fades,
+    /** The feature projects' names go by, brought out with the open one's. */
+    private titleId: number,
   ) {
     this.unit = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.unit);
@@ -293,8 +295,8 @@ export class Marks {
         const lines = linesOf(station.name, (text) => this.type.width(text, weight, size), size);
         lines.forEach((line, i) => {
           const y = one.name.y - height / 2 + size * lineHeight * (i + 0.5);
-          // A project's is in its status's ink, and no feature of the network's.
-          write(line, weight, size, at, one.name.x - this.type.width(line, weight, size) / 2, y, station.title ? 0 : station.id, fade, [station.title ? bytes(station.title.ink) : inkBytes, haloBytes], nameHalo);
+          // A project's is in its status's ink.
+          write(line, weight, size, at, one.name.x - this.type.width(line, weight, size) / 2, y, station.title ? this.titleId : station.id, fade, [station.title ? bytes(station.title.ink) : inkBytes, haloBytes], nameHalo);
         });
         if (!one.shown) continue;
         (station.title ? this.titles : this.names).push(station.name);

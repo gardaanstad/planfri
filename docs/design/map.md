@@ -52,7 +52,8 @@ picture, not layers to choose between. Hold every addition to these:
   under every name.
 - **Open or under the pointer** a line is wider or its outline a third firmer,
   an area's tint 16% deeper and its edge firm. The keyboard's ring is in
-  `accent`, 5px round an area.
+  `accent`, 5px round an area. Open, one that made track there is is that
+  track, whole (see [The transit network](#the-transit-network)).
 - **Named on the map**, in the status's ink for text, among the places: what's
   being built from zoom 13, planned from 14, finished from 15.5, proposed from
   16, and a long line as soon as it's 120px. A name keeps 34px to the sides
@@ -230,6 +231,20 @@ year it's of those done by then. Those being planned or built have lines of
 their own, drawn alike. Brought forward it goes: there the lines' own colours
 are what's read.
 
+**An open project's track is one line** in Ferdigstilt's green
+(`openWidth`, 5px at zoom 14) over the network, on an edge in the map's tone,
+from its stretch's panel and its own page alike, and brought forward too. The
+project is what's asked about, so nothing of the lines on it shows: no colours,
+badges or rings. Its own stations are named, its name stands beside it, and
+the rest of the network steps back. A line asked about from its panel, pointed
+at or opened, comes out in its own colour with its badge, and the project is a
+thin outline round it (`drawRound`). A project less than nine tenths on the
+track keeps its own drawing.
+
+A station named for what's brought out is named once: the base map's name for
+it, or for the part of town it shares it with, goes. The base map's names keep
+off what's brought out, though they may lie on the thin ink of the rest.
+
 Pressed or pointed at, it answers as below: a line picked lies over the
 network in its own colours, with its stations' names and its badges, while
 the rest keeps 55% of its ink and the projects step back as for an open one.
@@ -354,7 +369,7 @@ projects off. Under the pointer its title and year lead the tooltip, over a
 hairline and what the view says of the line, and all of the track it made is
 marked: a band under its lines in Ferdigstilt's colour, a third of it mixed
 into the paper, with an edge in the whole of it, wider than the lines by 6 to
-18px as the map comes closer. It stays marked while the stretch is open, and a
+18px as the map comes closer. Opened, it's drawn whole instead (above), and a
 project's row in any of the panels marks its own while pointed at. Of several
 on a stretch, the shortest made it: a tunnel's own project before the whole
 line's electrification. Track no project made is named with its line and age

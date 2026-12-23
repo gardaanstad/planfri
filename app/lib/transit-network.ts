@@ -221,6 +221,36 @@ export async function readHistory(): Promise<TransitHistory> {
 export const readSpeeds = () => features("speeds", stretch);
 export const readConstruction = () => features("construction", stretch);
 
+/** A project's track runs to a station this near its end, in metres: drawings end short of them. */
+const endsNear = 100;
+/** A station is on a corridor this near it, in metres; those of lines beside it are further off. */
+const isOn = 30;
+/** Which of these stations, or their names, lie on pieces of the network: on the corridors they're of, between their ends. */
+export function stationsOn<S extends Pick<StationPoint, "mode" | "x" | "y">>(stations: readonly S[], corridors: readonly Pick<Corridor, "id" | "mode" | "points">[], pieces: readonly (readonly [id: number, from: number, to: number])[]): S[] {
+  const byId = new Map(corridors.map((corridor) => [corridor.id, corridor]));
+  return stations.filter(({ mode, x, y }) => {
+    // Metres to a world pixel, at the place's latitude.
+    const metres = 40_075_016.686 / 256 / Math.cosh(Math.PI * (1 - y / 128));
+    return pieces.some(([id, from, to]) => {
+      const corridor = byId.get(id);
+      if (corridor?.mode !== mode) return false;
+      const { points } = corridor;
+      const slack = endsNear / metres;
+      let along = 0;
+      for (let i = 2; i < points.length; i += 2) {
+        const [ax, ay] = [points[i - 2], points[i - 1]];
+        const [dx, dy] = [points[i] - ax, points[i + 1] - ay];
+        const length = Math.hypot(dx, dy);
+        const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length ** 2)) : 0;
+        const at = along + t * length;
+        if (at >= from - slack && at <= to + slack && Math.hypot(ax + dx * t - x, ay + dy * t - y) * metres <= isOn) return true;
+        along += length;
+      }
+      return false;
+    });
+  });
+}
+
 /** A corridor's points from so far along it to so far, in world pixels. */
 export function cutAlong(points: readonly number[], from: number, to: number): number[] {
   const out: number[] = [];

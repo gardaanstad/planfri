@@ -330,6 +330,7 @@ export class GlRenderer {
       transit?.named.size ? new Set([...hidden.names, ...transit.named]) : hidden.names,
       transit?.keepClear.length ? [...hidden.marks, ...transit.keepClear] : hidden.marks,
       transit?.titles,
+      transit?.brought,
     );
   }
 

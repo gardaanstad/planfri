@@ -372,6 +372,8 @@ export function projectTracks(network: SnapNetwork, corridors: readonly Corridor
     },
     /** A project's track as the renderer draws it: each corridor's id, and how far along it from and to. */
     pieces: (id: string): [id: number, from: number, to: number][] | null => known.get(id)?.track.pieces.map(({ corridor, from, to }) => [corridors[corridor].id, from, to]) ?? null,
+    /** Whether a project's whole drawing is on track there is, near enough: that track can stand for it. */
+    isWhole: (id: string) => (known.get(id)?.track.share ?? 0) >= settled,
     statusOf: (id: string) => known.get(id)?.project.status ?? "completed",
     /** How much track a project made, in metres. */
     lengthOf: (id: string) => known.get(id)?.track.length ?? null,
