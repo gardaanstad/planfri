@@ -28,10 +28,13 @@ scrolls the page, two moving the map. On its own the map takes both.
 
 A press or a tap takes what it's on, the topmost where projects cross;
 beside them, the nearest line or dot within reach, 9px for a mouse and 24px
-for a finger. The zoom buttons and keys keep still the middle of the map in
-sight, beside the list, not the window's. Shift and a drag draws a box to
-zoom to (`map-marquee`: 1.5px in `accent`, washed at 12%; Escape puts it
-away), and two fingers tapped zoom out a step. Groups glide with the map as
+for a finger. On phones the map keeps its zoom as a project opens, centred
+above its sheet, unless the project reaches past the map in sight: then it
+zooms out till all of it shows, clear of the controls (one that's only a
+speck, it zooms in on). Closing it goes back to where the map was. The zoom
+buttons and keys keep still the middle of the map in sight, beside the list,
+not the window's. Shift and a drag draws a box to zoom to (`map-marquee`:
+1.5px in `accent`, washed at 12%; Escape puts it away), and two fingers tapped zoom out a step. Groups glide with the map as
 it moves and stand on whole pixels when it's still.
 
 A tooltip on the map (`mapTooltip`) stands over what it names and within

@@ -182,7 +182,8 @@ export type MapApi = {
   ) => void;
   /**
    * Centers the points in the part of the map a sheet leaves open, at the
-   * current zoom; zoomed far out, it zooms in to frame them.
+   * current zoom; it zooms out if they reach past that part, till all of
+   * them show, and, zoomed far out, in to frame them.
    */
   center: (points: Point[], options?: { bottom?: number; maxZoom?: number }) => void;
   /**

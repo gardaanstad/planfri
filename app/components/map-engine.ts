@@ -11,7 +11,7 @@ import { mobileQuery, reducedMotion } from "../lib/media";
 import type { MapEngine, MapViewChange } from "./map-api";
 import { mapLimits, norwayView } from "./map-opening";
 import type { MapSurface } from "./map-surface";
-import { boundsZoom, boxOf, type Covered, framing, pointOf, worldAt, worldOf } from "./map-view";
+import { boundsZoom, boxOf, type Covered, framing, pointOf, worldAt, worldOf, type XY } from "./map-view";
 
 /** What the map's keys do, said by the canvas they move. */
 const canvasLabel = "Flytt kartet med piltastene, zoom med + og −";
@@ -176,6 +176,14 @@ export function mapEngine(
     }
   };
 
+  // The room left round what's framed. A phone's map is small, and a sheet
+  // may cover half of it: there it only clears the search above and the
+  // controls beside.
+  const margins = ({ left, top = 0, bottom }: Covered & { top?: number }): { topLeft: XY; bottomRight: XY } => {
+    const narrow = window.matchMedia(mobileQuery).matches;
+    return { topLeft: [(narrow ? 24 : 64) + left, (narrow ? 72 : 64) + top], bottomRight: [narrow ? 60 : 80, (narrow ? 24 : 64) + bottom] };
+  };
+
   // Sweeping down the list leaves one card and enters the next many times a
   // frame: only the last change in a frame is drawn, still before that frame
   // is painted. Cards passing under a still pointer as the list scrolls
@@ -198,15 +206,7 @@ export function mapEngine(
   return {
     fit(points, { bottom = covered().bottom, left = covered().left, top = 0, maxZoom = 15 } = {}) {
       if (!points.length) return;
-      // A phone's map is small, and a sheet may cover half of it: the
-      // margins only clear the search above and the controls beside.
-      const narrow = window.matchMedia(mobileQuery).matches;
-      const { center, zoom } = framing(
-        surface.view(),
-        boxOf(points),
-        { topLeft: [(narrow ? 24 : 64) + left, (narrow ? 72 : 64) + top], bottomRight: [narrow ? 60 : 80, (narrow ? 24 : 64) + bottom], maxZoom },
-        mapLimits,
-      );
+      const { center, zoom } = framing(surface.view(), boxOf(points), { ...margins({ left, top, bottom }), maxZoom }, mapLimits);
       if (reducedMotion()) surface.jumpTo(center, zoom);
       else fly(center, zoom);
     },
@@ -214,8 +214,11 @@ export function mapEngine(
       if (!points.length) return;
       const { left } = covered();
       const box = boxOf(points);
-      const framingZoom = Math.min(boundsZoom(surface.view(), box, [128 + left, 128 + bottom], mapLimits), maxZoom);
       const current = surface.zoom();
+      // Larger than the map in sight: out until all of it shows.
+      const whole = framing(surface.view(), box, margins({ left, bottom }), mapLimits);
+      if (whole.zoom < current) return moveTo(whole.center, whole.zoom);
+      const framingZoom = Math.min(boundsZoom(surface.view(), box, [128 + left, 128 + bottom], mapLimits), maxZoom);
       // Far enough out that the project is a speck: frame it instead.
       const zoom = current < framingZoom - 4 ? framingZoom : current;
       const scale = 2 ** zoom;

@@ -865,6 +865,61 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     ]);
   });
 
+  test("a project larger than the map in sight zooms out till all of it shows, and back in on closing", async ({
+    page,
+    request,
+  }) => {
+    // A line some 20 km long, off by itself: one end to the other of it is
+    // several screens at the zoom it's tapped at.
+    const [lat, lng] = [66.2, 15.4];
+    const long = apart(seedProjects[0], {
+      id: uniqueName(),
+      geometryType: "line",
+      geometry: [
+        [lat - 0.09, lng - 0.05],
+        [lat, lng],
+        [lat + 0.09, lng + 0.05],
+      ],
+      center: [lat, lng],
+    });
+    await createProject(request, long, await newModerator());
+    // Its middle above the list.
+    await page.goto(`/?kart=${lat - 0.01},${lng},13`);
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    const kart = () => new URL(page.url()).searchParams.get("kart")!.split(",").map(Number);
+    await expect.poll(() => kart()[2]).toBe(13);
+    const before = kart();
+    // The ends of the line on screen, from the view the address keeps.
+    const ends = async () => {
+      await settled(page);
+      const [midLat, midLng, zoom] = kart();
+      const scale = 256 * 2 ** zoom;
+      const y = (at: number) => (0.5 - Math.asinh(Math.tan((at * Math.PI) / 180)) / (2 * Math.PI)) * scale;
+      return [long.geometry[0], long.geometry[2]].map(([at, along]) => ({
+        x: viewport.width / 2 + ((along - midLng) / 360) * scale,
+        y: viewport.height / 2 + y(at) - y(midLat),
+      }));
+    };
+    await pressOnMap(page, long.id);
+    await expect(page).toHaveURL(new RegExp(await addressOf(long.id)));
+    await expectDrawerHeight(page, 0.58, "project");
+    await expect.poll(() => kart()[2]).toBeLessThan(13);
+    for (const { x, y } of await ends()) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(viewport.width);
+      expect(y).toBeGreaterThan(0);
+      expect(y).toBeLessThan(viewport.height * 0.42);
+    }
+    // No further out than that takes: a step in, and it would be cut.
+    const [south, north] = await ends();
+    expect(south.y - north.y).toBeGreaterThan(70);
+    await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
+    await expect(page).toHaveURL(atList);
+    await expectDrawerHeight(page, 0.58);
+    await expect.poll(kart).toEqual([expect.closeTo(before[0], 2), expect.closeTo(before[1], 2), 13]);
+  });
+
   test("a project closed after the map was moved leaves the map there", async ({
     page,
   }) => {
