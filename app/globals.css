@@ -895,6 +895,21 @@
   translate: -50% 0;
   &[data-side="top"] {
     inset: calc(10px + env(safe-area-inset-top)) auto auto 50%;
+    /* As wide as the phones' bar and sheets. */
+    width: min(480px, calc(100vw - 16px));
+    transition: translate 420ms var(--ease-out-soft);
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+  /*
+   * 8px under the phones' bar (its foot is 52px down) while that's there;
+   * in a dialog, which lies over the bar, they keep to the top. They still
+   * come in from the screen's top edge, over the bar.
+   */
+  body:has([data-map-bar]) > &[data-side="top"] {
+    --toast-from: calc(100% + 50px);
+    translate: -50% 50px;
   }
 }
 .toast {
@@ -957,7 +972,7 @@
   &[data-starting-style],
   &[data-ending-style]:not([data-swipe-direction]) {
     opacity: 0;
-    transform: translateY(calc(var(--dir) * -100%)) scale(0.96);
+    transform: translateY(calc(var(--dir) * -1 * var(--toast-from, 100%))) scale(0.96);
   }
   &[data-limited] {
     opacity: 0;
@@ -1001,7 +1016,7 @@
   .toast,
   .toast[data-expanded] {
     opacity: 0;
-    transform: translateY(calc(var(--dir) * -100%)) scale(0.96);
+    transform: translateY(calc(var(--dir) * -1 * var(--toast-from, 100%))) scale(0.96);
     @media (prefers-reduced-motion: reduce) {
       transform: translateY(var(--stack-y)) scale(var(--scale));
     }

@@ -189,8 +189,8 @@ rule here.
   `text-ui`. A success leads with a check on an `on-inverse` disc, an error
   with an alert icon, an info toast with nothing. One action at most
   (usually "Angre", `font-medium`), plus close. They stack with the newest
-  in front and fan out on hover. Bottom centre on desktop, top on phones;
-  swipe away.
+  in front and fan out on hover. Bottom centre on desktop, top on phones,
+  8px under the search and account bar where it shows; swipe away.
 - Feedback a control's own label can give stays there instead of a toast
   ("Kopier lenke" turns to "Lenke kopiert").
 - **Tooltips** (`data-tooltip`, `TooltipLayer`) name icon-only controls and
