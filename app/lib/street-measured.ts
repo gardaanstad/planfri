@@ -153,17 +153,28 @@ export function withMeasures(cut: { lanes: Lane[]; left: number }, measures: rea
   return { lanes: withoutGaps(out.flat()), measured, notes, contradicted };
 }
 
+/** The most ground between two tracks side by side that's their own bed, in metres. */
+const bedBetween = 2;
 /**
  * The gaps between ways OpenStreetMap draws apart, made what they are: one
- * between the carriageway and a path beside it is what keeps the two apart,
- * and a sliver of one is only how exactly they're drawn.
+ * between the carriageway and a path beside it, or a tram's track, is what
+ * keeps the two apart, and a sliver of one is only how exactly they're
+ * drawn. One between two tracks is their bed's, half of it each.
  */
 function withoutGaps(lanes: readonly Lane[]): Lane[] {
   const paved = (lane: Lane | undefined) => lane !== undefined && Boolean(kindInfo[lane.kind].carriageway);
   const path = (lane: Lane | undefined) => lane?.kind === "walk" || lane?.kind === "cycleway";
+  const track = (lane: Lane | undefined) => lane?.kind === "tram";
+  const bed = (i: number) => (lanes[i]?.kind === "unknown" && track(lanes[i - 1]) && track(lanes[i + 1]) && lanes[i].width <= bedBetween ? lanes[i].width / 2 : 0);
   return lanes.flatMap((lane, i): Lane[] => {
+    if (track(lane)) {
+      const more = bed(i - 1) + bed(i + 1);
+      return [more ? { ...lane, width: Math.round((lane.width + more) * 10) / 10, about: true } : lane];
+    }
     const [left, right] = [lanes[i - 1], lanes[i + 1]];
-    if (lane.kind !== "unknown" || !((paved(left) && path(right)) || (path(left) && paved(right)))) return [lane];
+    if (bed(i)) return [];
+    const apart = (paved(left) && path(right)) || (path(left) && paved(right)) || (paved(left) && paved(right) && track(left) !== track(right));
+    if (lane.kind !== "unknown" || !apart) return [lane];
     return lane.width < 1 ? [] : [{ ...lane, kind: "buffer" }];
   });
 }

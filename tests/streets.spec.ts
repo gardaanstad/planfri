@@ -201,7 +201,7 @@ test("the map is its streets close in, one pressed opens its section, and a plan
   const data = { ways, trees: [] };
   await db
     .insert(externalCache)
-    .values({ key: `streets:v4:15/${x}/${y}`, data, fetchedAt: new Date() })
+    .values({ key: `streets:v5:15/${x}/${y}`, data, fetchedAt: new Date() })
     .onConflictDoUpdate({ target: externalCache.key, set: { data, fetchedAt: new Date() } });
 
   await page.setViewportSize({ width: 1280, height: 900 });

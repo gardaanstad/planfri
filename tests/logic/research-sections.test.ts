@@ -151,6 +151,11 @@ test("today's street takes the widths that are measured, and is refused where th
   const gap = (width: number) => withMeasures({ lanes: [about({ kind: "car", width: 3, dir: "both" }), about({ kind: "unknown", width }), about({ kind: "cycleway", width: 3, dir: "both" })], left: 0 }, [], true).lanes;
   expect(strips(gap(2))).toEqual(["car ~3 both", "buffer ~2", "cycleway ~3 both"]);
   expect(strips(gap(0.6))).toEqual(["car ~3 both", "cycleway ~3 both"]);
+  // So does ground between the road and Bybanen beside it; what's between its two tracks is their own bed.
+  const track = (dir: "backward" | "forward") => about({ kind: "tram", width: 3, dir });
+  const ground = (width: number) => about({ kind: "unknown", width });
+  const bybane = withMeasures({ lanes: [track("backward"), ground(0.4), track("forward"), ground(2.5), about({ kind: "car", width: 3.25, dir: "both" })], left: 0 }, [], true).lanes;
+  expect(strips(bybane)).toEqual(["tram ~3.2 backward", "tram ~3.2 forward", "buffer ~2.5", "car ~3.25 both"]);
 });
 
 test("a street is read whole: its cycle lane counted once, both its ways, no driveway beside it", () => {

@@ -10,7 +10,7 @@ import { filedTile } from "./street-packs";
 
 // Bump when what a tile keeps changes, so old ones are read again; the one
 // before it is served till then, where what it lacks is only finer detail.
-const cacheKey = (tile: string, version = 4) => `streets:v${version}:${streetTileZoom}/${tile}`;
+const cacheKey = (tile: string, version = 5) => `streets:v${version}:${streetTileZoom}/${tile}`;
 /** A tile read this long ago is read again, its old copy served meanwhile. */
 const freshFor = 14 * 24 * 3600_000;
 
@@ -120,7 +120,7 @@ async function readBlock(block: { x: number; y: number }): Promise<Map<string, S
   const { south, west, north, east } = blockBounds(block.x, block.y);
   const box = [south, west, north, east].map((value) => value.toFixed(6)).join(",");
   const elements = await overpass(`[out:json][timeout:25][bbox:${box}];
-(way["highway"~"^(${drawnHighways.join("|")})$"];way["railway"="tram"];);
+(way["highway"~"^(${drawnHighways.join("|")})$"];way["railway"~"^(tram|light_rail)$"];);
 out tags geom;
 node["natural"="tree"];
 out skel;`);
@@ -134,7 +134,7 @@ async function cached(tile: string) {
   const rows = await getDb()
     .select()
     .from(externalCache)
-    .where(inArray(externalCache.key, [cacheKey(tile), cacheKey(tile, 3)]));
+    .where(inArray(externalCache.key, [cacheKey(tile), cacheKey(tile, 4)]));
   const now = rows.find(({ key }) => key === cacheKey(tile));
   const row = now ?? rows[0];
   return row ? { content: row.data as StreetContent, fetchedAt: row.fetchedAt, old: !now } : undefined;

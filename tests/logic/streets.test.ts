@@ -185,6 +185,9 @@ test("a cut across a street reads its own lanes and the sidewalks drawn beside i
   expect(cut.bearing).toBe(0);
   expect(strips(cut.lanes)).toBe("walk:3.6 cycle↓1.8 car↓3.25 car+rails↑3.25 cycle↑1.8 unknown:1.6 walk:3");
   expect(cut.ways).toEqual([1, 2, 3, 4]);
+  // Bybanen's track, light rail to OpenStreetMap, is read as a tram's.
+  const bybane = [...lines.slice(0, 3), way(4, { railway: "light_rail", name: "Bybanen" }, 1.6)];
+  expect(cutAcross(bybane, street, worldOf([lat, lng])).lanes).toEqual(cut.lanes);
   // Looked at the other way, the same street turned round.
   expect(strips(cutAcross(lines, street, worldOf([lat, lng]), { bearing: 180 }).lanes)).toBe(
     "walk:3 unknown:1.6 cycle↓1.8 car+rails↓3.25 car↑3.25 cycle↑1.8 walk:3.6",

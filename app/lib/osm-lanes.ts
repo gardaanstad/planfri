@@ -118,6 +118,9 @@ export function onewayOf(tags: Tags): 1 | -1 | 0 {
   return 0;
 }
 
+/** Whether a way is a track in the streets: a tram's, or Bybanen's, which OpenStreetMap has as light rail. */
+export const isTramTrack = ({ railway }: Tags) => railway === "tram" || railway === "light_rail";
+
 /**
  * The way's strips, left to right looking along it as drawn, and where on
  * them its line lies: OpenStreetMap draws a road along its carriageway's
@@ -125,7 +128,7 @@ export function onewayOf(tags: Tags): 1 | -1 | 0 {
  */
 export function osmLanes(tags: Tags): { lanes: Lane[]; centre: number } | undefined {
   const highway = tags.highway;
-  if (tags.railway === "tram") {
+  if (isTramTrack(tags)) {
     const dir: LaneDirection = onewayOf(tags) === 1 ? "forward" : onewayOf(tags) === -1 ? "backward" : "both";
     const across = widthOr(readMetres(tags.width), 3);
     return { lanes: [{ kind: "tram", ...across, dir }], centre: across.width / 2 };

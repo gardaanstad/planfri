@@ -20,7 +20,7 @@ import { open } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
-import { keepsTag } from "../app/lib/osm-lanes";
+import { isTramTrack, keepsTag } from "../app/lib/osm-lanes";
 import { packStreets } from "../app/lib/street-pack";
 import { packFile, StreetPackFile } from "../app/lib/street-pack-file";
 import { drawnHighways, reachOf, type StreetWay, tilesNear, treeReach } from "../app/lib/street-tiles";
@@ -54,7 +54,7 @@ async function extracted() {
 
 const extract = openExtract(await extracted());
 const drawn = new Set<string>(drawnHighways);
-const ways = readWays(extract, (tags) => drawn.has(tags.highway ?? "") || tags.railway === "tram", keepsTag);
+const ways = readWays(extract, (tags) => drawn.has(tags.highway ?? "") || isTramTrack(tags), keepsTag);
 said(`${thousands(ways.ids.length)} ways of ${extract.read.toISOString().slice(0, 16)}`);
 
 // Every node once, and where it is.

@@ -7,7 +7,7 @@
  */
 import earcut from "earcut";
 import type { Point } from "./data";
-import { type Tags, type Turns, fastRoad, lanesPainted, osmLanes, turnsOf } from "./osm-lanes";
+import { type Tags, type Turns, fastRoad, isTramTrack, lanesPainted, osmLanes, turnsOf } from "./osm-lanes";
 import { type Deck, type Lane, type SectionLayout, carriageCentre, laneOffsets, layoutOf, mainDeck, totalWidth, turnedLayout } from "./street";
 import {
   type Box,
@@ -682,7 +682,7 @@ function laySurfaces(ground: FillGrid, box: Box, lines: Iterable<StreetLine>, ne
     for (const run of runs) {
       layVerge(ground, line, run, net, course);
       if (line.fast) layMedian(ground, 0, line, run, net, "asphalt", course);
-      if (line.tags.railway === "tram") {
+      if (isTramTrack(line.tags)) {
         layBed(ground, 0, line, run, net);
         layUnderRails(ground, () => 0, line, run, net);
       } else if (isPath(line, net)) band(ground, 0, run, line.perMetre, -line.centre, line.centre, "path", course);
@@ -769,9 +769,9 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
   // which run on over them as they do on the ground; a tram's bed lies
   // through them, and the paving of a crossing over that. A cycleway lies over
   // the sidewalk by it, which reaches in under it to the kerb.
-  const lowness = (line: StreetLine) => (line.minor ? 1 : line.tags.highway === "pedestrian" ? 2 : isPath(line, net) ? 3 : line.tags.railway === "tram" || line.tags.highway === "cycleway" ? -1 : isCrossing(line) ? -2 : 0);
+  const lowness = (line: StreetLine) => (line.minor ? 1 : line.tags.highway === "pedestrian" ? 2 : isPath(line, net) ? 3 : isTramTrack(line.tags) || line.tags.highway === "cycleway" ? -1 : isCrossing(line) ? -2 : 0);
   all.sort((a, b) => lowness(b) - lowness(a));
-  const tracks = all.filter((line) => line.tags.railway === "tram");
+  const tracks = all.filter((line) => isTramTrack(line.tags));
   const tunnels = all.filter((line) => line.tunnel);
   const roads: StreetLine[] = [];
   let corners = false;
@@ -821,7 +821,7 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
         for (const side of line.kerbs) dashes(mesh, order("paint"), run, line.perMetre, [side - 0.12, side + 0.12], [1.2, 0.8], "portal", course);
       }
     } else if (isCrossing(line) && !isRide(line)) layCrossing(mesh, line, runs, net);
-    else if (line.tags.railway === "tram")
+    else if (isTramTrack(line.tags))
       for (const run of runs) {
         layBed(mesh, order("ground"), line, run, net);
         layUnderRails(mesh, order, line, run, net);
