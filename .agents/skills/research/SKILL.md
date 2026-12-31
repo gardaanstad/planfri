@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when correcting a project on Planfri or when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), cross-sections of streets and roads (gatesnitt, tverrprofil) added or corrected ("$research Go through projects with no cross section and add accurate cross sections"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
+description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when correcting a project on Planfri or when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), cross-sections of streets and roads (gatesnitt, tverrprofil) added or corrected ("$research Go through projects with no cross section and add accurate cross sections"), map drawings of what's built (karttegning: an interchange, a square, crossings, trees) drawn from its plan ("$research draw the new interchange on E18 Lysaker"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
 ---
 
 # Research for Planfri
@@ -30,6 +30,7 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `plan <url\|file> [--page N] [--crop x0,y0,x1,y1] --out <png>` | A plan drawing (PDF of any size, or image) with a grid in its pixels, to read spots off. `--find <words>`: the pages that hold them; `--text [--page N]`: a page's text (PDFs `read` can't open); `--pages --out <png>`: small pictures of a dozen pages |
 | `map <place>… [--km 1] --out <png>` | Kartverket's map around places with a grid in its pixels, for control points or tracing |
 | `street <project id> [--at <place>]…` | A project's street as it lies today, stretch by stretch: its strips off OpenStreetMap with the widths Statens vegvesen has measured, and the streets that cross it. `--out <png>`: its line on the map with its distances marked, all of it or round the `--at` |
+| `draw <file\|project id> [--at <place>] [--reach <m>] [--section] [--plan] [--air] [--map]` | A file's `mapDrawing` worked out and pictured from above over today's streets, or a project's as it stands, with what looks wrong in it; beside the plan drawing, an aerial photo or Kartverket's map. See [map-drawing.md](map-drawing.md) |
 | `inks <url\|file> x,y… [--page N]` | The colours a plan drawing is drawn in at spots |
 | `photos <url> [--out <jpg>]` | The pictures a page shows, each with its `url`, `source` and `credit` (a Wikipedia article's or Commons file's with author and licence), and a numbered sheet of them to look at |
 | `logos [<developer>…] [--missing] [--site <url>] [--out <png>]` | The developers Planfri's projects name and which have a logo; for those named, finds their logos and draws them numbered on a sheet; see **Logos** |
@@ -82,8 +83,8 @@ draws sure. See **Long ago**.
 
 Done by you for a single project, or by a subagent. A subagent starts no
 subagents and reads nothing else in the repository, but
-[plan-drawing.md](plan-drawing.md), [cross-sections.md](cross-sections.md) or
-[queue.md](queue.md) when its project calls for it. Keep files in a folder of the scratchpad named for this
+[plan-drawing.md](plan-drawing.md), [cross-sections.md](cross-sections.md),
+[map-drawing.md](map-drawing.md) or [queue.md](queue.md) when its project calls for it. Keep files in a folder of the scratchpad named for this
 project alone (its suggestion or project id, else its title's slug):
 subagents share one scratchpad, and a plain `e39.json` is another's file
 overwritten.
@@ -296,7 +297,9 @@ takes one away.
 `crossSections` shows a street or road cut across, strip by strip, today's
 and the planned: for projects drawn as a line. A wrong one looks as sure as
 a right one, so before adding or correcting any, read
-[cross-sections.md](cross-sections.md).
+[cross-sections.md](cross-sections.md). `mapDrawing` draws what a section
+can't show, a new square, a junction, an interchange, on the map itself; how
+and when is in [map-drawing.md](map-drawing.md).
 
 ## The note
 
@@ -341,6 +344,7 @@ All keys are optional but `planfri`.
 | `related` | A few projects it hangs together with, named by a source. |
 | `drawing` | What its line or area is made of; see **Drawing**. Not for a programme (its sections are drawn). |
 | `crossSections` | A street's or road's sections, today's and planned: `{ "name", "at", "toward", "before", "after", "source" }`. See [cross-sections.md](cross-sections.md). |
+| `mapDrawing` | The place from above, over today's streets: `{ "source", "roads", "areas", "lines", "things", "stamps", … }`. See [map-drawing.md](map-drawing.md). |
 | `photos` | The project's photos, the cover first: `{ "url", "source", "credit", "date"?, "alt"? }`. `url` the picture, as `photos` lists it; `source` the page it's on; `credit` whom it credits; `date` when it was taken or published (`"YYYY"`, `"YYYY-MM"` or `"YYYY-MM-DD"`); `alt` what it shows. See **Photos**. |
 | `shape` | Only without a `drawing`: `"line"` for routes (roads, rail, tunnels, bridges, power lines), `"area"` for buildings, sites and districts. |
 

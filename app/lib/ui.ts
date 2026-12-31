@@ -797,69 +797,46 @@ export const stripSwatch = "flex size-10 items-center justify-center overflow-hi
 export const stripSwatchMore = "flex size-10 items-center justify-center rounded-lg border border-dashed border-border-strong group-hover/cell:border-ink-soft";
 
 /**
- * What an intersection's arm is picked and turned by, a round knob on it
- * near the drawing's edge: 28px, reaching 44 to touch; washed under the
- * pointer, `ink` while picked (`aria-pressed`). `armOpening` stands the
- * same way where one more could go: a dashed ring with a plus.
+ * What a map drawing's tool draws (element-bar.tsx), by its picture as the map
+ * draws it over its name: one chosen of a row (`aria-checked`), its swatch
+ * ringed in `ink`. `stampTile`, wider, is one that lays many.
  */
-const knobShape = "absolute z-1 flex size-7 -translate-1/2 items-center justify-center rounded-full border";
-const knobFrame = cx(
-  knobShape,
-  "bg-surface",
-  "after:absolute after:-inset-2",
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+const pictureTile = cx(
+  "group/cell relative flex shrink-0 flex-col items-center self-start",
+  "touch-pan-x gap-1 rounded-lg px-0.5 pt-1.5 pb-1 text-center text-2xs font-medium text-muted select-none",
+  "hover:bg-ink/[0.05] hover:text-ink aria-checked:text-ink pointer-coarse:active:bg-ink/[0.05]",
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
 );
-export const armKnob = cx(
-  knobFrame,
-  "cursor-grab touch-none border-border text-ink-soft shadow-control active:cursor-grabbing",
-  "hover:bg-surface-muted hover:text-ink pointer-coarse:active:bg-surface-muted",
-  "aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface aria-pressed:hover:bg-ink aria-pressed:hover:text-surface pointer-coarse:aria-pressed:active:bg-ink",
-);
-export const armOpening = cx(
-  knobFrame,
-  "peer cursor-pointer border-dashed border-border-strong text-muted",
-  "hover:border-solid hover:border-accent hover:text-accent pointer-coarse:active:border-solid pointer-coarse:active:border-accent pointer-coarse:active:text-accent",
-);
-/**
- * Where an arm of the drawing is crossed, or could be: a press paints the
- * crossing or takes it off. Unpainted, a dashed outline of it on the
- * asphalt; under the pointer filled a little, painted ones ringed.
- */
-export const crossingSpot = cx(
-  "absolute -translate-1/2 cursor-pointer rounded-[3px]",
-  "after:absolute after:-inset-1.5",
-  "not-aria-pressed:border not-aria-pressed:border-dashed not-aria-pressed:border-street-line/60 not-aria-pressed:hover:border-street-line not-aria-pressed:hover:bg-street-line/30",
-  "aria-pressed:hover:ring-2 aria-pressed:hover:ring-ink/45 pointer-coarse:active:bg-street-line/30",
-);
-/** A drawing with something picked on it: under the panel's header (the scroll's own padding) while its fields scroll on under it. */
-export const closeDrawing = "sticky top-1 z-3";
-/** The fields under it: what's gone to in them stops clear of it. */
-export const underCloseDrawing = "[&_:is(input,button)]:scroll-mt-50 md:[&_:is(input,button)]:scroll-mt-60";
-/**
- * An interchange's road over its drawing, pressed to pick it: a wash along it
- * under the pointer, firmer while picked (`aria-pressed`). `roadHitJoin` is one
- * a new ramp can leave or meet, in the accent; `roadHitFrom` the one it leaves.
- */
-const hitFrame = "cursor-pointer fill-none [stroke-linejoin:round] pointer-events-[stroke] outline-none focus-visible:stroke-focus/60";
-export const roadHit = cx(hitFrame, "stroke-transparent hover:stroke-ink/12 pointer-coarse:active:stroke-ink/12 aria-pressed:stroke-ink/25");
-export const roadHitJoin = cx(hitFrame, "stroke-transparent hover:stroke-accent/45 pointer-coarse:active:stroke-accent/45");
-export const roadHitFrom = cx(hitFrame, "stroke-accent/45");
-/**
- * A picked road's points on an interchange's drawing, dragged: an `ink` dot
- * on `surface`, filled while picked itself (`aria-pressed`), reaching 32.
- * Between two, a fainter one that makes a new point there.
- */
-const pointShape = "absolute -translate-1/2 cursor-move touch-none rounded-full after:absolute after:-inset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
-export const roadPoint = cx(pointShape, "z-2 size-3 border-2 border-ink bg-surface hover:bg-ink/20 aria-pressed:bg-ink");
-export const roadBetween = cx(pointShape, "z-1 size-2 border border-ink/60 bg-surface/80 hover:border-ink hover:bg-surface");
+export const kindTile = cx(pictureTile, "w-17");
+export const stampTile = cx(pictureTile, "w-21");
+const pictureSwatch = "flex items-center justify-center overflow-hidden rounded-lg bg-surface-subtle ring-1 ring-ink/10 ring-inset group-aria-checked/cell:outline-2 group-aria-checked/cell:outline-offset-1 group-aria-checked/cell:outline-ink";
+export const kindSwatch = cx(pictureSwatch, "size-10");
+export const stampSwatch = cx(pictureSwatch, "h-13 w-19");
 
-/** What a measure on the drawing is pulled by (a corner's radius, an island's edge): a small `ink` dot, reaching 32, and its value beside it (`drawnMeasure`). */
-export const measureHandle = cx(
-  "absolute z-1 size-2.5 -translate-1/2 touch-none rounded-full bg-ink ring-2 ring-surface",
-  "after:absolute after:-inset-3 hover:scale-125 motion-reduce:hover:scale-100",
+/**
+ * The points of a map drawing's picked element (element-handles.ts), dragged:
+ * an `ink` dot on `surface`, filled while picked itself (`aria-pressed`),
+ * reaching 32. Between two, a fainter one that makes a new point there; and
+ * outside what can be turned, a ring to turn it by.
+ */
+const pointShape = "absolute -translate-1/2 touch-none rounded-full after:absolute after:-inset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+export const elementPoint = cx(pointShape, "z-2 size-3 cursor-move border-2 border-ink bg-surface hover:bg-ink/20 aria-pressed:bg-ink");
+export const elementBetween = cx(pointShape, "z-1 size-2 cursor-move border border-ink/60 bg-surface/80 hover:border-ink hover:bg-surface");
+export const elementTurn = cx(pointShape, "z-2 size-4 cursor-grab border-2 border-ink bg-surface shadow-control hover:bg-ink/20 before:absolute before:inset-[3px] before:rounded-full before:bg-ink active:cursor-grabbing");
+
+/**
+ * A pin that holds a plan's picture to the map (trace-layer.ts), pulled: a
+ * ring with a dot in the map's drawing colour, so the spot it's on is seen
+ * through it; washed while picked (`aria-pressed`), reaching 44.
+ */
+export const tracePin = cx(
+  // Placed by the map, as its markers are: no position of its own.
+  "touch-none rounded-full after:absolute after:-inset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+  "z-2 size-5 cursor-move border-2 border-(--map-draw) bg-transparent shadow-[0_0_0_1.5px_var(--color-surface),inset_0_0_0_1.5px_var(--color-surface)]",
+  "before:absolute before:inset-1.5 before:rounded-full before:bg-(--map-draw) hover:bg-(--map-draw)/20 aria-pressed:bg-(--map-draw)/35",
 );
-export const drawnMeasure = "pointer-events-none select-none absolute z-1 rounded-md bg-surface/85 px-1 text-2xs leading-4 font-medium whitespace-nowrap text-ink-soft tabular-nums";
-/** The same while it's pulled, or an arm turned: on `ink`. */
+
+/** A measure told on a drawing while it's pulled, on `ink`. */
 export const drawnMeasureHeld = "pointer-events-none select-none absolute z-2 rounded-md bg-ink px-1.5 text-xs leading-5 font-medium whitespace-nowrap text-surface tabular-nums";
 
 /**
@@ -873,7 +850,7 @@ export const levelSpot = cx(
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
 );
 /** What a picked level is moved by, up, down and aside: a knob on its roof. */
-export const levelKnob = cx(knobShape, "cursor-move touch-none border-ink bg-ink text-surface shadow-control after:absolute after:-inset-2");
+export const levelKnob = "absolute z-1 flex size-7 -translate-1/2 cursor-move touch-none items-center justify-center rounded-full border border-ink bg-ink text-surface shadow-control after:absolute after:-inset-2";
 
 /**
  * A section's letter over a road's profile (`LongProfile`), as the map marks

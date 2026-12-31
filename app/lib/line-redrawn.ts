@@ -1,13 +1,11 @@
 /**
  * What's placed along a project's line as the line is drawn anew: its
- * sections and the intersections placed by hand go along with it, each to the
- * same spot where the new line still runs by it, else as far along as it was.
- * Always worked out from where it was put by hand, whatever the line was in
+ * sections go along with it, each to the same spot where the new line still
+ * runs by it, else as far along as it was. Always worked out from where it was put by hand, whatever the line was in
  * between, so a line cleared and drawn point by point takes them with it,
  * and undoing the drawing puts them back to the letter.
  */
 import type { Point, Project } from "./data";
-import type { Junction } from "./junction";
 import { type GroundLine, type W, bearingOf, bearingsApart, distinct, groundLine, lengthOf, nearest, opposed, placeAt, pointOf, worldOf } from "./street-line";
 
 /** How far off the line something still lies on it, in metres. */
@@ -77,23 +75,7 @@ export function redrawn<P extends Placed>(was: readonly Point[], now: readonly P
   });
 }
 
-/** The same for intersections: those lying where OpenStreetMap has them stay. */
-export const junctionsRedrawn = (was: readonly Point[], now: readonly Point[], junctions: readonly Junction[], isLine = true): Junction[] =>
-  junctions.map((junction) => (junction.osm ? junction : redrawn(was, now, [junction], isLine)[0]));
-
 /** What of a project goes along as its geometry changes. */
-export function alongRedrawn({ geometry: was, geometryType, crossSections, junctions }: Project, now: Point[]): Partial<Project> {
-  const isLine = geometryType === "line";
-  return {
-    ...(crossSections && { crossSections: redrawn(was, now, crossSections, isLine) }),
-    ...(junctions && { junctions: junctionsRedrawn(was, now, junctions, isLine) }),
-  };
-}
-
-/** Whether an intersection lies off a line, as where it's drawn now it doesn't pass it: an interchange as far out as its roads go. */
-export function offLine(line: readonly Point[], { at, before, after }: Pick<Junction, "at" | "before" | "after">) {
-  const ground = lineOf(line);
-  const roads = [before, after].flatMap((layout) => layout?.roads ?? []);
-  const reach = Math.max(besideLine, ...roads.flatMap(({ line }) => line.map(([x, y]) => Math.hypot(x, y))));
-  return Boolean(ground && nearest(ground, worldOf(at)).distance > reach);
+export function alongRedrawn({ geometry: was, geometryType, crossSections }: Project, now: Point[]): Partial<Project> {
+  return crossSections ? { crossSections: redrawn(was, now, crossSections, geometryType === "line") } : {};
 }

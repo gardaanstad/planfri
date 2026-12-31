@@ -150,12 +150,14 @@ export function requireOrigin(request: Request) {
   if (origin && devLoginEnabled() && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return;
   throw new HttpError(403, "Ugyldig forespørsel. Last siden på nytt.");
 }
+/** As much as a page sends at once, in characters: a project with all its roads drawn, twice over (a suggestion says what it changes too). */
+const mostBody = 400_000;
 export async function readBody(request: Request) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     throw new HttpError(415, "Ugyldig forespørsel.");
   requireOrigin(request);
   const body = await request.text();
-  if (body.length > 100_000)
+  if (body.length > mostBody)
     throw new HttpError(413, "Innholdet er for stort.");
   try {
     return JSON.parse(body);

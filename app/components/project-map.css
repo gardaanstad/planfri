@@ -374,7 +374,7 @@
 }
 
 /*
- * Something along the drawing is edited, its street or an intersection: the
+ * Something along the drawing is edited, its sections or its roads: the
  * line is thin over what's laid out there and its points are gone, till the
  * pointer is by it.
  */
@@ -386,7 +386,8 @@
 }
 
 [data-project-map] .is-line-quiet :is(.draw-vertex, .draw-midpoint, .draw-round) {
-  opacity: 0;
+  /* Over the one MapLibre sets on its markers. */
+  opacity: 0 !important;
   pointer-events: none;
 }
 

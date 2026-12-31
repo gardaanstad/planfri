@@ -1,14 +1,15 @@
 /**
- * OpenStreetMap's streets and projects' planned ones as meshes for the map
+ * OpenStreetMap's streets as meshes for the map
  * (`components/gl-map/streets.ts` draws them, on either map): Gatebilde's,
- * one a tile, joined where they meet (street-net.ts), and a planned layout
- * laid along its project's line, all with street-draw.ts. Pure: specs and
- * the page share it.
+ * one a tile, joined where they meet (street-net.ts), drawn with
+ * street-draw.ts, as projects' planned ones are (street-plan.ts). Pure:
+ * specs and the page share it.
  */
 import earcut from "earcut";
-import type { Point } from "./data";
+import type { LaidStrips } from "./map-drawing/lines";
+import type { Point, Status } from "./data";
 import { type Tags, type Turns, fastRoad, isTramTrack, lanesPainted, osmLanes, turnsOf } from "./osm-lanes";
-import { type Deck, type Lane, type SectionLayout, carriageCentre, laneOffsets, layoutOf, mainDeck, totalWidth, turnedLayout } from "./street";
+import { type Lane, laneOffsets } from "./street";
 import {
   type Box,
   type Course,
@@ -25,6 +26,7 @@ import {
   layStreet,
   layTeeth,
   layTunnel,
+  outlineWidth,
   parts,
   plant,
   rails,
@@ -39,7 +41,6 @@ import {
   type Run,
   type Stretch,
   type W,
-  bearingOf,
   denser,
   distinct,
   groundLine,
@@ -47,20 +48,17 @@ import {
   lengthOf,
   metresPerWorld,
   nearest,
-  opposed,
   outside,
   placeAt,
   pointOf,
   rightOf,
-  sectionStretches,
   slice,
   smoothed,
   worldOf,
 } from "./street-line";
-import { type Lead, easing, jointEdges, leadOver, partEdges, stripsOf } from "./street-course";
-import { type StreetPaint, type StreetPhase, castOrder, fillOrder, layerFloor, orderOf, planLayer, treadsOrder, vergeOrder } from "./street-look";
-import { deckReach, tubesOf } from "./street-levels";
-import { type Gaps, type StreetNet, isRound } from "./street-net";
+import { type StreetPaint, type StreetPhase, castOrder, fillOrder, layerFloor, orderOf, planLayer, plannedEdge, plannedGround, squareOrder, treadsOrder, tunnelledEdge, vergeOrder } from "./street-look";
+import { noseRound } from "./street-island";
+import { type Island, type StreetNet, isRound } from "./street-net";
 import { layGore } from "./street-ramps";
 
 // ---------------------------------------------------------------------------
@@ -99,6 +97,10 @@ export type StreetLine = GroundLine & {
   /** Grass runs along it, on the ground. */
   green?: true;
   turns?: Turns;
+  /** One of a project's drawn roads (map-drawing/lines.ts), by how that stands; `drawn` on the map it's edited on. */
+  planned?: Status | "drawn";
+  /** One laid out from a project's sections: how their strips lie along it. */
+  laid?: LaidStrips;
 };
 
 export const isCrossing = (line: StreetLine) => line.tags.footway === "crossing" || line.tags.cycleway === "crossing";
@@ -213,7 +215,7 @@ export function streetLine(id: number, tags: Tags, flat: readonly number[]): Str
 }
 
 /** An outline's part inside a box (Sutherland–Hodgman): one ring, along the box's edge where it's cut. */
-function clipRing(ring: readonly W[], [west, north, east, south]: Box): W[] {
+export function clipRing(ring: readonly W[], [west, north, east, south]: Box): W[] {
   let out = [...ring];
   for (const [axis, edge, sign] of [
     [0, west, 1],
@@ -236,7 +238,7 @@ function clipRing(ring: readonly W[], [west, north, east, south]: Box): W[] {
   return out;
 }
 /** Any shape without holes, in triangles. */
-function layArea(ground: Ground, order: number, ring: readonly W[], paint: StreetPaint) {
+export function layArea(ground: Ground, order: number, ring: readonly W[], paint: StreetPaint) {
   if (ring.length < 3) return;
   // From its first point, so what's left of the numbers is where it lies in the shape.
   const [x, y] = ring[0];
@@ -245,7 +247,7 @@ function layArea(ground: Ground, order: number, ring: readonly W[], paint: Stree
 }
 
 /** The parts of a line inside a box, with how far along each point lies. */
-function clip(line: Run, [west, north, east, south]: Box): Run[] {
+export function clip(line: Run, [west, north, east, south]: Box): Run[] {
   const runs: Run[] = [];
   let current: Run | undefined;
   for (let i = 0; i < line.points.length - 1; i++) {
@@ -299,6 +301,8 @@ export type TileSurroundings = {
   /** The base map's houses, which a sidewalk is paved out to, and its lawns, which it isn't laid over. */
   walls?: readonly GroundShape[];
   lawns?: readonly GroundShape[];
+  /** Lays what projects have drawn there besides roads (map-drawing/shapes.ts). */
+  draw?: (mesh: Ground) => void;
 };
 
 /**
@@ -313,7 +317,7 @@ export function streetTileMesh(
   box: Box,
   lines: Iterable<StreetLine>,
   net: StreetNet,
-  { squares = [], trees = [], plans = [], walls = [], lawns = [] }: TileSurroundings = {},
+  { squares = [], trees = [], plans = [], walls = [], lawns = [], draw }: TileSurroundings = {},
 ) {
   const mesh = new MeshBuilder();
   const grid = new FillGrid(box);
@@ -328,7 +332,7 @@ export function streetTileMesh(
   grid.fill(mesh);
   const cell = FillGrid.cell(box);
   for (const ring of grid.greens) layArea(mesh, fillOrder, clipRing(ring, [box[0] - cell, box[1] - cell, box[2] + cell, box[3] + cell]), "verge");
-  for (const { ring, paint } of squares) layArea(mesh, orderOf(0, "ground"), clipRing(ring, box), paint);
+  for (const { ring, paint } of squares) layArea(mesh, squareOrder, clipRing(ring, box), paint);
   layStreets(mesh, box, lines, net);
   layTrafficIslands(mesh, box, grid, trees);
   const planted = plantedIslands(mesh, box, trees, net);
@@ -341,6 +345,7 @@ export function streetTileMesh(
     if (at[0] === x && at[1] === y && !planted.has(i) && net.onRoad(at, 0, 0) && !grid.islands.some(({ outer }) => holds(outer, at))) at = net.beside([x, y], 0, Infinity);
     plant(mesh, 0, at, 1 / metresPerWorld(trees[i]), trees[i + 1] * 1e6);
   }
+  draw?.(mesh);
   return mesh.empty ? undefined : mesh.build(key);
 }
 
@@ -432,23 +437,71 @@ function drawnParts(line: StreetLine, box: Box, net: StreetNet): { runs: Run[]; 
 
 /** How far out from a fast road's asphalt the grass along it reaches, and over how many metres it comes in to it where it ends. */
 const [verge, tapered] = [5, 9];
+/** The same along a drawn road. */
+const drawnIn = 18;
 /** Off the ground, not a boardwalk laid just over it. */
 const isBridge = (line: StreetLine) => Boolean(line.tags.bridge && line.tags.bridge !== "no" && line.tags.bridge !== "boardwalk");
 /** Lays the grass along a fast road on the ground: its two ways' meet between them, and a ramp's with the road's; and that round a roundabout on it. */
 function layVerge(ground: Ground, line: StreetLine, run: Run, net: StreetNet, course?: Course) {
-  if (line.layer !== 0 || (!line.green && !(isRound(line) && net.onGreen(line)))) return;
+  const grass = grassAlong(line, net);
+  if (!grass) return;
+  const { eased, whole } = grass(run);
+  const lay = (order: number, past: number, paint: StreetPaint) =>
+    ribbon(ground, order, whole, line.perMetre, (i) => {
+      const [left, right] = net.kerbsAt(line, whole.at[i]);
+      return [left - eased(whole.at[i]) - past, right + eased(whole.at[i]) + past];
+    }, paint, course);
+  if (line.planned) lay(plannedEdge, edged, edgePaintOf(line.planned));
+  lay(line.planned ? plannedGround : vergeOrder, 0, "verge");
+}
+/** How far out the grass along a road reaches at a place along it, and a run of it with the places that takes; none where there's none. */
+export function grassAlong(line: StreetLine, net: StreetNet) {
+  if (line.layer !== 0 || (!line.green && !(isRound(line) && net.onGreen(line)))) return undefined;
   const [start, end] = line.green ? net.verged(line) : [false, false];
   const length = lengthOf(line);
-  const reach = (at: number) => verge * Math.min(1, Math.max(0, start ? at / tapered : 1), Math.max(0, end ? (length - at) / tapered : 1));
-  const whole = start || end ? denser(run, [...(start ? [2, 4, 6, tapered] : []), ...(end ? [tapered, 6, 4, 2].map((far) => length - far) : [])]) : run;
+  const over = line.planned ? Math.min(drawnIn, length / ((start ? 1 : 0) + (end ? 1 : 0) || 1)) : tapered;
+  const reach = (at: number) => verge * Math.min(1, Math.max(0, start ? at / over : 1), Math.max(0, end ? (length - at) / over : 1));
+  const steps = line.planned ? [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((share) => share * over) : [2, 4, 6, tapered];
   const eased = (at: number) => {
     const share = reach(at) / verge;
-    return verge * Math.sqrt(share * (2 - share));
+    // A drawn one's outline runs on into the road's own edge with no corner.
+    return verge * (line.planned ? share * share * (3 - 2 * share) : Math.sqrt(share * (2 - share)));
   };
-  ribbon(ground, vergeOrder, whole, line.perMetre, (i) => {
-    const [left, right] = net.kerbsAt(line, whole.at[i]);
-    return [left - eased(whole.at[i]), right + eased(whole.at[i])];
-  }, "verge", course);
+  return (run: Run) => ({ eased, whole: start || end ? denser(run, [...(start ? steps : []), ...(end ? steps.map((far) => length - far) : [])]) : run });
+}
+/** How far past what a planned road takes its outline lies, in metres. */
+const edged = 0.4;
+export const edgePaintOf = (planned: NonNullable<StreetLine["planned"]>): StreetPaint => (planned === "drawn" ? "outline" : `plan-${planned}`);
+/** How far past its walls a lid's planted, and how far apart trees there stand, in metres. */
+const [roofPast, roofTrees] = [5, 8.5];
+/**
+ * What a planned road has under it, in one outline with all the project's:
+ * drawn lowest, so it shows only round them all. A road's own is under its
+ * strips, or the grass along it (`layVerge`); under a lid, the lid's.
+ */
+function layPlanned(mesh: Ground, box: Box, line: StreetLine, run: Run, net: StreetNet, rings: readonly StreetLine[], course?: Course) {
+  if (!line.planned || (line.tunnel && line.tunnel !== "box") || (!line.tunnel && line.green)) return;
+  const strips = laneOffsets(line.lanes, line.centre);
+  const past = line.tunnel ? roofPast : 0;
+  const [from, to] = [strips[0].from - past, strips[strips.length - 1].to + past];
+  // Along its edges alone, but over a lid: a broad one's strips turn over each other inside a sharp bend.
+  for (const [a, b] of line.tunnel ? [[from - edged, to + edged]] : [[from - edged, from + 0.3], [to - 0.3, to + edged]]) band(mesh, plannedEdge, run, line.perMetre, a, b, edgePaintOf(line.planned), course);
+  if (!line.tunnel) return;
+  band(mesh, plannedGround, run, line.perMetre, from, to, "green", course);
+  // A park on it, clear of the roads there and of its ends.
+  const [length, rows] = [lengthOf(line), Math.max(1, Math.round((to - from) / roofTrees))];
+  for (let k = 1; k * roofTrees < length - 4; k++) {
+    const at = k * roofTrees;
+    if (at < run.at[0] || at >= lengthOf(run)) continue;
+    for (let row = 0; row < rows; row++) {
+      const [x, y] = [Math.abs(Math.sin(line.id * 7.1 + k * 12.9898 + row * 78.233) * 43758.5453) % 1, Math.abs(Math.sin(line.id * 3.7 + k * 39.425 + row * 11.135) * 24634.6345) % 1];
+      const spot = placeAt(run, Math.max(run.at[0], Math.min(lengthOf(run), at + (x - 0.5) * 6)));
+      const [out, offset] = [rightOf(spot.dir), from + 2.5 + (to - from - 5) * ((row + 0.15 + y * 0.7) / rows)];
+      const place: W = [spot.at[0] + out[0] * offset * line.perMetre, spot.at[1] + out[1] * offset * line.perMetre];
+      if (place[0] < box[0] || place[0] >= box[2] || place[1] < box[1] || place[1] >= box[3] || net.onRoad(place, 0, 3.2) || rings.some((ring) => holds(ring.points, place))) continue;
+      plant(mesh, 0, place, line.perMetre, k * 5 + row);
+    }
+  }
 }
 /** How broad the ground between a fast road's two ways is where it's grass rather than paved, in metres, and how far in from its edge a rail stands there. */
 const [grassed, railed] = [2.4, 0.9];
@@ -526,6 +579,8 @@ function layIsland(mesh: Ground, [west, north, east, south]: Box, line: StreetLi
   const { at: middle, reach, edge } = island;
   if (middle[0] < west || middle[0] >= east || middle[1] < north || middle[1] >= south) return;
   // Over the asphalt, so a street that leaves it broad doesn't cover its edge; but under a road that goes through it, or under it all in the open.
+  const parted = net.throughIsland(island);
+  if (parted) return layHalves(mesh, island, parted);
   const through = island.through();
   const order = through !== undefined ? orderOf(Math.min(through, island.layer), "ground") : orderOf(island.layer, "asphalt") + 0.0625;
   const around = (inset: number) => {
@@ -537,15 +592,51 @@ function layIsland(mesh: Ground, [west, north, east, south]: Box, line: StreetLi
   if (reach - apron >= leastLawn) mesh.fan(order, around(apron), "green");
 }
 
+/** How far from a road through it a roundabout's island is parted, and how round its corners are there, in metres. */
+const [partedBy, partedNose] = [0.4, 1.1];
+/** An island a planned road runs through: asphalt from side to side, and to each side of the road what's left of it, its corners round. */
+function layHalves(mesh: Ground, { edge, layer, at }: Island, road: StreetLine) {
+  const ring = edge(0);
+  mesh.fan(orderOf(layer, "asphalt"), [at, ...edge(-0.4), edge(-0.4)[0]], "asphalt");
+  for (const side of [-1, 1] as const) {
+    const by = side * (side === 1 ? road.kerbs[1] : -road.kerbs[0]) + partedBy;
+    const feet = ring.map((point) => nearest(road, point));
+    const out = feet.map(({ offset }) => offset * side > by);
+    const first = out.findIndex((is, i) => is && !out[(i + ring.length - 1) % ring.length]);
+    if (first < 0) continue;
+    let count = 0;
+    while (out[(first + count) % ring.length] && count < ring.length) count++;
+    const [from, to] = [feet[first].along, feet[(first + count - 1) % ring.length].along];
+    // Back along the road, a place every few metres.
+    const steps = Math.ceil(Math.abs(to - from) / 2);
+    const back = Array.from({ length: steps + 1 }, (_, k): W => {
+      const { at: on, dir } = placeAt(road, to + ((from - to) * k) / steps);
+      const right = rightOf(dir);
+      return [on[0] + right[0] * by * side * road.perMetre, on[1] + right[1] * by * side * road.perMetre];
+    });
+    const half = [...Array.from({ length: count }, (_, k) => ring[(first + k) % ring.length]), ...back];
+    const lay = (inset: number, paint: StreetPaint, outer = false) => {
+      for (const one of noseRound(half, road.perMetre, partedNose + inset, inset)) {
+        const places = (outer ? one.outer : one.inner).map(([x, y]): W => [x, y]);
+        const [x, y] = [places.reduce((sum, [x]) => sum + x - at[0], 0) / places.length + at[0], places.reduce((sum, [, y]) => sum + y - at[1], 0) / places.length + at[1]];
+        mesh.fan(orderOf(layer, "asphalt") + 0.0625, [[x, y], ...places, places[0]], paint);
+      }
+    };
+    lay(kerbWidth, "kerb", true);
+    lay(kerbWidth, "median");
+    if (Math.abs(to - from) > 8) lay(apron, "green");
+  }
+}
+
 /** What a ring holds, less than nothing where it runs the other way round. */
-const ringArea = (ring: readonly W[]) =>
+export const ringArea = (ring: readonly W[]) =>
   ring.reduce((sum, [x, y], i) => {
     // From its first corner, so what's left of the numbers is where it lies in the ring.
     const [nx, ny] = ring[(i + 1) % ring.length];
     return sum + (x - ring[0][0]) * (ny - ring[0][1]) - (nx - ring[0][0]) * (y - ring[0][1]);
   }, 0) / 2;
 /** Whether a place lies in a ring. */
-const holds = (ring: readonly W[], [x, y]: W) =>
+export const holds = (ring: readonly W[], [x, y]: W) =>
   ring.reduce((inside, [ax, ay], i) => {
     const [bx, by] = ring[(i + 1) % ring.length];
     return ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay) ? !inside : inside;
@@ -763,6 +854,8 @@ function ownBeds(line: StreetLine, net: StreetNet): Stretch[] {
   return out;
 }
 
+/** How near each other two tubes of one tunnel run, in metres. */
+const twins = 30;
 /** The streets' parts inside a box, and the corners where they meet there. `bold` draws lines broader, for a drawing too small for them. */
 export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, net: StreetNet, bold = 1) {
   const all = [...lines];
@@ -774,6 +867,7 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
   all.sort((a, b) => lowness(b) - lowness(a));
   const tracks = all.filter((line) => isTramTrack(line.tags));
   const tunnels = all.filter((line) => line.tunnel);
+  const rings = all.filter((line) => line.planned && isRound(line));
   const roads: StreetLine[] = [];
   let corners = false;
   const layCorners = () => {
@@ -794,6 +888,7 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
       for (const run of runs.flatMap((one) => clip(one, box))) layCast(mesh, castOrder(line.layer), run, line.perMetre, [reach[0] - parapet, reach[1] + parapet], line.level ?? line.layer, ends, course);
     }
     for (const run of runs) {
+      layPlanned(mesh, box, line, run, net, rings, course);
       layVerge(mesh, line, run, net, course);
       if (line.fast) layMedian(mesh, order("ground"), line, run, net, "shoulder", course);
     }
@@ -804,9 +899,22 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
           const { offset, beyond, distance } = nearest(one, at);
           return !beyond && distance < 20 && offset > one.kerbs[0] + 0.3 && offset < one.kerbs[1] - 0.3;
         });
+      /** Between two tubes of one planned tunnel: only its outside is dashed. */
+      const between = (at: W) =>
+        Boolean(line.planned) &&
+        beside.some((one) => {
+          const near = one.planned ? nearest(one, at) : undefined;
+          return near && !near.beyond && near.distance < twins && near.distance < nearest(one, nearest(line, at).foot).distance;
+        });
       const portals = net.portals(line);
       for (const run of runs)
-        layTunnel(mesh, run, line.perMetre, line.kerbs, { fill: order("ground"), edges: order("asphalt"), portals: portals.filter((at) => at >= run.at[0] - 0.01 && at <= lengthOf(run) + 0.01), inside });
+        layTunnel(mesh, run, line.perMetre, line.kerbs, {
+          fill: order("ground"),
+          edges: line.planned ? tunnelledEdge : order("asphalt"),
+          portals: portals.filter((at) => at >= run.at[0] - 0.01 && at <= lengthOf(run) + 0.01),
+          inside: (at) => inside(at) || between(at),
+          ...(line.planned && { edge: edgePaintOf(line.planned) }),
+        });
       for (const at of portals) {
         const out = net.outOf(line, at);
         const [x, y] = placeAt(line, at).at;
@@ -833,7 +941,7 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
       // A path in the woods or a park, paler than a sidewalk.
       for (const run of runs) band(mesh, order("ground"), run, line.perMetre, -line.centre, line.centre, "path", course);
     else {
-      const over = line.lanes[0].kind === "cycleway" ? net.carriagewaysUnder(line).flatMap(({ from, to, roads: under }): Stretch[] => (under.some(({ road }) => !road.minor) ? [[from, to]] : [])) : [];
+      const over = !line.road && line.lanes[0].kind === "cycleway" ? net.carriagewaysUnder(line).flatMap(({ from, to, roads: under }): Stretch[] => (under.some(({ road }) => !road.minor && road.layer === line.layer) ? [[from, to]] : [])) : [];
       const gaps = over.length ? { ...net.gaps(line), paint: over } : net.gaps(line);
       for (const run of runs) for (const at of over) layRide(mesh, order("detail"), line, run, at);
       // Tracks drawn as ways of their own have their rails already.
@@ -842,7 +950,7 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
       // A driveway on a bridge or a ramp lies on it, not under a sidewalk.
       const low = line.minor && line.layer === 0;
       for (const run of runs) {
-        layStreet(mesh, { ...line, kerbed: !low && net.kerbed(line), low, tracked, fast: line.fast, run, gaps, course, length: lengthOf(line), ...(line.turns && { toJunction: { forward: net.toJunction(line, 1), backward: net.toJunction(line, -1) } }), bold });
+        layStreet(mesh, { ...line, kerbed: !low && net.kerbed(line), low, tracked, fast: line.fast, run, gaps, course, length: lengthOf(line), ...(line.turns && { toJunction: { forward: net.toJunction(line, 1), backward: net.toJunction(line, -1) } }), bold, drawn: Boolean(line.planned) });
         // Two ways hard by each other have a double yellow line between, each
         // its half; a fast road's a guard rail, or one along each where
         // there's room.
@@ -992,200 +1100,8 @@ function layStopLines(mesh: Ground, crossing: StreetLine, over: readonly { roads
 /** A line on either side of a way's strips: how a street picked is outlined. */
 export function outlineMesh(key: string, line: Pick<StreetLine, keyof GroundLine | "lanes" | "centre">): StreetMesh {
   const mesh = new MeshBuilder();
-  outline(mesh, line, line.perMetre, laneOffsets(line.lanes, line.centre));
-  return mesh.build(key);
-}
-/** How broad an outline is on the ground, in metres; the map draws it broader (`StreetMesh.spread`). */
-const outlineWidth = 0.3;
-function outline(mesh: MeshBuilder, run: Run, perMetre: number, strips: { from: number; to: number }[], course?: Course) {
+  const strips = laneOffsets(line.lanes, line.centre);
   const [left, right] = [strips[0].from, strips[strips.length - 1].to];
-  band(mesh, orderOf(planLayer, "outline"), run, perMetre, left - outlineWidth, left, "outline", course);
-  band(mesh, orderOf(planLayer, "outline"), run, perMetre, right, right + outlineWidth, "outline", course);
-}
-
-// ---------------------------------------------------------------------------
-// A project's planned street
-
-/** What lies round a planned stretch: where other streets cross it, where its road goes under, what it goes on in, and where its own junctions are drawn, with the arm on either side, seen its way. */
-export type PlanRound = {
-  crossed?: readonly Stretch[];
-  portals?: PlanStretch<unknown>["portals"];
-  joins?: PlanStretch<unknown>["joins"];
-  taken?: readonly PlanTaken[];
-};
-export type PlanTaken = { from: number; to: number; before?: readonly Lane[]; after?: readonly Lane[] };
-
-/** How a plan's strips lie along its line: led into the next stretch's at each end, half way each, and into a junction's arm where one's drawn. */
-function planCourse(lanes: readonly Lane[], centre: number, line: GroundLine, joins: NonNullable<PlanRound["joins"]>, taken: readonly PlanTaken[]): { run: Run; course?: Course } {
-  const own = stripsOf(lanes, centre);
-  const length = lengthOf(line);
-  /** Where a plan's strips lie where it goes on in others: its own as they do, or half way to them. */
-  const lead = (other: readonly Lane[] | undefined, whole: boolean, theirs = other && carriageCentre(other)): Lead | undefined => {
-    if (!other?.length || theirs === undefined) return undefined;
-    const next = stripsOf(other, theirs);
-    const mean = (i: 0 | 1): number => (whole ? 1 : 0.5) * (i ? next.edges[next.edges.length - 1] : next.edges[0]) + (whole ? 0 : 0.5) * (i ? own.edges[own.edges.length - 1] : own.edges[0]);
-    const kerbs = [mean(0), mean(1)] as const;
-    const edges = whole ? partEdges(own, next) : jointEdges(own, kerbs, next, kerbs, false);
-    return { edges, hold: 0, over: leadOver(own.edges, edges, 24) };
-  };
-  const inner = taken.filter(({ from, to }) => to > 0 && from < length).sort((a, b) => a.from - b.from);
-  // From one end or junction to the next, each its own way.
-  const spans: { from: number; to: number; start?: Lead; end?: Lead }[] = [];
-  let from = 0;
-  let start = lead(joins.start?.lanes, false, joins.start && totalWidth(joins.start.lanes) / 2 - groundMiddle(joins.start));
-  for (const { from: near, to: far, before, after } of inner) {
-    if (near > from) spans.push({ from, to: near, start, end: lead(before, true) });
-    from = Math.max(from, far);
-    start = lead(after, true);
-  }
-  if (from < length) spans.push({ from, to: length, start, end: lead(joins.end?.lanes, false, joins.end && totalWidth(joins.end.lanes) / 2 - groundMiddle(joins.end)) });
-  const eased = spans.map((span) => ({ ...span, ...easing(own.edges, span.to - span.from, span.start, span.end) }));
-  if (!eased.some(({ shift }) => shift)) return { run: line };
-  const shift = (at: number, offset: number) => {
-    const span = eased.find((one) => at >= one.from - 0.01 && at <= one.to + 0.01);
-    return span?.shift ? span.shift(at - span.from, offset) : offset;
-  };
-  const zones = eased.flatMap((span) => span.zones.map(([a, b]): Stretch => [a + span.from, b + span.from]));
-  return { run: smoothed(line, 0, () => true, zones), course: { shift, length } };
-}
-
-/**
- * A project's planned layout laid along its line, over today's streets and
- * outlined, so it reads as drawn, not as built. The line runs the way the
- * section is looked along (`planStretches`). Its sidewalks, green and lines
- * stop where other streets cross it (`planCrossings`), as they will. A road
- * under it in a tunnel or under a lid shows through, dashed, a wall across
- * it at each of `portals`; a bridge lies over. The line is the road itself:
- * the level with most traffic runs along it, the others where they lie from
- * that (`mainDeck`). Its strips are led into the next stretch's at its ends
- * (`joins`), and into the arms of its own junctions, where it's left out
- * itself (`taken`).
- */
-export function planMesh(key: string, points: readonly Point[], layout: SectionLayout, { crossed = [], portals = [], joins = {}, taken = [] }: PlanRound = {}) {
-  const line = groundLine(distinct(points));
-  const { lanes, decks } = layout;
-  if (line.points.length < 2 || !(lanes.length || decks.length)) return undefined;
-  const mesh = new MeshBuilder();
-  const middle = groundMiddle(layout);
-  const length = lengthOf(line);
-  if (lanes.length) {
-    const centre = totalWidth(lanes) / 2 - middle;
-    const under = taken.map(({ from, to }): Stretch => [from, to]);
-    const stops = [...crossed, ...under];
-    const laid = planCourse(lanes, centre, line, joins, taken);
-    for (const run of parts(laid.run, under))
-      layStreet(mesh, {
-        layer: planLayer,
-        run,
-        course: laid.course,
-        perMetre: line.perMetre,
-        lanes,
-        centre,
-        gaps: { ground: crossed, paint: stops, bays: stops },
-        kerbed: !shouldered(lanes),
-        fast: shouldered(lanes),
-        painted: true,
-        length,
-      });
-    for (const piece of parts(laid.run, stops)) outline(mesh, piece, line.perMetre, laneOffsets(lanes, centre), laid.course);
-  }
-  for (const deck of decks) {
-    const at = middle + (deck.offset ?? 0);
-    const tubes = tubesOf(deck);
-    // A lid's tubes share their walls: one road wide under it.
-    const last = tubes[tubes.length - 1];
-    const spans = deck.form === "box" ? [{ ...tubes[0], width: last.from + last.width - tubes[0].from }] : tubes;
-    for (const { lanes: strips, from, width } of spans) {
-      const [left, right] = [at + from, at + from + width];
-      if (deck.form !== "bridge") {
-        const edges = orderOf(planLayer, "detail");
-        layTunnel(mesh, line, line.perMetre, [left, right], { fill: orderOf(planLayer, lanes.length ? "lines" : "ground"), edges, edge: "outline", portals: portals.map((end) => (end === "start" ? 0 : length)) });
-        continue;
-      }
-      layStreet(mesh, { layer: planLayer + 1, run: line, perMetre: line.perMetre, lanes: strips, centre: -left, gaps: noGaps, kerbed: false, fast: shouldered(strips), painted: true, length });
-      for (const edge of [left - 0.4, right]) band(mesh, orderOf(planLayer + 1, "detail"), line, line.perMetre, edge, edge + 0.4, "wall");
-      outline(mesh, line, line.perMetre, [{ from: left - 0.4, to: right + 0.4 }]);
-    }
-  }
-  return mesh.empty ? undefined : mesh.build(key);
-}
-const noGaps: Gaps = { ground: [], paint: [], bays: [] };
-/** A road for traffic alone, marked as one. */
-const shouldered = (lanes: readonly Lane[]) => lanes.some((lane) => lane.kind === "shoulder");
-/** How far to the right of the road's line the ground's middle lies: the line runs down the level with most traffic. */
-function groundMiddle(layout: SectionLayout) {
-  const main = mainDeck(layout);
-  return main ? -(main.offset ?? 0) : totalWidth(layout.lanes) / 2 - carriageCentre(layout.lanes);
-}
-/** How far to each side of the road's line a layout reaches, on all its levels, in metres. */
-export function layoutReach(layout: SectionLayout): [left: number, right: number] {
-  const middle = groundMiddle(layout);
-  const half = totalWidth(layout.lanes) / 2;
-  const spans = [...(half ? [[middle - half, middle + half]] : []), ...layout.decks.map((deck) => [middle + (deck.offset ?? 0) - deckReach(deck), middle + (deck.offset ?? 0) + deckReach(deck)])];
-  return [Math.min(...spans.map(([from]) => from)), Math.max(...spans.map(([, to]) => to))];
-}
-
-/** The same of its ground alone; none where it's all under the ground or over it. */
-export function groundReach(layout: SectionLayout): [left: number, right: number] | undefined {
-  const [middle, half] = [groundMiddle(layout), totalWidth(layout.lanes) / 2];
-  return half ? [middle - half, middle + half] : undefined;
-}
-
-/** Where other streets, of those read so far, cross a planned one. */
-export function planCrossings(points: readonly Point[], lanes: readonly Lane[], net: StreetNet): Stretch[] {
-  const strips = laneOffsets(lanes);
-  return strips.length ? net.crossing(groundLine(distinct(points)), Math.max(-strips[0].from, strips[strips.length - 1].to)) : [];
-}
-
-/** A section's planned layout and the stretch of its project's line it covers. */
-export type PlanStretch<S> = {
-  section: S;
-  line: Point[];
-  /** The ends of the stretch where the road goes under the ground or comes up. */
-  portals: ("start" | "end")[];
-  /** What lies along it on the ground beyond its ends, seen its way: what its strips are led into there. */
-  joins?: { start?: SectionLayout; end?: SectionLayout };
-};
-type Placed = { at?: Point; from?: Point; after?: Lane[]; afterDecks?: Deck[]; bearing?: number };
-
-/**
- * Which stretch of a project's line each section's planned layout covers
- * (`sectionStretches`), the line turned to run the way the section is
- * looked along. One without a planned layout leaves its stretch as it is. A
- * section not placed on the map covers the whole line when it's the only
- * one, else none.
- */
-export function planStretches<S extends Placed>(points: readonly Point[], sections: readonly S[]): PlanStretch<S>[] {
-  const latlng = distinct(points);
-  if (latlng.length < 2) return [];
-  const line = groundLine(latlng);
-  const under = (section: S | undefined) => {
-    const layout = section && layoutOf(section, "after");
-    const form = layout && mainDeck(layout)?.form;
-    return form === "bore" || form === "box";
-  };
-  const drawn = sections.filter((section) => layoutOf(section, "after"));
-  if (drawn.length === 1 && !drawn[0].at) return [{ section: drawn[0], line: latlng, portals: under(drawn[0]) ? ["start", "end"] : [] }];
-  const all = sectionStretches(line, sections);
-  return all.flatMap(({ section, dir, from, to }, i): PlanStretch<S>[] => {
-    if (!layoutOf(section, "after")) return [];
-    const piece = slice(line, from, to);
-    if (!piece) return [];
-    const stretch = piece.points.map(pointOf);
-    const [first, last] = under(section) ? [!under(all[i - 1]?.section), !under(all[i + 1]?.section)] : [false, false];
-    // Which way the line heads where the section's cut, not from end to end: it may bend right round.
-    const back = section.bearing !== undefined && opposed(bearingOf(dir), section.bearing);
-    if (back) stretch.reverse();
-    /** The one beyond, turned to be looked at as this one is. */
-    const beyond = (by: 1 | -1) => {
-      const next = all[i + by];
-      const layout = next && layoutOf(next.section, "after");
-      // Not from the open road to what's over a tunnel: a wall lies between.
-      if (!layout?.lanes.length || under(next.section) !== under(section)) return undefined;
-      const theirs = next.section.bearing !== undefined && opposed(bearingOf(next.dir), next.section.bearing);
-      return theirs === back ? layout : turnedLayout(layout);
-    };
-    const [start, end] = back ? [beyond(1), beyond(-1)] : [beyond(-1), beyond(1)];
-    return [{ section, ...((start || end) && { joins: { start, end } }), line: stretch, portals: [...((back ? last : first) ? (["start"] as const) : []), ...((back ? first : last) ? (["end"] as const) : [])] }];
-  });
+  for (const edge of [left - outlineWidth, right]) band(mesh, orderOf(planLayer, "outline"), line, line.perMetre, edge, edge + outlineWidth, "outline");
+  return mesh.build(key);
 }

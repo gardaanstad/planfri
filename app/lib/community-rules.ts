@@ -6,7 +6,7 @@ import {
   type Project,
   statusOrder,
 } from "./data";
-import { farthestRoad, islandRange, junctionControls, junctionForms, mostArms, mostJunctions, mostPoints, mostRoads, radiusRange } from "./junction";
+import * as drawing from "./map-drawing/model";
 import { deckForms, laneKinds, levelRange, mostDecks, mostTubes } from "./street";
 import { upgradeProject, withTimeline } from "./timeline";
 export const id = z.string().min(1).max(100);
@@ -124,6 +124,7 @@ const crossSection = z
     source: sourceUrl.optional(),
     osm: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     nvdb: z.literal(true).optional(),
+    drawn: z.literal(true).optional(),
   })
   .strict()
   .refine((section) => section.before || section.after || section.beforeDecks || section.afterDecks, "Et gatesnitt trenger felt, i dag eller planlagt.")
@@ -132,70 +133,53 @@ export const crossSections = z
   .array(crossSection)
   .max(12)
   .refine((sections) => new Set(sections.map((section) => section.id)).size === sections.length, "To gatesnitt har samme id.");
-/** One arm of an intersection (`JunctionArm` in lib/junction.ts). */
-const junctionArm = z
+/** A project's map drawing (`MapDrawing` in lib/map-drawing/model.ts), its keys in the order `cleanDrawing` has them. */
+const elementId = (letter: string) => z.string().regex(new RegExp(`^${letter}-[a-z0-9-]{1,40}$`));
+const drawnName = z.string().trim().min(1).max(120).optional();
+const plane = z.number().int().min(drawing.levels.min).max(drawing.levels.max);
+const metresIn = ({ min, max }: { min: number; max: number }) => z.number().finite().min(min).max(max);
+const compassed = z.number().finite().min(0).max(360);
+const uniqueIds = (all: readonly { id: string }[]) => new Set(all.map((one) => one.id)).size === all.length;
+const twice = "To elementer i karttegningen har samme id.";
+const drawnRoad = z
   .object({
-    id: z.string().regex(/^a-[a-z0-9-]{1,40}$/),
-    name: z.string().trim().min(1).max(120).optional(),
-    bearing: z.number().min(0).max(360),
-    lanes,
-    crossing: z.literal(true).optional(),
-    yields: z.literal(true).optional(),
-    turns: z.array(z.string().max(60).regex(/^([a-z_]+(;[a-z_]+)*)?$/)).max(12).optional(),
-  })
-  .strict();
-/** A road of an interchange (`JunctionRoad`), its points in metres from the middle. */
-const metresOff = z.number().min(-farthestRoad).max(farthestRoad);
-const junctionRoad = z
-  .object({
-    id: z.string().regex(/^r-[a-z0-9-]{1,40}$/),
-    name: z.string().trim().min(1).max(120).optional(),
-    line: z.array(z.tuple([metresOff, metresOff])).min(2).max(mostPoints),
-    lanes,
-    level: z.number().int().min(-2).max(2),
-    tunnel: z.literal(true).optional(),
+    id: elementId("r"),
+    name: drawnName,
+    kind: z.enum(drawing.roadKinds),
     ramp: z.literal(true).optional(),
+    line: z.array(point).min(2).max(drawing.mostPoints),
+    lanes,
+    section: elementId("x").optional(),
+    level: plane,
+    tunnel: z.enum(["bore", "box"]).optional(),
   })
   .strict();
-const junctionLayout = z
+const drawnArea = z.object({ id: elementId("f"), name: drawnName, surface: z.enum(drawing.surfaces), ring: z.array(point).min(3).max(drawing.mostCorners), over: z.literal(true).optional(), level: plane.optional() }).strict();
+const drawnLine = z
+  .object({ id: elementId("l"), kind: z.enum(drawing.lineKinds), line: z.array(point).min(2).max(drawing.mostCorners), width: metresIn(drawing.widthRange).optional(), every: metresIn(drawing.everyRange).optional(), level: plane.optional() })
+  .strict();
+const drawnThing = z.object({ id: elementId("t"), kind: z.enum(drawing.thingKinds), at: point, bearing: compassed.optional(), size: metresIn(drawing.sizeRange).optional(), level: plane.optional() }).strict();
+const drawingView = z.object({ id: elementId("v"), name: z.string().trim().min(1).max(80), at: point, reach: metresIn(drawing.reachRange) }).strict();
+/** One with nothing in it takes away the one there was. */
+export const mapDrawing = z
   .object({
-    form: z.enum(junctionForms),
-    control: z.enum(junctionControls),
-    radius: z.number().min(radiusRange.min).max(radiusRange.max),
-    island: z.number().min(islandRange.min).max(islandRange.max).optional(),
-    raised: z.literal(true).optional(),
-    arms: z
-      .array(junctionArm)
-      .max(mostArms)
-      .refine((arms) => new Set(arms.map((arm) => arm.id)).size === arms.length, "To armer har samme id."),
-    roads: z
-      .array(junctionRoad)
-      .min(1)
-      .max(mostRoads)
-      .refine((roads) => new Set(roads.map((road) => road.id)).size === roads.length, "To veier har samme id.")
+    roads: z.array(drawnRoad).max(drawing.mostRoads).refine(uniqueIds, twice),
+    areas: z.array(drawnArea).max(drawing.mostAreas).refine(uniqueIds, twice).optional(),
+    lines: z.array(drawnLine).max(drawing.mostLines).refine(uniqueIds, twice).optional(),
+    things: z.array(drawnThing).max(drawing.mostThings).refine(uniqueIds, twice).optional(),
+    views: z.array(drawingView).max(drawing.mostViews).refine(uniqueIds, twice).optional(),
+    gone: z
+      .array(z.object({ way: z.number().int().positive(), name: z.string().trim().min(1).max(200).optional() }).strict())
+      .max(drawing.mostGone)
       .optional(),
-  })
-  .strict()
-  .refine(({ form, arms, roads }) => (form === "interchange" ? Boolean(roads) && !arms.length : arms.length >= 2 && !roads), "Et kryss trenger minst to armer, et toplanskryss veier.");
-/** An intersection of a street project: today's layout and the planned one (`Junction`). */
-const junction = z
-  .object({
-    id: z.string().regex(/^k-[a-z0-9-]{1,40}$/),
-    name: z.string().trim().min(1).max(120).optional(),
-    at: point,
-    before: junctionLayout.optional(),
-    after: junctionLayout.optional(),
-    source: sourceUrl.optional(),
     osm: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    source: sourceUrl.optional(),
   })
   .strict()
-  .refine((one) => one.before || one.after, "Et kryss trenger en utforming, i dag eller planlagt.");
-export const junctions = z
-  .array(junction)
-  .max(mostJunctions)
-  .refine((all) => new Set(all.map((one) => one.id)).size === all.length, "To kryss har samme id.");
+  .refine((all) => drawing.placesIn(all).length <= drawing.mostPointsInAll, "Karttegningen har for mange punkter.");
 /** The plans that fund or start it, by name, each once. */
 export const plans = z.array(z.string().trim().min(2).max(120)).max(20);
+/** What it doesn't know is dropped, not refused: a page opened before a deploy may send what's since gone, as `junctions`. */
 export const projectFields = z.object({
   id,
   title: z.string().trim().min(3).max(160),
@@ -244,7 +228,7 @@ export const projectFields = z.object({
   budgetEstimates: budgetEstimates.optional(),
   yearEstimates: yearEstimates.optional(),
   crossSections: crossSections.optional(),
-  junctions: junctions.optional(),
+  mapDrawing: mapDrawing.optional(),
   updates: z
     .array(
       z.object({

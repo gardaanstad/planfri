@@ -4,7 +4,7 @@
  * projects (map-project-layer.ts), OpenStreetMap's candidates (map-osm.ts),
  * the transit network (transit-pointer.ts), then the streets
  * (street-layer.ts). On a drawing map, its editor takes the presses
- * (map-editor.ts).
+ * (map-editor.ts), or a map drawing drawn on it (element-tools.ts).
  */
 import type { DrawingEditor } from "./map-editor";
 import type { OsmCandidates } from "./map-osm";
@@ -104,8 +104,8 @@ export function mapPointer(
       // Groups, a vehicle's card and the drawing's handles take their own.
       if (event.target !== canvas) return;
       const { projects, candidates, transit, streets, editor } = answering();
-      // Drawing, a press draws, or takes the line from OpenStreetMap under it.
-      if (editor !== undefined) return editor?.click(at, event.altKey);
+      // Drawing, a press draws, or takes the line from OpenStreetMap under it; while a map drawing is drawn on it, it's that one's.
+      if (editor !== undefined) return streets?.press(at) ? undefined : editor?.click(at, event.altKey);
       const hit = projects?.pointer.at(at);
       const line = hit ? null : candidates?.pointer.at(at);
       if (hit) projects?.pointer.press(hit);

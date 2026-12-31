@@ -5,7 +5,9 @@
  * draws a road where streets come in and deepens to a pale asphalt as the
  * map nears it, for its lines to be seen on; sidewalks are the base map's
  * paving, what grows its parks. Cycle and bus lanes keep their hue, but so
- * little of it that a project's colour is the only strong one in sight.
+ * little of it that a project's colour is the only strong one in sight, but
+ * for the thin yellow lines between a road's two ways, which a paler yellow
+ * lost in the grey.
  *
  * A planned layout is painted alike, its project's outline telling it from
  * what's there today; a cross-section keeps the streets' full colours
@@ -19,11 +21,13 @@ export const deepens = { from: streetZoom.from, to: 17 };
 
 type Paints = Record<StreetPaint, string>;
 const { light, dark } = palettes;
+/** The statuses' own colours, in both tones. */
+const plans = Object.fromEntries((["proposed", "planned", "construction", "completed"] as const).map((status) => [`plan-${status}`, streetPalette.light[`plan-${status}`]])) as Pick<Paints, "plan-proposed" | "plan-planned" | "plan-construction" | "plan-completed">;
 /** Close in, from `deepens.to`. */
 const near: Record<StreetTone, Paints> = {
   light: {
     walk: "#fefdfb",
-    plaza: "#f6f1e7",
+    plaza: "#f1e9d9",
     path: "#f3eee2",
     edge: "#e2dfd6",
     green: light.park,
@@ -44,7 +48,7 @@ const near: Record<StreetTone, Paints> = {
     kerb: "#bbb8ae",
     step: "#d9d5ca",
     line: "#ffffff",
-    centre: "#e8c35c",
+    centre: "#f4ba00",
     rail: "#9ea29f",
     zebra: "#ffffff",
     tree: "#b4cba0",
@@ -54,11 +58,27 @@ const near: Record<StreetTone, Paints> = {
     tunnel: "#8d928e",
     mouth: streetPalette.light.mouth,
     portal: "#a5a8a2",
+    water: light.water,
+    shore: light.shore,
+    building: light.building[0],
+    "building-edge": light.buildingEdge,
+    gravel: "#ece6d9",
+    sand: light.sand,
+    planting: "#c9dbb9",
+    hedge: "#a3bf8d",
+    wood: "#c9b698",
+    metal: "#989e9a",
+    glass: "#d6e2e4",
+    vehicle: "#fbfbfa",
+    window: "#a9b3b5",
+    "stop-light": "#d88d80",
+    "go-light": "#8fbb97",
     outline: "#1f5a43",
+    ...plans,
   },
   dark: {
     walk: "#2a2f2c",
-    plaza: "#2b2c27",
+    plaza: "#33332c",
     path: "#24291f",
     edge: "#2b2f2c",
     green: dark.park,
@@ -79,7 +99,7 @@ const near: Record<StreetTone, Paints> = {
     kerb: "#535954",
     step: "#3a3e3a",
     line: "#7d837e",
-    centre: "#8a7235",
+    centre: "#d9ae1e",
     rail: "#5f6561",
     zebra: "#7d837e",
     tree: "#263a2a",
@@ -89,7 +109,23 @@ const near: Record<StreetTone, Paints> = {
     tunnel: "#565c58",
     mouth: streetPalette.dark.mouth,
     portal: "#565c58",
+    water: dark.water,
+    shore: dark.shore,
+    building: dark.building[0],
+    "building-edge": dark.buildingEdge,
+    gravel: "#2e2f29",
+    sand: "#2f2b1f",
+    planting: "#1e3023",
+    hedge: "#2b4430",
+    wood: "#5a4c39",
+    metal: "#6f7672",
+    glass: "#2c383b",
+    vehicle: "#59605c",
+    window: "#262c2c",
+    "stop-light": "#7d4139",
+    "go-light": "#3e6047",
     outline: "#5fb38c",
+    ...plans,
   },
 };
 /** The colours close in, for the map's legend. */

@@ -11,6 +11,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type Status, statuses } from "../lib/data";
 import type { ListProject, Point } from "../lib/data";
 import { isLongDone, isUncertain, isYetToCome } from "../lib/time-travel";
+import { metresPerWorld } from "../lib/street-line";
 import type { TransitTone } from "../lib/transit-look";
 import { loadSections } from "../lib/transit-sections";
 import type { GlMap } from "./gl-map/gl-map";
@@ -19,7 +20,7 @@ import type { ProjectTitle, TransitHeard } from "./gl-map/transit/layer";
 import { constructionFeature, lineUnder, type NamesShown, namesShown, stationUnder, transitNetwork, transitSpeeds } from "./gl-transit";
 import type { TransitLayer } from "./map-api";
 import { drawnOf } from "./map-projects";
-import { statusInk } from "./native-shapes";
+import { lineOf, statusInk } from "./native-shapes";
 import { pointOf } from "./map-view";
 import { moveClear, type TransitPointer, transitPointer } from "./transit-pointer";
 import type { showVehicles } from "./transit-vehicles";
@@ -89,7 +90,7 @@ function titlesOf(shown: readonly ListProject[], tone: TransitTone) {
   const names = shown
     .filter((project) => !project.programme && !isUncertain(project))
     .map((project, index): ProjectTitle => {
-      const { from, name, at } = titleOf(project);
+      const { from, name, at, across } = titleOf(project);
       return {
         id: firstTitle + index,
         stop: "",
@@ -102,21 +103,24 @@ function titlesOf(shown: readonly ListProject[], tone: TransitTone) {
         bearing: 0,
         x: at[0],
         y: at[1],
-        title: { ink: statusInk[tone][project.status], room: 13, first: titled[project.status].first },
+        title: { ink: statusInk[tone][project.status], room: 13, first: titled[project.status].first, ...(across && { across }) },
         project: project.id,
       };
     });
   return names.length ? { of: `${names.length} ${tone} ${hashOf(names.map(({ project, title }) => `${project}${title!.ink}`).join())}`, names } : null;
 }
 /** What of a name is the project's own: from when it shows, how it's written, and where. */
-const own = new WeakMap<ListProject, { from: number; name: string; at: readonly [number, number] }>();
+const own = new WeakMap<ListProject, { from: number; name: string; at: readonly [number, number]; across?: number }>();
+/** How broad a road and a street are about where they're drawn to scale, sidewalks and outline with them, for the name to stand clear of it, in metres. */
+const [roadAcross, streetAcross] = [26, 20];
 function titleOf(project: ListProject) {
   let title = own.get(project);
   if (!title) {
     const { anchor, box, kind } = drawnOf(project);
     const { from } = titled[project.status];
+    const line = lineOf(project);
     const length = box && kind === "line" ? Math.max(box[2] - box[0], box[3] - box[1]) : 0;
-    own.set(project, (title = { from: length ? Math.max(8, Math.min(from, Math.ceil(Math.log2(120 / length) * 2) / 2)) : from, name: nameOf(project.title), at: anchor }));
+    own.set(project, (title = { from: length ? Math.max(8, Math.min(from, Math.ceil(Math.log2(120 / length) * 2) / 2)) : from, name: nameOf(project.title), at: anchor, ...(kind === "line" && line.is === "road" && { across: (line.of === "main" ? roadAcross : streetAcross) / metresPerWorld(project.geometry[0][0]) }) }));
   }
   return title;
 }

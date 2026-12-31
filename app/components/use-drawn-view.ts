@@ -1,7 +1,7 @@
 "use client";
 /**
  * The map a project is drawn on (drawing-map.tsx) brought to what's edited
- * of its street: a section's cut, an intersection. Each part once, as it's
+ * of its street: a section's cut, a drawn road. Each part once, as it's
  * chosen, added or first worked on, and not where it's well in view already;
  * panned along as its place is moved; and whenever it's asked for. Never
  * under a hand on the map, nor as one only tabs through the fields.

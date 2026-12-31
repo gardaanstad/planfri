@@ -6,80 +6,43 @@
  * on. With all that lays out a street: loaded once there's any of it, or
  * once the streets are there to be pressed (gl-streets.ts, map-streets.ts).
  */
-import { useEffect, useMemo, useRef } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./street-marks.css";
-import { type Point, type Status, statuses } from "../lib/data";
-import { type SectionLayout, kindLabel, lanesText, layoutOf, sectionLetter, turned } from "../lib/street";
-import type { StreetMesh } from "../lib/street-draw";
-import type { JunctionLayout } from "../lib/junction";
-import { directionOf, junctionMesh, reachOf, widestGap } from "../lib/junction-geometry";
-import { type PlanStretch, type PlanTaken, layoutReach, outlineMesh, planCrossings, planMesh, planStretches, type StreetLine } from "../lib/street-geometry";
+import type { Point } from "../lib/data";
+import { kindLabel, lanesText, layoutOf, sectionLetter } from "../lib/street";
+import { holds, outlineMesh, type StreetLine } from "../lib/street-geometry";
+import { layoutReach } from "../lib/street-joint";
+import { planStretches } from "../lib/street-plan";
 import { groundOf, meetsBox, runsAlong } from "../lib/street-along";
-import { offLine } from "../lib/line-redrawn";
-import { type GroundLine, type W, bearingOf, bearingsApart, distinct, groundLine, lengthOf, metresPerWorld, nearest, placeAt, pointOf, sectionStretches, worldOf } from "../lib/street-line";
+import { type GroundLine, type W, bearingOf, distinct, groundLine, metresPerWorld, nearest, placeAt, pointOf, sectionStretches, worldOf } from "../lib/street-line";
 import { streetZoom } from "../lib/street-look";
-import { layings } from "../lib/street-replaced";
+import { type DrawnRoad } from "../lib/map-drawing/model";
+import { edgesOf } from "../lib/map-drawing/lines";
+import { sharedGround } from "../lib/map-drawing/over-sections";
+import { layings, tracing } from "../lib/street-replaced";
 import { type MarkMove, type OpenStreet, type StreetMark, moveMark, pressMark } from "../lib/street-view";
+import { lazyPart } from "./lazy-part";
 import type { StreetPicked, StreetPlan } from "./map-api";
 import type { MapSurface } from "./map-surface";
+import { drawnCorners, extentOfPlan, usePlanDrawings, usePlansNear } from "./plan-drawings";
 import { mapTooltip } from "./map-tooltip";
 import type { XY } from "./map-view";
-import { streetSource } from "./street-source";
+import { StreetOverlay } from "./street-overlay";
+import { type StreetView, streetSource } from "./street-source";
 import { type LaidOut, type StreetsOn, viewOn } from "./street-view-layer";
 import { streetWays } from "./street-ways";
 
 const noPlans: StreetPlan[] = [];
+const noneTraced: NonNullable<StreetsOn["streets"]["traced"]> = [];
+/** How far to each side of its line a street that's outlined is its project's to press, in metres. */
+const tracedReach = 9;
+/** The zoom the outline of a street takes over from the project's line: half way in as the streets fade in. */
+const tracedFrom = (streetZoom.from + streetZoom.whole) / 2;
 
 /** The zoom streets answer the pointer from: where their lanes can be told apart. Further out a press is the map's. */
 const answersFrom = 16.5;
 /** How long the pointer rests on a street before it's named, in milliseconds. */
 const restFor = 350;
-
-/** A plan's mesh, made again only as the plan changes, or as more streets that cross it are read. */
-const plansMade = new Map<string, { signature: string; mesh: StreetMesh | undefined }>();
-type Stretch = Pick<PlanStretch<unknown>, "line" | "portals" | "joins"> & { key: string; status?: Status; layout: SectionLayout };
-type PlannedJunction = { key: string; status?: Status; at: Point; layout: JunctionLayout };
-function made(key: string, status: Status | undefined, of: unknown, make: () => StreetMesh | undefined) {
-  const signature = JSON.stringify([status, of]);
-  const before = plansMade.get(key);
-  if (before?.signature === signature) return before.mesh;
-  const plain = make();
-  const mesh = plain && status ? { ...plain, outline: statuses[status].color } : plain;
-  plansMade.set(key, { signature, mesh });
-  // Kept for a few dozen plans at most.
-  if (plansMade.size > 64) plansMade.delete(plansMade.keys().next().value!);
-  return mesh;
-}
-function stretchMesh({ key, status, line, layout, portals, joins }: Stretch, places: readonly W[], junctions: readonly PlannedJunction[]) {
-  const round = { crossed: planCrossings(line, layout.lanes, streetWays.netRound(places, placesApart)), portals, joins, taken: junctionsOn(line, junctions) };
-  return made(key, status, [line, layout, round], () => planMesh(`plan:${key}`, line, layout, round));
-}
-/** Places along a line, this many metres apart at most: close enough that no tile of streets it passes is missed, as one knows them some way past its edge, nor any street that crosses it. */
-const placesApart = 120;
-function placesAlong(points: readonly Point[]): W[] {
-  const line = groundLine(distinct(points));
-  const count = Math.max(1, Math.ceil(lengthOf(line) / placesApart));
-  return Array.from({ length: count + 1 }, (_, i) => placeAt(line, (lengthOf(line) * i) / count).at);
-}
-/** The stretches of a planned street its junctions are drawn over, arms and all, with the arm it goes on in at each end. */
-function junctionsOn(points: readonly Point[], junctions: readonly PlannedJunction[]) {
-  const line = groundLine(points);
-  return junctions.flatMap(({ at, layout }): PlanTaken[] => {
-    if (layout.form === "interchange") return [];
-    const { along, beyond, distance } = nearest(line, worldOf(at));
-    if (distance > beyond + 12) return [];
-    const middle = along ? along + beyond : -beyond;
-    const reach = reachOf(layout);
-    const armAt = (place: number, turn: number) => {
-      const bearing = bearingOf(placeAt(line, place).dir) + turn;
-      const arm = layout.arms.find((one) => bearingsApart(one.bearing, bearing) < 30);
-      return arm && (turn ? turned(arm.lanes) : arm.lanes);
-    };
-    // A hand's breadth in under its arms, so no gap shows between.
-    return [{ from: middle - reach + 0.3, to: middle + reach - 0.3, before: armAt(middle - reach, 180), after: armAt(middle + reach, 0) }];
-  });
-}
-const plannedMesh = ({ key, status, at, layout }: PlannedJunction) => made(key, status, [at, layout], () => junctionMesh(`plan:${key}`, at, layout));
 
 /** A street's name in a tooltip: its own, or what its first strip is, and its lanes. How wide it is, its section says, sidewalks drawn beside it and all. */
 function streetTooltip(line: StreetLine) {
@@ -99,8 +62,34 @@ function streetTooltip(line: StreetLine) {
   return tooltip;
 }
 
+/** What a project's map drawing is drawn on the map with, for the few who do. */
+const toolsCode = lazyPart(() => import("./element-tools"));
+const ElementTools = toolsCode.component((code) => code.ElementTools);
+
+/** Whether a place (world pixels) lies on a drawn road, over the ground or under it, on the street laid along the project's line or on a surface drawn: what a press opens its project from. */
+function onRoads(roads: readonly DrawnRoad[], laid?: { line: readonly Point[]; reach: number }, surfaces: readonly W[][] = []) {
+  const along = laid && groundLine(distinct(laid.line));
+  const all = roads.flatMap(({ line: points, lanes }) => {
+    if (points.length < 2) return [];
+    const line = groundLine(points);
+    const [left, right] = edgesOf(lanes);
+    const reach = Math.max(-left, right) * line.perMetre;
+    const [xs, ys] = [line.points.map(([x]) => x), line.points.map(([, y]) => y)];
+    return [{ line, left, right, box: [Math.min(...xs) - reach, Math.min(...ys) - reach, Math.max(...xs) + reach, Math.max(...ys) + reach] }];
+  });
+  return ([x, y]: W) =>
+    Boolean(along && nearest(along, [x, y]).distance <= laid!.reach) ||
+    surfaces.some((ring) => holds(ring, [x, y])) ||
+    all.some(({ line, left, right, box }) => {
+      if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
+      const { offset, beyond } = nearest(line, [x, y]);
+      return !beyond && offset >= left && offset <= right;
+    });
+}
+
 /** They're drawn, marked and pressed on a map; on the page there's nothing. */
-export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layOut }: StreetsOn) {
+export function StreetParts(on: StreetsOn) {
+  const { sink, surfaceOf, pointerRef, streets, active, layOut } = on;
   const said = { onPress: streets.onPress, onPlansInView: streets.onPlansInView, projects: streets.projects, active, layOut };
   const handlers = useRef(said);
   useEffect(() => {
@@ -110,69 +99,93 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
   useEffect(() => {
     getSurface.current = surfaceOf;
   });
+  const stableSurface = useCallback(() => getSurface.current(), []);
   const { lanes } = streets;
 
-  // Planned layouts, each laid along its line, and the intersections over
-  // them, whenever there are any.
+  // Planned layouts, each laid along its line, whenever there are any.
   // Their projects' own lines step aside while they show close in, and the
   // open project's for its street as it is today, once that's there; so do
   // other projects' lines that run along the open one's, which would lie
   // over its lanes.
   const open = streets.open;
-  // In its status's colour as the others are; in the accent on the map it's drawn on, which has no other projects.
-  const status = open && streets.projects?.find(({ id }) => id === open.projectId)?.status;
+  const drawsRoads = Boolean(streets.edited);
+  // In its status's colour as the others are; in the accent on the map it's drawn on, which has no other projects, unless its roads are drawn.
+  const status = open && (open.status ?? streets.projects?.find(({ id }) => id === open.projectId)?.status);
   const others = streets.planned === false ? noPlans : streets.plans;
-  const plans = useMemo((): StreetPlan[] => [...(open?.side === "after" ? [{ ...open, status }] : []), ...others], [open, status, others]);
-  const plansKey = JSON.stringify(
-    plans.map(({ projectId, title, status, line, sections, junctions }) => [
-      projectId,
-      title,
-      status,
-      line,
-      sections.map(({ id, at, bearing, from, after, afterDecks }) => [id, at, bearing, from, after, afterDecks]),
-      junctions.map(({ id, at, after }) => [id, at, after]),
-    ]),
+  const stated = useMemo((): StreetPlan[] => [...(open?.side === "after" || (open && drawsRoads) ? [{ ...open, status }] : []), ...others], [open, drawsRoads, status, others]);
+  const nearby = usePlansNear(stated, open?.projectId, stableSurface, Boolean(sink));
+  const plans = usePlanDrawings(nearby, stableSurface, Boolean(sink));
+  const plansKey = useMemo(
+    () =>
+      JSON.stringify(
+        plans.map(({ projectId, title, status, line, sections, drawing }) => [
+          projectId,
+          title,
+          status,
+          line,
+          sections.map(({ id, at, bearing, from, after, afterDecks }) => [id, at, bearing, from, after, afterDecks]),
+          drawing && [drawing.roads, drawing.areas, drawing.lines, drawing.things, drawing.gone],
+        ]),
+      ),
+    [plans],
   );
   const plansRef = useRef(plans);
   useEffect(() => {
     plansRef.current = plans;
   });
+  // Laid over the tiles, which take over what's drawn as they're made (street-overlay.ts).
+  const overlay = useRef<StreetOverlay | null>(null);
+  useEffect(() => {
+    if (!sink) return;
+    overlay.current = new StreetOverlay((meshes) => sink.set("plan", meshes), lanes);
+    return () => {
+      overlay.current = null;
+      sink.set("plan", []);
+    };
+  }, [sink, lanes]);
+  useEffect(() => {
+    const laid = overlay.current;
+    const surface = sink ? getSurface.current() : null;
+    if (!laid || !surface) return;
+    laid.aim(
+      plansRef.current.map(({ projectId, status, line, sections, drawing }) => {
+        const { stretches, ...drawn } = sharedGround(line, sections, drawing);
+        return { projectId, status, ...drawn, stretches: stretches.map(({ section, ...stretch }) => ({ ...stretch, key: `${projectId}:${section.id}` })) };
+      }),
+    );
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      clearTimeout(waiting);
+      const left = lanes ? streetSource.settlesIn(viewOn(surface)) : 0;
+      if (!left) laid.settle();
+      else if (left < Infinity) waiting = setTimeout(look, left);
+      laid.put();
+    };
+    // Once the streets have heard of the plans too.
+    waiting = setTimeout(look);
+    const stop = streetSource.subscribe(look);
+    return () => {
+      clearTimeout(waiting);
+      stop();
+    };
+  }, [sink, lanes, plansKey]);
   const own = open?.projectId;
   const ownKey = JSON.stringify(open?.line ?? []);
   const projects = streets.projects;
+  const traced = streets.traced ?? noneTraced;
   useEffect(() => {
     const surface = sink ? getSurface.current() : null;
-    if (!sink || !surface || (plansKey === "[]" && !own)) return;
-    const stretches = plansRef.current.flatMap(({ projectId, status, line, sections }) =>
-      planStretches(line, sections).map(({ section, ...stretch }): Stretch => ({ ...stretch, status, key: `${projectId}:${section.id}`, layout: layoutOf(section, "after")! })),
-    );
-    const junctions = plansRef.current.flatMap(({ projectId, status, junctions }) =>
-      junctions.flatMap(({ id, at, after }): PlannedJunction[] => (after ? [{ key: `${projectId}:${id}`, status, at, layout: after }] : [])),
-    );
-    // Those unchanged keep their meshes, uploaded once. A stretch is laid
-    // out again only as streets that may cross it come, and with the lanes
-    // of all of Norway's plans, not before the map is by it.
-    let read = -1;
-    const along = stretches.map((stretch) => ({ stretch, places: placesAlong(stretch.line), round: null as string | null, mesh: undefined as StreetMesh | undefined }));
-    const lay = () => {
-      if (!(stretches.length + junctions.length) || read === streetSource.read) return;
-      let changed = read < 0;
-      read = streetSource.read;
-      for (const one of along) {
-        const round = streetWays.comeRound(one.places);
-        if (round === one.round || (lanes && !round && !one.mesh)) continue;
-        changed = true;
-        one.round = round;
-        one.mesh = stretchMesh(one.stretch, one.places, junctions);
-      }
-      if (changed) sink.set("plan", [...along.flatMap(({ mesh }) => mesh ?? []), ...junctions.flatMap((one) => plannedMesh(one) ?? [])]);
-    };
-    // A line planned at its junctions alone shows between them.
-    const planned = plansRef.current.flatMap(({ projectId, line, sections }): [string, number][] => {
-      const layouts = sections.flatMap((section) => layoutOf(section, "after") ?? []);
-      return layouts.length && line.length ? [[projectId, Math.max(...layouts.flatMap(layoutReach).map(Math.abs)) / metresPerWorld(line[0][0])]] : [];
+    if (!sink || !surface || (plansKey === "[]" && !own && !traced.length)) return;
+    const planned = plansRef.current.flatMap(({ projectId, line, sections, drawing }): [string, number | ((at: W) => boolean)][] => {
+      const layouts = line.length ? sections.flatMap((section) => layoutOf(section, "after") ?? []) : [];
+      const reach = layouts.length ? Math.max(...layouts.flatMap(layoutReach).map(Math.abs)) : 0;
+      if (!drawing) return reach ? [[projectId, reach / metresPerWorld(line[0][0])]] : [];
+      // An area gives way to the squares and lawns drawn in it.
+      const surfaces = line.length ? [] : (drawing.areas ?? []).map(({ ring }) => ring.map(worldOf));
+      return drawing.roads.length || reach || surfaces.length ? [[projectId, onRoads(drawing.roads, reach ? { line, reach } : undefined, surfaces)]] : [];
     });
-    const laid = stretches.filter(({ key, layout }) => own && key.startsWith(`${own}:`) && layout.lanes.length).map(({ line }) => groundOf(line));
+    const laid = plansRef.current.flatMap(({ projectId, line, sections }) => (projectId === own ? planStretches(line, sections).flatMap(({ layout, line }) => (layout.lanes.length ? [groundOf(line)] : [])) : []));
+    const tracedHere = traced.map(({ id, line }) => [id, tracedReach / metresPerWorld(line[0][0])] as const);
     const ownLine = JSON.parse(ownKey) as Point[];
     /** Those along the streets laid out in view, as the map last came to rest. */
     let beside: string[] = [];
@@ -188,8 +201,9 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     const step = () => {
       const close = surface.zoom() >= streetZoom.whole;
       const today = close && own && lanes && streetSource.drawsIn(viewOn(surface));
-      const ids: LaidOut = new Map<string, number | "beside">([...(close && own ? beside.map((id) => [id, "beside"] as const) : []), ...(today ? [[own, 0] as const] : []), ...(close ? planned : [])]);
-      const now = [...ids].join(" ");
+      const outlined = traced.length > 0 && lanes && surface.zoom() >= tracedFrom && streetSource.drawsIn(viewOn(surface));
+      const ids: LaidOut = new Map<string, number | "beside" | ((at: W) => boolean)>([...(close && own ? beside.map((id) => [id, "beside"] as const) : []), ...(today ? [[own, 0] as const] : []), ...(outlined ? tracedHere : []), ...(close ? planned : [])]);
+      const now = [...ids.keys()].map((id) => `${id} ${typeof ids.get(id)}`).join(" ");
       if (now === aside) return;
       aside = now;
       handlers.current.layOut(ids);
@@ -198,22 +212,17 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
       lookBeside();
       step();
     };
-    lay();
     rest();
-    const stop = streetSource.subscribe(() => {
-      lay();
-      step();
-    });
+    const stop = streetSource.subscribe(step);
     surface.on("move", step);
     surface.on("moveend", rest);
     return () => {
       stop();
       surface.off("move", step);
       surface.off("moveend", rest);
-      sink.set("plan", []);
       if (aside) handlers.current.layOut(new Map());
     };
-  }, [sink, plansKey, own, ownKey, lanes, projects]);
+  }, [sink, plansKey, own, ownKey, lanes, projects, traced]);
 
   // Whether any plan lies in view, drawn or not, where someone asks.
   const asked = Boolean(streets.onPlansInView);
@@ -221,13 +230,19 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
   useEffect(() => {
     const surface = sink ? getSurface.current() : null;
     if (!surface || !active || !asked) return;
-    const places = [...(open ? [open] : []), ...all].flatMap(({ line, sections, junctions }) => [
-      ...planStretches(line, sections).map(({ line }) => groundOf(line).points),
-      ...junctions.flatMap(({ at, after }) => (after ? [[worldOf(at)]] : [])),
-    ]);
+    const placesOf = ({ line, sections, drawing, drawn }: StreetPlan) =>
+      [...planStretches(line, sections).map(({ line }) => groundOf(line).points), ...(drawing ? [...drawing.roads.map(({ line }) => line.map(worldOf)), ...(drawing.areas ?? []).map(({ ring }) => ring.map(worldOf)), ...(drawing.lines ?? []).map(({ line }) => line.map(worldOf)), ...(drawing.things ?? []).map(({ at }) => [worldOf(at)])] : []), ...(drawn ? [drawnCorners(drawn)] : [])];
+    // Laid out only once the view's where it lies.
+    const known = new Map<StreetPlan, readonly (readonly W[])[]>();
+    const plans = [...(open ? [open] : []), ...all].map((plan) => ({ plan, extent: plan.drawing ? undefined : extentOfPlan(plan) }));
+    const inView = ({ plan, extent }: (typeof plans)[number], box: StreetView["box"]) => {
+      if (extent && !(extent[0] < box[2] && extent[2] > box[0] && extent[1] < box[3] && extent[3] > box[1])) return false;
+      if (!known.has(plan)) known.set(plan, placesOf(plan));
+      return known.get(plan)!.some((points) => meetsBox(points, box));
+    };
     const look = () => {
       const { zoom, box } = viewOn(surface);
-      handlers.current.onPlansInView?.(zoom < streetZoom.from ? undefined : places.some((points) => meetsBox(points, box)));
+      handlers.current.onPlansInView?.(zoom < streetZoom.from ? undefined : plans.some((one) => inView(one, box)));
     };
     look();
     surface.on("moveend", look);
@@ -238,13 +253,12 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     };
   }, [sink, active, asked, open, all]);
 
-  // Today's streets without what the plans take the place of, while they show.
+  // Today's streets without what the plans take the place of, while they show; a change goes from the one to the other, not by way of today's.
+  const [shownAs] = useState(() => Symbol("plans"));
   useEffect(() => {
-    if (!sink || !lanes || plansKey === "[]") return;
-    const id = Symbol("plans");
-    streetWays.replace(id, plansRef.current.flatMap(layings));
-    return () => streetWays.replace(id, null);
-  }, [sink, lanes, plansKey]);
+    if (sink && lanes) streetWays.replace(shownAs, plansKey === "[]" && !traced.length ? null : [...plansRef.current.flatMap(layings), ...traced.map(tracing)]);
+  }, [sink, lanes, plansKey, traced, shownAs]);
+  useEffect(() => (sink && lanes ? () => streetWays.replace(shownAs, null) : undefined), [sink, lanes, shownAs]);
 
   // The picked way outlined, or the plan laid out where it was picked.
   const picked = streets.picked ?? null;
@@ -266,10 +280,11 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     };
   }, [sink, picked]);
 
-  // Where sections are cut, intersections lie, and one could be added.
-  const marks = useMemo(() => ({ cuts: [...(open ? cutsOf(open) : []), ...(picked ? [pickedCut(picked)] : [])], spots: open ? spotsOf(open) : [], takeovers: open ? takeoversOf(open) : [] }), [open, picked]);
+  // Where sections are cut, none while its roads are drawn there.
+  const marked = drawsRoads ? undefined : open;
+  const marks = useMemo(() => ({ cuts: [...(marked ? cutsOf(marked) : []), ...(picked ? [pickedCut(picked)] : [])], takeovers: marked ? takeoversOf(marked) : [] }), [marked, picked]);
   const marksKey = JSON.stringify(marks);
-  // Where it's edited they're dragged along the line, or freely where there's none.
+  // Where it's edited they're dragged along the line.
   const movable = Boolean(streets.movable);
   const along = useRef(open?.line);
   useEffect(() => {
@@ -280,7 +295,7 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
   useEffect(() => {
     const surface = sink ? getSurface.current() : null;
     if (!sink || !surface || !active) return;
-    const { cuts, spots, takeovers } = JSON.parse(marksKey) as { cuts: StreetCut[]; spots: StreetSpot[]; takeovers: StreetTakeover[] };
+    const { cuts, takeovers } = JSON.parse(marksKey) as { cuts: StreetCut[]; takeovers: StreetTakeover[] };
     const slides: Slides | undefined = movable ? (holds, mark, at) => slideAlong(surface, holds, { mark, at, line: () => along.current ?? [] }) : undefined;
     const next = new Map<string, StreetMarkDrawn>();
     const keep = <T,>(key: string, of: T, make: (surface: MapSurface, of: T, slides?: Slides) => StreetMarkDrawn<T>) => {
@@ -291,7 +306,6 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
     // Only pulled, so there where it's edited.
     if (slides) for (const one of takeovers) keep(`takeover ${one.mark.id}`, one, takeoverMark);
     for (const cut of cuts) keep(`cut ${cut.key}`, cut, cutMark);
-    for (const spot of spots) keep(`${spot.mark.kind} ${spot.mark.id}`, spot, spotMark);
     for (const [key, mark] of put.current) if (!next.has(key)) mark.remove();
     put.current = next;
   }, [sink, active, movable, marksKey]);
@@ -404,7 +418,7 @@ export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layO
       over(false);
     };
   }, [sink, active, pressed, pointerRef]);
-  return null;
+  return streets.edited && sink && active ? createElement(ElementTools, on) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -552,81 +566,6 @@ function pressable(chip: HTMLElement, mark: StreetMark) {
     event.stopPropagation();
     pressMark(mark);
   });
-}
-
-/** An intersection of an open project's by its number, clear of what's drawn there; or a plus where one is offered. */
-type StreetSpot = {
-  at: Point;
-  /** How far off its middle, in metres east and south. */
-  off: XY;
-  /** Its number; none where it's offered. */
-  label?: string;
-  current: boolean;
-  mark: StreetMark;
-  /** Placed by hand, not lying where OpenStreetMap has it: dragged, where the street's edited. */
-  loose?: boolean;
-};
-const spotsOf = ({ projectId, junctions, junction: current, side, offers, offered, line }: OpenStreet): StreetSpot[] => [
-  ...junctions.map(({ id, at, before, after, osm }, index): StreetSpot => {
-    // In the block with most room, past the corner's sidewalk.
-    const layout = side === "after" ? (after ?? before) : (before ?? after);
-    const [x, y] = directionOf(widestGap(layout?.arms ?? []));
-    const out = layout ? (layout.form === "roundabout" ? (layout.island ?? 8) + 14 : layout.form === "interchange" ? 34 : layout.radius + 12) : 0;
-    return { at, off: [x * out, y * out], label: String(index + 1), current: index === current && !offLine(line, { at, before, after }), loose: !osm, mark: { projectId, kind: "junction", id } };
-  }),
-  ...offers.map(({ id, at }): StreetSpot => ({ at, off: [0, 0], current: id === offered, mark: { projectId, kind: "offer", id } })),
-];
-
-/** The zoom an offered one shows from: where a street's junctions stand clear of each other. */
-const offersFrom = 14;
-function spotMark(surface: MapSurface, spot: StreetSpot, slides?: Slides): StreetMarkDrawn<StreetSpot> {
-  const root = document.createElement("div");
-  root.className = "street-cut";
-  root.setAttribute("aria-hidden", "true");
-  const chip = document.createElement("span");
-  const { mark } = spot;
-  root.dataset.streetSpot = mark.kind;
-  if (slides && spot.loose) slides([chip], mark, () => spot.at);
-  pressable(chip, mark);
-  root.append(chip);
-  const marker = surface.marker(root);
-  const dress = () => {
-    const { at, label, current } = spot;
-    root.dataset.current = current ? "true" : "false";
-    chip.className = label
-      ? `street-cut-chip absolute flex size-5 items-center justify-center rounded-md border border-border bg-surface text-2xs font-semibold hover:bg-surface-muted hover:text-ink ${current ? "text-ink" : "text-muted"}`
-      : `street-cut-chip absolute flex size-7 items-center justify-center rounded-full border text-base leading-none font-medium shadow-control hover:border-accent hover:bg-accent hover:text-surface ${current ? "border-accent bg-accent text-surface" : "border-border bg-surface text-accent"}`;
-    chip.className += ` ${pressableChip}${slides && spot.loose ? " street-hold" : ""}`;
-    chip.textContent = label ?? "+";
-    // An offer over the line's own points, which it lies on.
-    root.style.zIndex = label ? "" : "2";
-    marker.setAt(at);
-  };
-  dress();
-  let drawnAt = Number.NaN;
-  const draw = () => {
-    const zoom = surface.zoom();
-    if (zoom === drawnAt) return;
-    drawnAt = zoom;
-    const { at, off, label } = spot;
-    root.hidden = zoom < (label ? streetZoom.whole : offersFrom);
-    const perMetre = 2 ** zoom / metresPerWorld(at[0]);
-    chip.style.transform = `translate(${(off[0] * perMetre).toFixed(1)}px, ${(off[1] * perMetre).toFixed(1)}px) translate(-50%, -50%)`;
-  };
-  draw();
-  surface.on("move", draw);
-  return {
-    set(next) {
-      Object.assign(spot, next);
-      dress();
-      drawnAt = Number.NaN;
-      draw();
-    },
-    remove() {
-      surface.off("move", draw);
-      marker.remove();
-    },
-  };
 }
 
 const svgNs = "http://www.w3.org/2000/svg";

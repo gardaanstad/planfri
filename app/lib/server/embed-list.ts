@@ -16,7 +16,7 @@ const notEmbedded = [
   "budgetEstimates",
   "yearEstimates",
   "crossSections",
-  "junctions",
+  "mapDrawing",
   "recorded",
   "contributors",
   "related",

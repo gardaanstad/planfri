@@ -27,7 +27,7 @@ const correctionFields = projectFields
     budgetEstimates: true,
     yearEstimates: true,
     crossSections: true,
-    junctions: true,
+    mapDrawing: true,
     geometry: true,
     geometryType: true,
     center: true,
@@ -60,6 +60,8 @@ const correctionFields = projectFields
     phaseDates: z.record(z.string(), z.string().max(10)),
     skippedPhases: z.array(z.string().max(20)).max(4),
     phaseSources: z.record(z.string(), z.union([sourceUrl, z.literal("")])),
+    // Intersections, which a map drawing took the place of: a page opened before that may still send them. Taken, not kept: it's no `correctionKeys`.
+    junctions: z.unknown(),
   })
   .partial()
   .strict();

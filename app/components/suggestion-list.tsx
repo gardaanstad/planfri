@@ -124,9 +124,11 @@ import {
 // The map's own renderer, MapLibre where it can't draw (map-shell.tsx).
 const ProjectMap = dynamic(() => import("./map-shell"), { ssr: false });
 const CheckQueue = dynamic(() => import("./check-queue"));
-// A street's sections and intersections bring their drawings.
+// A street's sections and its map drawing bring their drawings.
 const SectionsDiff = dynamic(() => import("./street-review").then((review) => review.SectionsDiff));
-const JunctionsDiff = dynamic(() => import("./street-review").then((review) => review.JunctionsDiff));
+const DrawingDiff = dynamic(() => import("./street-review").then((review) => review.DrawingDiff));
+/** What a map drawing lies among, for its picture. */
+const drawnFor = ({ title, status, geometryType, geometry, crossSections }: Project) => ({ title, status, line: geometryType === "line" ? geometry : [], sections: crossSections ?? [] });
 const StreetShown = dynamic(() => import("./street-review").then((review) => review.StreetShown));
 const openLink =
   "relative inline-flex min-h-8 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-1.5";
@@ -902,8 +904,8 @@ export function FieldDiff({
     return (
       <SectionsDiff before={before.crossSections} after={after.crossSections} value={(old, next) => <ValueChange before={old} after={next} />} />
     );
-  if (field === "junctions")
-    return <JunctionsDiff before={before.junctions} after={after.junctions} value={(old, next) => <ValueChange before={old} after={next} />} />;
+  if (field === "mapDrawing")
+    return <DrawingDiff before={before.mapDrawing} after={after.mapDrawing} was={drawnFor(before)} is={drawnFor(after)} value={(old, next) => <ValueChange before={old} after={next} />} />;
   if (field === "timeline") return <TimelineDiff before={before} after={after} />;
   if (field === "sections")
     return (
@@ -1263,7 +1265,7 @@ function ProjectBody({
           </div>
         ))}
       </dl>
-      {project.crossSections?.length || project.junctions?.length ? <StreetShown sections={project.crossSections} junctions={project.junctions} /> : null}
+      {project.crossSections?.length || project.mapDrawing ? <StreetShown sections={project.crossSections} drawing={project.mapDrawing} where={drawnFor(project)} /> : null}
       <Photos srcs={projectPhotos(project).map((photo) => photo.src)} />
     </div>
   );

@@ -1,0 +1,107 @@
+/*
+ * A map drawing's elements as they're drawn on the map (element-overlay.ts):
+ * each one's middle or outline a thin line, broader further out than streets
+ * are drawn; the one under the pointer and those picked washed whole; what a
+ * hand moves, or a press would lay, in the map's drawing colour.
+ */
+.element-overlay path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.element-overlay .element-lines {
+  stroke: var(--map-draw);
+  stroke-width: 1;
+  stroke-opacity: 0.4;
+}
+
+.element-overlay.is-far .element-lines {
+  stroke-width: 2.5;
+  stroke-opacity: 0.9;
+}
+
+.element-overlay .element-over {
+  fill: var(--color-ink);
+  fill-opacity: 0.12;
+}
+
+/* One a ramp can leave or meet, and the one it leaves. */
+.element-overlay .element-over.is-joining {
+  fill: var(--map-draw);
+  fill-opacity: 0.4;
+}
+
+.element-overlay .element-picked {
+  fill: var(--color-ink);
+  fill-opacity: 0.16;
+  stroke: var(--color-ink);
+  stroke-width: 1.5;
+}
+
+/* A road's edges are its strips' own: its middle is what's pulled. */
+.element-overlay .element-picked.is-road {
+  fill-opacity: 0.2;
+  stroke: none;
+}
+
+.element-overlay .element-held {
+  fill: var(--map-draw);
+  fill-opacity: 0.3;
+}
+
+.element-overlay .element-held.is-offered {
+  stroke: var(--map-draw);
+  stroke-width: 1.25;
+}
+
+.element-overlay .element-middle {
+  stroke: var(--color-ink);
+  stroke-width: 1.5;
+}
+
+.element-overlay .element-guide {
+  stroke: var(--map-draw);
+  stroke-width: 1.25;
+  stroke-opacity: 0.8;
+  stroke-dasharray: 2 4;
+}
+
+.element-overlay .element-laid {
+  stroke: var(--map-draw);
+  stroke-width: 3;
+  stroke-dasharray: 1 7;
+}
+
+/* Closed, it's an area's ground too. */
+.element-overlay .element-laid.is-area {
+  fill: var(--map-draw);
+  fill-opacity: 0.18;
+}
+
+.element-overlay .element-dots {
+  stroke: var(--map-draw);
+  stroke-width: 9;
+}
+
+[data-project-map] .is-drawing-elements :is(.maplibregl-canvas-container, .map-canvas-container) {
+  cursor: grab;
+}
+
+[data-project-map] .is-drawing-elements.is-over-street :is(.maplibregl-canvas-container, .map-canvas-container) {
+  cursor: pointer;
+}
+
+[data-project-map] .is-drawing-elements.is-over-picked :is(.maplibregl-canvas-container, .map-canvas-container) {
+  cursor: move;
+}
+
+[data-project-map] .is-laying-elements:not(.is-over-street) :is(.maplibregl-canvas-container, .map-canvas-container) {
+  cursor: crosshair;
+}
+
+/* The project's line, which they lie along, is gone meanwhile. */
+[data-project-map] .is-line-away .draw-overlay:not(.element-overlay) {
+  display: none;
+}

@@ -7,8 +7,9 @@
 import type { ReactNode } from "react";
 import type { ListProject, Point, Status, ViewBounds } from "../lib/data";
 import type { SectionLine } from "../lib/entur";
-import type { Junction } from "../lib/junction";
-import type { CrossSection } from "../lib/street";
+import type { MapDrawing } from "../lib/map-drawing/model";
+import type { DrawingEdited } from "../lib/map-drawing/editing";
+import type { CrossSection, StreetPlans } from "../lib/street";
 import type { OpenStreet } from "../lib/street-view";
 import type { MapView, TransitView } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
@@ -135,16 +136,20 @@ export type StreetLayer = {
   picked?: StreetPicked | null;
   /** Projects drawn as lines: those that follow a street laid out step aside with its own. */
   projects?: readonly { id: string; status?: Status; geometry: Point[]; geometryType: "area" | "line" }[];
+  /** Those on a street that's there whose plan isn't known: close in, the street itself is outlined in place of their lines. */
+  traced?: readonly { id: string; title: string; status: Status; line: readonly Point[] }[];
   /** A press on a street, after projects and transit had their turn; without it, streets aren't named under the pointer either. */
   onPress?: (press: StreetPress) => void;
   /** The map is close enough in for streets to show. */
   onNear?: () => void;
   /** The open street's marks can be dragged along its line (`moveMark`): where it's edited. */
   movable?: boolean;
+  /** The project's map drawing as it's drawn on the map now, which takes its presses. */
+  edited?: DrawingEdited;
 };
 /** Where a street was picked, and its section there: where on the street's middle line it's cut, the way it's looked along and how far it reaches to each side, in metres. */
 export type StreetPicked = { way: number; at: Point; foot: Point; bearing: number; from: number; to: number };
-/** A project's line, `[lat, lng]`, its sections, each one's planned layout (`after`) laid along the stretch nearest its cut, and its planned intersections over them. */
+/** A project's line, `[lat, lng]`, its sections, each one's planned layout (`after`) laid along the stretch nearest its cut; and what it has drawn on the map (`drawing`), or where that lies and the version it's to be fetched by (`drawn`, plan-drawings.ts). */
 export type StreetPlan = {
   projectId: string;
   /** Its project's title, that says which road it's about. */
@@ -153,7 +158,8 @@ export type StreetPlan = {
   /** Where its project stands, whose colour it's outlined in; the accent where it isn't said. */
   status?: Status;
   sections: Pick<CrossSection, "id" | "at" | "bearing" | "from" | "after" | "afterDecks">[];
-  junctions: Pick<Junction, "id" | "at" | "after">[];
+  drawing?: MapDrawing;
+  drawn?: StreetPlans[number]["drawn"];
 };
 export type StreetPress = {
   /** The OpenStreetMap way pressed. */
@@ -180,8 +186,9 @@ export type MapOverlay = {
 export type MapApi = {
   /**
    * Frames the points; `bottom` keeps room for a sheet over the map, `left`
-   * for a panel over its left edge, `top` for a card over its top. `unseen`,
-   * a sheet covering all of it: at once.
+   * for a panel over its left edge, `top` for a card over its top. No
+   * further off than `minZoom`, though some of them are past its edges.
+   * `unseen`, a sheet covering all of it: at once.
    */
   fit: (
     points: Point[],
@@ -189,6 +196,7 @@ export type MapApi = {
       bottom?: number;
       left?: number;
       top?: number;
+      minZoom?: number;
       maxZoom?: number;
       unseen?: boolean;
     },
@@ -298,9 +306,10 @@ export type DrawingProps = {
   /**
    * Something along the drawing is edited, not the drawing: its line is thin
    * and its points gone till the pointer is by it; a press on it on touch
-   * asks for it back (`onPointPick` with null).
+   * asks for it back (`onPointPick` with null). `away`: gone altogether,
+   * while the project's roads are drawn where it runs.
    */
-  quiet?: boolean;
+  quiet?: boolean | "away";
   /** Whether what snapping needs for the view is there yet. */
   onSnapStatus?: (status: SnapStatus) => void;
 };

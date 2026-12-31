@@ -8,20 +8,23 @@ import type { Point } from "./data";
 import type { CrossSection } from "./street";
 import { type GroundLine, lengthOf, nearest, placeAt, pointOf, sectionStretches, worldOf } from "./street-line";
 
+/** As many as the server takes (community-rules.ts). */
+export const mostSections = 12;
+
 /** As near a corner as a place is drawn to it, and as far from one as a street is cut. */
 const reach = 12;
 const clear = 15;
 
 const alongOf = (line: GroundLine, places: readonly Point[]) => places.map((at) => nearest(line, worldOf(at)).along);
 
-/** How far along a new section is cut: the middle of the longest part without one, clear of the junctions there. */
-export function placeForNew(line: GroundLine, sections: readonly CrossSection[], junctions: readonly Point[]) {
+/** How far along a new section is cut: the middle of the longest part without one, clear of the corners there. */
+export function placeForNew(line: GroundLine, sections: readonly CrossSection[], corners: readonly Point[]) {
   const length = lengthOf(line);
   const cuts = alongOf(line, sections.flatMap(({ at }) => (at ? [at] : []))).sort((a, b) => a - b);
   const ends = [0, ...cuts, length];
   const [from, to] = ends.slice(1).map((end, i) => [ends[i], end]).reduce((best, part) => (part[1] - part[0] >= best[1] - best[0] ? part : best));
   const middle = (from + to) / 2;
-  const near = alongOf(line, junctions);
+  const near = alongOf(line, corners);
   const free = (at: number) => at >= from && at <= to && near.every((one) => Math.abs(one - at) >= clear - 0.01);
   if (free(middle)) return middle;
   return near.flatMap((one) => [one - clear, one + clear]).filter(free).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0] ?? middle;

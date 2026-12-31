@@ -7,11 +7,11 @@
  * (lib/street-view.ts).
  */
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FlipHorizontal2, Map as MapIcon, Plus } from "lucide-react";
+import { FlipHorizontal2, Map as MapIcon, Plus, Route } from "lucide-react";
 import type { Point, Project } from "../lib/data";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
-import { formatDay, osloDay } from "../lib/consultations";
+import { formatDay } from "../lib/consultations";
 import {
   type CrossSection,
   type Deck,
@@ -30,15 +30,16 @@ import {
 } from "../lib/street";
 import { buriedRoad, copyOf, isRoad, oneWay } from "../lib/street-levels";
 import { redrawn } from "../lib/line-redrawn";
-import { cutAcross } from "../lib/street-cut";
+import { roadForCut } from "../lib/map-drawing/section-cut";
 import { groundLine, lengthOf, nearest, opposed, sectionStretches, worldOf } from "../lib/street-line";
-import { neighboursOf, placeForNew, toCorner, withTakeovers } from "../lib/section-places";
+import { mostSections, neighboursOf, placeForNew, toCorner, withTakeovers } from "../lib/section-places";
 import { type SectionSide, setOpenStreet, useMarkMoved, useMarkPressed } from "../lib/street-view";
 import { addChip, quietAction, smallTool, startGrid } from "../lib/ui";
 import { LevelsEditor } from "./levels-editor";
 import LongProfile from "./long-profile";
 import { PlaceMap } from "./place-map";
 import { PartChoice } from "./project-street";
+import { readCut, readDrawn } from "./section-read";
 import { StartCard } from "./start-card";
 import { cornersOf, useCorners } from "./street-corners";
 import { PartHead, PlaceSlider, SourceField, UndoTool, alongLine, useStreetLine } from "./street-fields";
@@ -48,9 +49,6 @@ import { ShowTool } from "./street-tools";
 import { useDrawnPart } from "./use-drawn-view";
 import { useStepsRedrawn } from "./use-redrawn";
 import { useUndo } from "./use-undo";
-
-/** As the server takes them (community-rules.ts). */
-const mostSections = 12;
 
 /** Ready-made layouts to start the planned one from: a street's, and a road's. */
 type Preset = { name: string; layout: SectionLayout };
@@ -130,17 +128,6 @@ const rest = 30_000;
 type Reading = { busy: boolean; failed?: string };
 const still: Reading = { busy: false };
 
-/** Today's layout where a section is cut, off OpenStreetMap; none where it has no street there. */
-async function readCut(at: Point, bearing: number | undefined): Promise<Partial<CrossSection> | undefined> {
-  const { streetsAround } = await import("./street-ways");
-  const [lines, place] = [await streetsAround([at]), worldOf(at)];
-  const main = lines
-    .filter((one) => one.road)
-    .map((one) => ({ one, distance: nearest(one, place).distance }))
-    .reduce<{ one: (typeof lines)[number]; distance: number } | undefined>((a, b) => (b.distance < (a?.distance ?? 25) ? b : a), undefined);
-  return main && { ...withLayout("before", cutAcross(lines, main.one, place, { bearing })), osm: osloDay(Date.now()), nvdb: undefined };
-}
-
 export default function CrossSectionInput({ draft, change }: { draft: Project; change: (patch: (draft: Project) => Partial<Project>) => void }) {
   const placed = draft.crossSections ?? noSections;
   // Dragged on the map, before it's let go.
@@ -179,9 +166,7 @@ export default function CrossSectionInput({ draft, change }: { draft: Project; c
   // Several share the line, and are chosen along it; where one takes over from the next is pulled there, to the street's corners.
   const several = line.length > 1 && sections.length > 1;
   const ground = useMemo(() => (line.length > 1 ? groundLine(line) : undefined), [line]);
-  const read = useCorners(line, several);
-  const junctions = draft.junctions;
-  const corners = useMemo(() => [...(junctions ?? []).map(({ at }) => at), ...read], [junctions, read]);
+  const corners = useCorners(line, several);
   /** Where a section takes over, pulled so far along the line: at a corner it's near, and between its cut and the one before. */
   const takenOver = (id: string, along: number, free = false) => {
     if (!ground) return undefined;
@@ -248,6 +233,14 @@ export default function CrossSectionInput({ draft, change }: { draft: Project; c
       say({ busy: false, failed: "OpenStreetMap svarer ikke akkurat nå. Prøv igjen om litt." });
     }
   }
+  /** What's planned read off the map drawing, where one of its roads runs there. */
+  const { mapDrawing } = draft;
+  const across = useMemo(() => (mapDrawing && section?.at && section.bearing !== undefined ? roadForCut(mapDrawing, section.at, section.bearing) : undefined), [mapDrawing, section]);
+  async function readPlanned({ id, at, bearing }: CrossSection, drawing: NonNullable<typeof mapDrawing>, road: string) {
+    if (!at || bearing === undefined) return;
+    const made = await readDrawn(drawing, road, { at, bearing, title: draft.title });
+    if (made) setSections((now) => now.map((one) => (one.id === id ? { ...one, after: made.after, afterDecks: made.afterDecks, drawn: made.alone ? undefined : true } : one)));
+  }
   const add = () => {
     const placed = ground && alongLine(line, placeForNew(ground, sections, corners) / lengthOf(ground));
     const id = sectionId();
@@ -261,7 +254,7 @@ export default function CrossSectionInput({ draft, change }: { draft: Project; c
     // It takes over at a corner, and the one after it.
     if (sections.length)
       cornersOf(line).then(
-        (found) => fill((now) => withTakeovers(ground, now, [...(junctions ?? []).map(({ at }) => at), ...found], neighboursOf(ground, now, id))),
+        (found) => fill((now) => withTakeovers(ground, now, found, neighboursOf(ground, now, id))),
         () => {},
       );
   };
@@ -296,6 +289,7 @@ export default function CrossSectionInput({ draft, change }: { draft: Project; c
           onSide={setSide}
           undo={<UndoTool undo={undo} />}
           reading={readings[section.id] ?? still}
+          onDrawn={mapDrawing && across && (() => void readPlanned(section, mapDrawing, across.id))}
           onRead={() => section.at && readToday(section.id, { at: section.at, bearing: section.bearing }, true)}
           onChange={(patch, kind) => setSections((now) => now.map((one) => (one.id === section.id ? { ...one, ...patch } : one)), kind && `${section.id} ${kind}`)}
           onRemove={() => {
@@ -332,6 +326,7 @@ function SectionEditor({
   undo,
   reading,
   onRead,
+  onDrawn,
   onChange,
   onRemove,
 }: {
@@ -352,6 +347,8 @@ function SectionEditor({
   reading: Reading;
   /** Today's layout asked for from OpenStreetMap. */
   onRead: () => void;
+  /** The planned one cut from the map drawing, where that has a road here. */
+  onDrawn?: () => void;
   /** `kind` names a change that goes on, as typing does, to be undone as one. */
   onChange: (patch: Partial<CrossSection>, kind?: string) => void;
   onRemove: () => void;
@@ -367,7 +364,11 @@ function SectionEditor({
 
   // Changed by hand, today's is no longer OpenStreetMap's.
   const setLayout = (next: SectionLayout, kind?: string) => onChange({ ...withLayout(side, next), ...(side === "before" && { osm: undefined, nvdb: undefined }) }, kind);
-  const start = ({ lanes, decks }: SectionLayout) => setLayout(copyOf({ lanes, decks: decks.map((deck) => (deck.id.startsWith("d-preset") ? { ...deck, id: deckId() } : deck)) }));
+  const start = ({ lanes, decks }: SectionLayout) => onStart(copyOf({ lanes, decks: decks.map((deck) => (deck.id.startsWith("d-preset") ? { ...deck, id: deckId() } : deck)) }));
+  // Started from one of these, it's no cut of the drawing.
+  function onStart(layout: SectionLayout) {
+    onChange({ ...withLayout(side, layout), ...(side === "before" ? { osm: undefined, nvdb: undefined } : { drawn: undefined }) });
+  }
   const today = side === "after" && other?.lanes.length ? totalWidth(other.lanes) : undefined;
 
   // The road under a lid or in a tunnel where it runs today, then what such ones usually are.
@@ -420,6 +421,16 @@ function SectionEditor({
               {failed || (section.osm && <p className="text-xs text-muted">Lest {formatDay(section.osm)}</p>)}
             </div>
           )}
+          {side === "after" && (section.drawn || onDrawn) && (
+            <div className="flex flex-wrap items-center gap-x-3">
+              {onDrawn && (
+                <button type="button" className={cx(quietAction, "-ml-2")} onClick={onDrawn} data-cut-drawing>
+                  {section.drawn ? "Hent på nytt fra karttegningen" : "Hent fra karttegningen"}
+                </button>
+              )}
+              {section.drawn && <p className="text-xs text-muted">Vises bare på siden: i kartet ligger tegningen</p>}
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -428,6 +439,7 @@ function SectionEditor({
               <StartCard name="Fra OpenStreetMap" picture={<MapIcon size={20} aria-hidden="true" />} busy={reading.busy} onPress={onRead} data-read-osm />
             )}
             {side === "after" && !other && reading.busy && <StartCard name="Som i dag" picture={undefined} waiting />}
+            {side === "after" && onDrawn && <StartCard name="Fra karttegningen" picture={<Route size={20} aria-hidden="true" />} onPress={onDrawn} data-cut-drawing />}
             {other && <StartCard name={side === "after" ? "Som i dag" : "Som planlagt"} picture={<SectionThumb layout={other} />} onPress={() => start(other)} />}
             {starts.map(({ name, layout }) => (
               <StartCard key={name} name={name} picture={<SectionThumb layout={layout} />} onPress={() => start(layout)} />

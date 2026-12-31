@@ -1,6 +1,6 @@
 /**
  * A street's strips edited as they're drawn (street-section.tsx): a
- * section's layout, or an intersection's arm. A strip pressed is picked,
+ * section's layout, or a drawn road. A strip pressed is picked,
  * dragged along the street's width it changes places, and its edges drag it
  * wider or narrower; under the drawing, the strip picked gets its kind,
  * width, way and what else it has, and "Nytt felt" unfolds a row of strips

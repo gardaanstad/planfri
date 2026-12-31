@@ -6,7 +6,6 @@
  * what the specs read of it (tests/support.ts): what each layer draws of a
  * project, as they read MapLibre's.
  */
-import type { Point } from "../lib/data";
 import type { GlMap } from "./gl-map/gl-map";
 import { bandWidth } from "./gl-map/band";
 import type { Rgba } from "./gl-map/gl";
@@ -14,7 +13,7 @@ import type { Geometry, ProjectDot, ProjectStroke } from "./gl-map/shapes";
 import { sizeAt, strengthNow } from "./gl-map/sizes";
 import type { ProjectSink } from "./map-project-layer";
 import { type Drawn, hiddenDot, hiddenShape, Tier } from "./map-projects";
-import { worldOf } from "./map-view";
+import type { XY } from "./map-view";
 import { type Draw, dotOf, type Ink, layered, type PaintEntry, strokesOf } from "./project-paint";
 
 /** A layer's paint for a project, as the specs read it (tests/support.ts's `DrawnPaint`). */
@@ -36,20 +35,18 @@ const keyOf = (drawn: Drawn) => {
 
 /** Projects' shapes for the renderer, their points parts of one array, which goes to its worker as one. Rings are kept open; drawn, an area's outline closes on its first point. */
 function geometriesOf(shapes: { key: string; drawn: Drawn }[]): Geometry[] {
-  const all = new Float64Array(shapes.reduce((sum, { drawn }) => sum + drawn.project.geometry.length + 1, 0) * 2);
+  const all = new Float64Array(shapes.reduce((sum, { drawn }) => sum + drawn.world.length + 1, 0) * 2);
   let at = 0;
-  return shapes.map(({ key, drawn: { kind, project } }) => {
-    const { geometry } = project;
+  return shapes.map(({ key, drawn: { kind, world } }) => {
     const area = kind !== "line";
     const from = at;
-    const put = (point: Point) => {
-      const place = worldOf(point);
-      all[at++] = place[0];
-      all[at++] = place[1];
+    const put = ([x, y]: XY) => {
+      all[at++] = x;
+      all[at++] = y;
     };
-    for (const point of geometry) put(point);
-    const [first] = geometry;
-    const last = geometry[geometry.length - 1];
+    for (const place of world) put(place);
+    const [first] = world;
+    const last = world[world.length - 1];
     if (area && (last[0] !== first[0] || last[1] !== first[1])) put(first);
     return { key, area, points: all.subarray(from, at) };
   });

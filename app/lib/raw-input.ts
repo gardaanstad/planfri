@@ -103,6 +103,8 @@
  *
  * `crossSections` lists a street's cross-sections, today's and planned,
  * their strips as short text (`"walk 2.5"`); see `research-sections.ts`.
+ * `mapDrawing` holds what's drawn of the place from above, its elements by
+ * id in plain coordinates; see `research-drawing.ts`.
  *
  * Every key is optional; what's left out leaves the form as it is. The
  * reading is lenient: text around the object (a code fence, the agent's
@@ -135,6 +137,7 @@ import {
 import { isDay, osloDay } from "./consultations";
 import { inNorway } from "./geometry";
 import { projectPlans } from "./plans";
+import { readDrawing } from "./research-drawing";
 import { readSections } from "./research-sections";
 import {
   addPhase,
@@ -265,6 +268,7 @@ export type RawInputField =
   | "sections"
   | "related"
   | "crossSections"
+  | "mapDrawing"
   | "geometry";
 
 export type RawInputResult =
@@ -311,6 +315,7 @@ const known = new Set([
   "related",
   "photos",
   "crossSections",
+  "mapDrawing",
 ]);
 
 /**
@@ -338,6 +343,7 @@ export const rawFieldNames: Record<RawInputField, string> = {
   sections: "delstrekninger",
   related: "relaterte prosjekter",
   crossSections: "gatesnitt",
+  mapDrawing: "karttegning",
   geometry: "plassering",
 };
 
@@ -1025,6 +1031,14 @@ export function readRawInput(
     }
   }
 
+  if (raw.mapDrawing !== undefined) {
+    const drawing = readDrawing(raw.mapDrawing, draft.mapDrawing, patch.crossSections ?? draft.crossSections ?? [], (what) => warnings.push(what));
+    if (JSON.stringify(drawing) !== JSON.stringify(draft.mapDrawing)) {
+      patch.mapDrawing = drawing;
+      filled.add("mapDrawing");
+    }
+  }
+
   if (!filled.size && !patch.programme)
     return { error: warnings[0] ?? "Teksten hadde ingenting å fylle ut" };
   const order: RawInputField[] = [
@@ -1042,6 +1056,7 @@ export function readRawInput(
     "sections",
     "related",
     "crossSections",
+    "mapDrawing",
     "geometry",
   ];
   return {

@@ -245,18 +245,19 @@ export async function submitAgentSuggestion(input: {
     if (!projectId) return undefined;
     const change = readAgentChange(raw, await findProject(projectId), (await projectSnapshot()).open());
     if ("error" in change) throw new HttpError(400, change.error);
-    return change.ids;
+    return change;
   };
   // A change that changes nothing would only cost a moderator a look.
-  const changed = await changes(input.raw);
+  const change = await changes(input.raw);
+  const changed = change?.ids;
   if (changed?.length === 0 && projectId) {
     // But it has been looked into, and stands: its page says when.
     await ensureAgentUser();
     await silenceCheck(agentUserId, projectId, "stale");
     throw new HttpError(422, "Planfri har alt dette forslaget sier; det er ikke sendt.");
   }
-  /** What it changes, by the editor's names for the fields. */
-  const changing = changed && { changes: changed.map((id) => fields[id].label.toLowerCase()) };
+  /** What it changes, by the editor's names for the fields, and what of it couldn't be read, over what the project has. */
+  const changing = change && { changes: change.ids.map((id) => fields[id].label.toLowerCase()), warnings: change.warnings };
   // One suggestion per project from the agent at a time: a second waiting
   // beside the first would have the moderator compare them.
   const waiting = (
@@ -279,7 +280,7 @@ export async function submitAgentSuggestion(input: {
   );
   if (waiting.length && !input.replace) {
     const [first] = waiting;
-    const ids = "raw" in first.data ? await changes(first.data.raw).catch(() => undefined) : undefined;
+    const ids = "raw" in first.data ? (await changes(first.data.raw).catch(() => undefined))?.ids : undefined;
     const what = ids?.length ? `, endrer ${joinNames(ids.map((id) => fields[id].label.toLowerCase()))}` : "";
     throw new HttpError(
       409,

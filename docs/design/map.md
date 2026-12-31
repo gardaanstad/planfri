@@ -45,6 +45,9 @@ picture, not layers to choose between. Hold every addition to these:
   is the map's own, with no outline until it's open, pointed at or focused; it
   answers the pointer as before. Track being laid is outlined on new ground too: how far it's
   come is what's in it.
+- **In curves.** A road's or a railway's bends are rounded, up to 5 m off the
+  points it's drawn by: they lie some hundred metres apart, and no road has
+  corners.
 - **An area is tinted**, what's there showing through, with a hairline to its
   shape as the map's buildings have.
 - **A dot is a plain disc** on a thin rim of the map's ground. It's 62% of its
@@ -535,11 +538,12 @@ What's drawn, in order:
   street for buses alone ends in one line. No bus lane is shorter than 15 m.
 - **Lines** (from 16.5), where such a street's are painted (tertiary and
   up, or as tagged; never a side street's or a driveway's): yellow dashed
-  between the two ways, as Norway marks them, white dashed between lanes
-  the same way, white solid by a cycle lane, broad by a bus lane; dashed a
-  metre at a time where a slip road joins over a road's edge line. They stop
-  short of each street that crosses and of a zebra, not at a driveway;
-  dashes are whole, and no scrap is left between two junctions.
+  between the two ways, as Norway marks them, in a full golden yellow that
+  stands out from the grey (a paler one was lost in it) and is clear of Under
+  bygging's orange; white dashed between lanes the same way, white solid by a cycle
+  lane, broad by a bus lane; dashed a metre at a time where a slip road
+  joins over a road's edge line. They stop short of
+  each street that crosses and of a zebra, not at a driveway; dashes are whole, and no scrap is left between two junctions.
 - **Marks** (from 17): parking bays, zebras from kerb to kerb, squared to
   the street where they're drawn less than 20 degrees aslant, a stop line
   before one with signals, a cycleway's way over a street as two rows of
@@ -591,8 +595,8 @@ the only shadow on the map. A
 road in a tunnel shows through the ground: its width faintly (`tunnel`),
 its edges dashed (`portal`), under everything on the ground, and pressed
 only where nothing lies over it; the road grows dark in towards its mouth
-(`mouth`), between two walls, a lintel across it. A planned road and
-interchange are drawn the same, on the map and on the page.
+(`mouth`), between two walls, a lintel across it. A planned road is
+drawn the same.
 
 Widths OpenStreetMap doesn't give are what such a strip usually is on such a
 street, and what it doesn't tag isn't drawn. Projects lie over all.
@@ -654,11 +658,18 @@ there instead, it was looked for in vain. Over an open project's street it's
 that one's too: it and "I dag" / "Planlagt" on the page follow one another,
 while the page's own choice changes that street alone.
 
-**A project's street**: while a project's page shows its sections or
-intersections, its street is drawn as planned, outlined in its status's
-colour (in `accent` on the map it's drawn on): its sidewalks and green stopping for the streets that cross it,
-its strips led into the next section's where one takes over from the other
-and into an intersection's arms, as today's streets are from way to way.
+**A street that's done up, with no plan known** (`isOnStreet`,
+`map-drawing/traced.ts`) is that street outlined in its status's colour, as
+wide as it is: one line to each side past its sidewalks and cycleways,
+evened out over bus bays and gaps, open where other streets come in. It takes
+the place of the project's own two lines half way in as the streets fade in
+(15.75), and nothing lies over the street's name and lanes. A project about a
+tunnel is outlined in dashes, over all it runs under, and never as the street
+above. Its name stands clear of it, as of any road drawn to scale.
+
+**A project's street**: while a project's page shows its sections, its street is drawn as planned, outlined in its status's
+colour (in `accent` on the map it's drawn on): its sidewalks and green
+stopping, with round corners, for the streets that come in on that side.
 The project's own line, which would lie over the street's middle, isn't
 drawn while its street is, planned or as it is today; nor is another's that
 runs along it, within 10 m for most of what shows of it, unless it's open
@@ -672,13 +683,148 @@ number plates. Streets that cross it stay. "I dag" on the page
 changes that street alone back to today's. Each cut is marked as a plan does, from zoom 16: a thin dash-dot
 line across the street with arrowheads looking along it and its letter in
 a small chip at each end, the section shown in `ink`, the others muted.
-A section's levels lie where they are from the road itself, which the
-project's line follows (`mainDeck`: the level with most lanes abreast): a
-tunnel or a lid dashed in `accent` over what's on the ground, a wall across
-it at each portal, a bridge over it all.
-Its planned intersections (`lib/junction-geometry.ts`, drawn on the page
-too) lie over it and over the streets that cross, outlined the same: their
-arms as far as shows how the corners turn, corners, crossings and islands
-as planned, a raised one paler than the asphalt (`raised`), out past its
-crossings, with teeth up its ramps. Each has its number in a small square chip in the block beside
-it, as a cut has its letter; either pressed shows that one on the page.
+
+**A planned road is one road from end to end**, never one section after
+another (`street-joint.ts`, `street-plan.ts`). A section says how it lies
+where it's cut; between two it goes from the one to the other:
+
+- **Its line is smooth**: bends drawn as corners are rounded, up to 9 m off
+  the line along a fast road and 3 m along a street, down to those of half a
+  degree: a broad road's edge shows them.
+- **The road itself follows the line**, on whichever level it runs
+  (`mainDeck`: the one with most lanes abreast); its ramps and local roads
+  lie beside it. A level over or under it lies in its middle unless its
+  section says where.
+- **Every strip finds itself in the next section**, whatever it runs on
+  there, lanes and paths before the grass between them: the motorway's lanes
+  go into its tunnel's tubes, a road on a lid parts round the portal into
+  the ramps beside it and onto the bridge between them, a path goes on along
+  it all. Each comes half way to the other in one S-curve with no kink at
+  the joint, over 32 m for each metre aside along a fast road (320 at most),
+  as its ways part before a real tunnel, and 10 to 12 along a street (70). By a portal or a bridge the road on the ground
+  comes all the way.
+- **What only one of them has ends as such a thing does.** A lane closes. A
+  ramp runs into the road. A road on a lid or under a bridge that goes on in
+  nothing turns, round what's between its ways, so a roundabout over a road is
+  a ring. Grass and paths stop at a corner of 12 m, or, no more than 5 m
+  broader than what's next, taper into it. Unlike strips in the same place
+  give way to each other as broad.
+- **One outline, closed**: round the ground from end to end, across an end
+  in to a portal, on along the tunnel in dashes. Nothing inside it is
+  outlined, a road on a bridge over this one least of all: that has its
+  parapets and its shadow.
+- **Under the ground** it's quiet. In a tunnel its width shows faintly, its
+  outer edges dashed in the outline's colour and those between its tubes thin
+  and grey. Under a lid only the outer dashes, and none across a road on it:
+  what's on the lid is read first.
+- **A mouth** is a wall across each tube, the road growing dark in to it
+  over 19 m, in steps too fine to be seen and no further than half way to
+  black, between walls that step down.
+- **Where its ways part** by some metres (4.5) the ground between is grass,
+  its end round. Grass more than some 15 m broad has trees scattered as in a
+  park, a narrower strip a row down its middle, none within 4.5 m of a joint.
+- **A road for traffic alone** (`isFast`: shoulders, and no sidewalk or cycle
+  lane by its kerb) stops for no street that crosses it: nothing does, on the
+  ground. A street's plan that begins in a roundabout is drawn from where it
+  leaves it.
+
+The names of streets it takes the place of go with them, but where it's that
+street itself, within 9 m of its line.
+
+After a change to any of this, look at every plan's joints, not only the one
+at hand: each project's sections are another case.
+
+**A planned street in town meets today's as streets do** (`joining.ts`).
+Where a section is all on the ground, with lanes and not for traffic alone,
+it's one of the tiles' streets from end to end, not laid over them, so every
+junction has what today's have: corners rounded from kerb to kerb with the
+sidewalk round them, lines and bays that stop at the mouth, trams that run
+through, and teeth where buses or trams run in the planned one.
+
+- **Bus and cycle lanes run through** in their colour wherever they go on on
+  the other side; one that ends does so on a line straight across it, and
+  what's left of today's before a plan without one has none.
+
+- **A side street comes to the plan's line**, however many of today's points
+  it had there. A driveway goes in under the sidewalk, which isn't broken.
+- **Green ends round**, 3 m short of a mouth, paving on past it, no tree
+  within 6 m. A strip between the lanes stops for what comes in on its own
+  side alone, the one down the middle for both.
+- **Crossings are whole**: over the plan from kerb to kerb, and over a side
+  street out with the new kerb, 3.4 m clear of it at least.
+- **Where the plan ends** it goes on in today's street, or to the junction
+  that's 24 m on at most; a broad one that today's goes on from in two ways,
+  apart, ends square. On today's bridge it's the bridge.
+- **At a roundabout it stops** and begins again past it, the island whole;
+  but a busway that runs through the middle today goes on through, where
+  today's lies, and parts the island in two with round corners.
+- **Where one for walking and cycling is crossed** its cycleway goes over the
+  asphalt in its colour, the street's corners round up to it. It ends at the
+  kerb of the road it comes to.
+
+After a change here, look at every junction of every plan, not one.
+
+**What's drawn on the map** (`lib/map-drawing/model.ts`) lies with the
+sections, and takes their place where it's a road that runs where they do
+(`over-sections.ts`). Drawn roads are streets among today's
+(`street-store.ts`), so whatever today's have they have: corners where they
+meet each other or a street that's there, bridges with shadows, tunnels and
+lids with mouths, arrows and markings.
+
+- **What's the project's is told by one outline** round it all, areas and
+  all (`outline.ts`), in its status's colour, a gap of less than some 3 m
+  between two of its things its own ground too: drawn lowest, under the grass and the roads themselves, so
+  nothing inside it is outlined. A tunnel's outer edges are dashed in the
+  same colour, and hidden under what lies over it.
+- **Grass along the fast ones** closes the gaps between them, so a
+  motorway with its ramps and local roads reads as one corridor.
+- **Under a lid** it's a park: grass 5 m past its walls, with trees clear of
+  the roads on it.
+- **Today's road goes only where the new one is drawn**, by its number or name
+  as above; the rest of it stands till that's drawn too. Streets the drawing
+  says are gone (`gone`), a temporary road or an old bridge, go whole.
+- **A press on any of its roads opens the project**, over the ground or under
+  it, not on the ground between them.
+- **Where a drawn road's strips change** all of it is in the broader of the
+  two: what goes on runs straight on, a new lane opens from the change by its
+  edge, a metre in ten along a fast road and in five in town, and what parts
+  the ways begins with a round nose. Into today's street it narrows over 15 m.
+- **Junctions between fast roads on the ground** have corners of 12 m; the
+  edge line across from the side road runs on. A ramp has no line of its own
+  in the lanes it leaves, and theirs is dashed past it.
+- **Houses go for what's built**: one a quarter of which lies under it, or
+  that a road's middle runs through, all of it; one less in the way stays.
+- **Where the laid street stops for one that's drawn** the two are one road:
+  no edge across the joint, its strips led into the drawn road's lanes as at
+  any junction, the grass along a drawn one drawn in to its asphalt. No bit
+  shorter than 15 m is laid between two that are drawn. A drawn ramp that
+  joins it, or a path along it, leaves it be. A drawn street that ends at it
+  or crosses it, and a roundabout, has round corners, and a bridge its shadow.
+
+**What's drawn besides roads** (`shapes.ts`) is the ground's own: its colours
+are the base map's or a street strip's where there's one, else as pale, and
+flat. Nothing has a shadow or an outline in the status's colour.
+
+- **Surfaces** keep their corners as drawn. A square, lawn, gravel or sand
+  lies under the streets' sidewalks and asphalt, over the ground between
+  them, and today's paths there go; today's trees too, but on what's green.
+  Water has a shore and a house a thin wall, each a shade darker; a house
+  lies over the base map's. What's raised (an island, a platform; paving or a
+  sidewalk laid over a road) has a kerb, a sidewalk only by the lanes, so it
+  grows out of the one beside it. A bed has shrubs scattered in it.
+- **Lines** at the size they're painted or built: a crossing's bars half a
+  metre each and apart, along the traffic, on asphalt no lane's lines run
+  through, a tram's rails over it; a cycle crossing's squares; a stop line of
+  0.4 m; the teeth of a "vikelinje" towards who gives way, who sees it from
+  left to right. Screens and fences show their posts, a hedge its leaves.
+- **Things** are known by their shape from zoom 18 and stay to scale: a
+  bench's slats, a shelter's glass with its back closed, bicycles in a rack.
+  Vehicles are scenery: near white in a thin grey edge, never a line's
+  colour, which is the live ones'.
+- **From the zoom their like shows**: surfaces from the start, trees from
+  16.25, kerbs and lines from 16.5, furniture and vehicles from 17, a
+  bicycle's mark from 18.25.
+- **On the laid street** markings, trees and furniture lie over it, crowns
+  and what stands by its edge over its outline too.
+- **An area gives way to the surfaces drawn in it** close in, as a line does
+  to its street.

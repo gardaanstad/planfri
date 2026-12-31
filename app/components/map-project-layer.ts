@@ -347,7 +347,7 @@ export function createProjectLayer(
       if (!shown) continue;
       const { id } = drawn.project;
       const half = laidOut.get(id);
-      yield { drawn, shape: shape.tier || (shown === "shape" && !inNetwork(id) ? Tier.Base : Tier.Hidden), dot: dotState.tier, grown: dotState.grown, order, half: typeof half === "number" ? half : 0 };
+      yield { drawn, shape: shape.tier || (shown === "shape" && !inNetwork(id) ? Tier.Base : Tier.Hidden), dot: dotState.tier, grown: dotState.grown, order, half: typeof half === "number" ? half : 0, ...(typeof half === "function" && { lies: half }) };
     }
   };
   const entryOf = (drawn: Drawn) => entries.get(drawn.project.id)!;

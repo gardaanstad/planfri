@@ -13,8 +13,8 @@ import { type W, heading, normals, rightOf } from "./street-line";
 export type KerbLine = readonly W[];
 
 const radians = Math.PI / 180;
-/** The corner radius of a street's kerb, in metres; a driveway's is tighter. */
-export const cornerRadius = (a: Arm, b: Arm) => (a.line.minor || b.line.minor ? 3 : 6);
+/** The corner radius of a street's kerb, in metres; a driveway's is tighter, and where two drawn roads for traffic alone meet it's wider. */
+export const cornerRadius = (a: Arm, b: Arm) => (a.line.minor || b.line.minor ? 3 : a.line.planned && b.line.planned && a.line.fast && b.line.fast ? 12 : 6);
 /** How far short of each other two kerbs may be cut off and still have a corner between them, in metres. */
 const short = 5;
 /** How far a corner goes in under the streets it joins, in metres: no slit shows between. */
@@ -263,7 +263,8 @@ export function* cornersOf({ arms, on: goesOn, halves, fan }: Meeting, kerbOf: (
     // At a tunnel's mouth there's nothing past the two but its wall.
     if (fan && !fan.whole) continue;
     // A corner, rounded as far as there's one between their kerbs.
-    const radius = Math.min(cornerRadius(from, to), 10 * Math.tan(turn / 2));
+    const broadest = cornerRadius(from, to);
+    const radius = Math.min(broadest, (broadest > 6 ? 20 : 10) * Math.tan(turn / 2));
     // Where the two stop short of each other, each cut off at the point, as they'd meet were they to go on.
     const round = turn < 160 * radians ? (rounded(a, b, radius, scale) ?? (turn < squarish * radians ? rounded(further(a, scale), further(b, scale), radius, scale) : undefined)) : undefined;
     // The one's corner out past the other's kerb: that one's swung in to it.

@@ -317,6 +317,14 @@ function nosed(ring: readonly Place[], round: number, kerb: number): Omit<Island
   return out;
 }
 
+/** A shape on the ground, `perMetre` to the metre, with its corners rounded as an island's nose is, and what's inside a kerb round it. */
+export function noseRound(ring: readonly Place[], perMetre: number, nose: number, kerb: number): { outer: Place[]; inner: Place[] }[] {
+  // In cells of a quarter of a metre from its first place, so what's left of the numbers is where they lie.
+  const [[x0, y0], cell] = [ring[0], perMetre / 4];
+  const back = (places: Place[]) => places.map(([x, y]): Place => [x0 + x * cell, y0 + y * cell]);
+  return nosed(ring.map(([x, y]): Place => [(x - x0) / cell, (y - y0) / cell]), nose * 4, kerb * 4).map(({ outer, inner }) => ({ outer: back(outer), inner: back(inner) }));
+}
+
 /** A closed line by places as good as evenly far apart. */
 function even(ring: readonly Place[], apart: number): Place[] {
   const at = [0];

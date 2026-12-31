@@ -1164,7 +1164,7 @@ export default memo(function Explorer({
   const [editingPost, setEditingPost] = useState(false);
   // And one opened by a press on track it made, in the transit layer's panel.
   const [editingStretch, setEditingStretch] = useState(false);
-  // Its cross-sections or intersections drawn on the map.
+  // Its cross-sections or its roads drawn on the map.
   const postStreet = Boolean(useOpenStreet(postId ?? ""));
   // Desktop: the explorer list hidden, the map at full width. Panels still
   // open at normal width over the map, and closing them returns here.
@@ -1468,7 +1468,8 @@ export default memo(function Explorer({
       if (reading) toggleReading();
       // On phones the project's sheet steps down to its middle, the cut above it.
       if (isMobile) movePost(middleSnapPoint);
-      withMap((api) => api.fit(places, { bottom: isMobile ? middleMapInset() : undefined, maxZoom: 18.5 }));
+      // A large place on a small map: still where the streets are drawn to scale (`streetZoom.whole`), or there'd be nothing of it to see.
+      withMap((api) => api.fit(places, { bottom: isMobile ? middleMapInset() : undefined, minZoom: 16, maxZoom: 18.5 }));
     };
   });
 
@@ -2017,11 +2018,11 @@ export default memo(function Explorer({
   // The map takes what it shows at low priority: what opens (an entry, its
   // list) paints first, the map's marks after.
   const mapShownProjects = useDeferredValue(shownMapProjects);
-  const streetLayer = useStreetsWith(streets.layer, mapShownProjects, projects);
+  const streetLayer = useStreetsWith(streets.layer, mapShownProjects, projects, timeTravel.on ? timeTravel.year : null);
   useEffect(() => {
     showNearestPlan.current = () => {
       const view = mapViewRef.current;
-      const places = streetLayer.plans.flatMap(({ line, sections, junctions }) => [...sections.map(({ at }) => at ?? line[Math.floor(line.length / 2)]), ...junctions.map(({ at }) => at)]);
+      const places = streetLayer.plans.flatMap(({ line, sections, drawing }) => [...(drawing?.roads.map((road) => road.line[Math.floor(road.line.length / 2)]) ?? []), ...sections.map(({ at }) => at ?? line[Math.floor(line.length / 2)])]);
       if (!view || !places.length) return;
       const away = (place: Point) => metresApart(view.center, place);
       if (!streets.planned) sayStreets(true);

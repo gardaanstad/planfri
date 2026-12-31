@@ -12,6 +12,7 @@
  *   bun scripts/research.ts map <place|address|lat,lng>... [--km 1] --out <png>
  *   bun scripts/research.ts inks <url|file> x,y... [--page N]
  *   bun scripts/research.ts street <project id> [--at <place>]... [--out <map.png>] [--local]
+ *   bun scripts/research.ts draw <file.json|project id> [--at <place>] [--reach <m>] [--section] [--plan [<name>]] [--air] [--map] [--ways] [--no-labels] [--dark] [--plain] [--out <png>] [--write] [--local]
  *   bun scripts/research.ts photos <page url> [--out <jpg>]
  *   bun scripts/research.ts logos [<developer>...] [--missing] [--site <url>] [--out <png>] [--local]
  *   bun scripts/research.ts logo <developer>=<number>... | <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--ink <#hex>] [--out <png>] | <developer> --remove [--local]
@@ -58,6 +59,15 @@
  * streets that cross it, to place cross-sections by; with `--out`, the line
  * on Kartverket's map with its distances marked, to hold a plan's map to.
  *
+ * `draw` works out a file's `mapDrawing` (app/lib/map-drawing/recipe.ts) over
+ * today's streets and pictures it as the map will show it
+ * (scripts/research-draw.ts), or a project's as it stands: a grid in metres,
+ * every element by its id, and what looks wrong. `--at` and `--reach` say
+ * where and how far, `--plan`, `--air` and `--map` lay its edges over the plan
+ * drawing, an aerial photo or Kartverket's map beside it, `--ways` lists today's
+ * ways there with their ids, `--no-labels` leaves the grid alone, `--write` puts what
+ * was worked out in the file, in plain coordinates, to correct by hand.
+ *
  * `photos` lists the pictures a page shows (scripts/research-photos.ts):
  * each picture's address, size, alt text, caption and the credit in it, or
  * a Wikipedia article's or Commons file's author, licence and date; and a
@@ -87,7 +97,8 @@
  * sheet, in order, to look at. Cross-sections (`crossSections`) are placed
  * on the project's line, today's street read there, the planned one's
  * widths looked for in the text of the page or plan it's from (one that
- * isn't there is marked `~`, an estimate), and each drawn to look at. It mends in the file what needn't stop anyone (see
+ * isn't there is marked `~`, an estimate), and each drawn to look at. A map
+ * drawing (`mapDrawing`) is worked out and pictured as `draw` does. It mends in the file what needn't stop anyone (see
  * `mend`). A change to a project (`project` in the file, or `--project`)
  * is checked for what it changes: what Planfri has stands, and a change
  * that changes nothing is refused. An `address` is looked up in
@@ -142,10 +153,16 @@ import {
   drawingSummary,
   readDrawingSpec,
 } from "../app/lib/agent-drawing";
-import { blankProject, type Point, type Project } from "../app/lib/data";
+import { blankProject, type Point, type Project, type Status, statusOrder } from "../app/lib/data";
 import { estimatedBudget, photoNotUploaded, readRawInput, uploadedPhoto } from "../app/lib/raw-input";
 import { formatResearch } from "../app/lib/research-json";
 import { developerSlug } from "../app/lib/developers";
+import { mapDrawing as mapDrawingSchema } from "../app/lib/community-rules";
+import { drawingChange, drawingSummary as mapDrawingSummary } from "../app/lib/map-drawing/model";
+import { isObject, readDrawing, writeDrawing } from "../app/lib/research-drawing";
+import { readSections, writeSections } from "../app/lib/research-sections";
+import { inNorway } from "../app/lib/geometry";
+import { type DrawFacts, type Drawn as DrawnMap, comingAlong, drawPicture, drawingListed, resolveRecipe, sectionAt, storedDrawing } from "./research-draw";
 import { devServer, worktree } from "./dev-server";
 import {
   findPlace,
@@ -171,7 +188,7 @@ import {
   unfreeLicence,
   uploadable,
 } from "./research-photos";
-import { archivedCopy, inksAt, loadPlan, mapView, planPages, planText, planThumbnails, planView } from "./research-plan";
+import { archivedCopy, inksAt, isBlank, loadPlan, mapView, planPages, planText, planThumbnails, planView } from "./research-plan";
 import { reviewSections, sectionsPreview, seenAsPicture, streetMap, streetReport } from "./research-street";
 
 const pagesDir = join(tmpdir(), "planfri-research");
@@ -570,6 +587,7 @@ const keyOrder = [
   "sections",
   "related",
   "crossSections",
+  "mapDrawing",
   "photos",
   "shape",
   "address",
@@ -684,6 +702,8 @@ type Reviewed = {
   events?: Raw[];
   /** Its cross-sections as Planfri takes them, placed on the line and today's street read. */
   sections?: Raw[];
+  /** What its map drawing adds and changes, in plain coordinates; `null` takes it away. */
+  mapDrawing?: Raw | null;
   project?: string;
   suggestion?: string;
 };
@@ -761,7 +781,8 @@ async function mcp(site: string, name: string, args: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   });
-  return (await response.json().catch(() => ({}))) as {
+  // Now and then it answers `null`: as good as nothing.
+  return ((await response.json().catch(() => undefined)) ?? {}) as {
     result?: { content?: { text?: string }[]; isError?: boolean };
     error?: { message?: string };
   };
@@ -782,7 +803,7 @@ async function review(
 ): Promise<false | Reviewed> {
   const problems: string[] = [];
   // Its cross-sections are placed and read below.
-  const pasted = JSON.stringify({ ...raw, crossSections: undefined });
+  const pasted = JSON.stringify({ ...raw, crossSections: undefined, mapDrawing: undefined });
   // A suggestion waiting in Forslag (`show <its id>`), over the project it
   // changes, if any: what stands is what they have.
   const suggestionId = str(raw.suggestion);
@@ -803,7 +824,7 @@ async function review(
   let result = readRawInput(pasted, blank);
   // A drawing alone, for a project without one, fills nothing until it's built below.
   // Nor do photos alone, until `suggest` uploads them.
-  if ("error" in result && (raw.crossSections !== undefined || result.error.startsWith("Tegningen er ikke laget") || result.error.startsWith(photoNotUploaded)))
+  if ("error" in result && (raw.crossSections !== undefined || raw.mapDrawing !== undefined || result.error.startsWith("Tegningen er ikke laget") || result.error.startsWith(photoNotUploaded)))
     result = { patch: {}, filled: [], warnings: [] };
   if ("error" in result) {
     console.log(`Planfri can't read it: ${result.error}`);
@@ -1149,14 +1170,181 @@ async function review(
     sections = reviewed.sections;
   }
 
+  let mapDrawing: Raw | null | undefined;
+  if (raw.mapDrawing !== undefined && !same(raw.mapDrawing, was.mapDrawing)) {
+    const there = projectId ? (await planfriProjects(site)).find((other) => other.id === (current?.raw.project ?? projectId)) : undefined;
+    const facts: DrawFacts = {
+      id: str(current?.raw.project),
+      title: result.patch.title ?? str(was.title) ?? "",
+      city: result.patch.city ?? str(was.city) ?? "",
+      status: statusOf(now),
+      geometry: drawn?.points ?? there?.geometry ?? (point ? [point] : []),
+      geometryType: drawn ? (drawn.shape === "line" ? "line" : "area") : (there?.geometryType ?? "area"),
+      sections: standingSections(sections ?? was.crossSections, was.crossSections),
+      // A suggestion that changes a project is what it does to that one's.
+      had: standingDrawing(current?.raw ?? was),
+    };
+    const reviewed = await reviewMapDrawing(raw.mapDrawing, facts, { site, folder, problems, opened: (url) => Boolean(pageAt(url)) });
+    // A new project waiting is replaced by what's sent: all of its drawing goes.
+    mapDrawing = reviewed && queued && !current ? { ...reviewed.whole, remove: ["*"] } : (reviewed?.step ?? null);
+  }
+
   if (raw.photos !== undefined && !same(raw.photos, was.photos))
     await reviewPhotos(raw.photos, Array.isArray(was.photos) ? (was.photos as Raw[]) : [], { problems, folder });
 
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
   return problems.length
     ? false
-    : { point, drawn, events, sections, project: str(current?.raw.project), suggestion: suggestionId };
+    : { point, drawn, events, sections, mapDrawing, project: str(current?.raw.project), suggestion: suggestionId };
 }
+
+const statusOf = (phase: unknown): Status => statusOrder.find((status) => status === phase) ?? "proposed";
+/** The sections a file or a project has, those of them already placed. */
+const standingSections = (value: unknown, was: unknown) => {
+  const had = Array.isArray(was) ? readSections(was, [], () => {}) : [];
+  return Array.isArray(value) ? readSections(value, had, () => {}) : had;
+};
+const standingDrawing = (research: Raw) => (isObject(research.mapDrawing) ? readDrawing(research.mapDrawing, undefined, standingSections(research.crossSections, undefined), () => {}) : undefined);
+
+/** What was made of a map drawing, told: the elements, where roads meet, and what looks wrong. */
+function tellDrawing(made: DrawnMap, had: DrawFacts["had"]) {
+  const { drawing, said, advice, places, plans } = made;
+  console.log(
+    [
+      `Map drawing: ${drawing ? mapDrawingSummary(drawing) : "none"}${had ? ` (${drawingChange(had, drawing) || "nothing changed"})` : ""}`,
+      // How it was fitted, once; then in a line.
+      ...Object.entries(plans).flatMap(([name, { report, known }]) => (known ? [`  Plan «${name}»: ${report[0]?.trim() ?? "as before"}`] : [`  Plan «${name}»:`, ...report.map((line) => `    ${line.trim()}`)])),
+      ...(drawing ? drawingListed(drawing, had && made.made.size ? made.made : undefined) : []),
+      ...places.map(({ name, at }) => `  «${name}» is ${at.join(", ")}`),
+      ...said.map((line) => `  ${line}`),
+      ...(advice.length ? ["  Look again:", ...advice.map((line) => `  - ${line}`)] : []),
+    ].join("\n"),
+  );
+}
+
+/** The map drawing's share of the check: worked out, its source opened, held to what Planfri takes, and pictured. */
+async function reviewMapDrawing(value: unknown, facts: DrawFacts, { site, folder, problems, opened }: { site: string; folder: string; problems: string[]; opened: (url: string) => boolean }): Promise<{ /** What it changes. */ step: Raw; whole: Raw } | null> {
+  if (value === null) return null;
+  const made = await resolveRecipe(value, facts, { site, folder });
+  problems.push(...made.problems, ...made.warnings.map((warning) => `Map drawing: ${warning}`));
+  const source = isObject(value) ? value.source : undefined;
+  if (typeof source === "string" && source !== facts.had?.source && !opened(source)) problems.push(`Map drawing: its source isn't a page or a plan you opened today (read it, or open it with plan): ${source}`);
+  // Read off OpenStreetMap or laid out from its sections it stands on those.
+  if (!source && !facts.had?.source && isObject(value) && !value.start) problems.push(`Map drawing: needs the page or plan that shows it: "source"`);
+  const { drawing } = made;
+  const whole = drawing && mapDrawingSchema.safeParse(drawing);
+  if (whole && !whole.success) problems.push(...whole.error.issues.slice(0, 5).map((issue) => `Map drawing: ${issue.path.join(".")}: ${issue.message}`));
+  tellDrawing(made, facts.had);
+  if (drawing) console.log(`  Map drawing, from above (look at it, beside the plan with draw --plan): ${await drawPicture(facts, made, site).catch((error: Error) => `(no picture: ${error.message})`)}`);
+  if (drawing && !Object.keys(made.step).length) problems.push("Map drawing: nothing in it differs from what the project has");
+  return { step: made.step, whole: writeDrawing(drawing) ?? {} };
+}
+
+/** A project as `draw` needs it: from this worktree's database, or from the site. */
+async function drawFacts(id: string, site: string, local: boolean): Promise<DrawFacts | undefined> {
+  if (local) {
+    const { Database } = await import("bun:sqlite");
+    const db = new Database(join(import.meta.dir, "..", "local.db"), { readonly: true });
+    const row = db.query("select data from project where id = ?").get(id) as { data: string } | null;
+    db.close();
+    if (!row) return undefined;
+    const { title, city, status, geometry, geometryType, crossSections: sections = [], mapDrawing: had } = JSON.parse(row.data) as Project;
+    return { id, title, city, status, geometry, geometryType, sections, had };
+  }
+  const [current, all] = [await currentResearch(site, id), await planfriProjects(site)];
+  const there = all.find((other) => other.id === (current?.raw.project ?? id));
+  if (!current) return undefined;
+  const steps = (Array.isArray(current.raw.timeline) ? current.raw.timeline : []) as Raw[];
+  return {
+    id: String(current.raw.project),
+    title: str(current.raw.title) ?? "",
+    city: str(current.raw.city) ?? "",
+    status: statusOf(steps.find((step) => step?.now === true)?.phase),
+    geometry: there?.geometry ?? [],
+    geometryType: there?.geometryType ?? "area",
+    sections: standingSections(current.raw.crossSections, undefined),
+    had: standingDrawing(current.raw),
+  };
+}
+
+/** `draw`: a map drawing worked out and pictured, without being sent (scripts/research-draw.ts). */
+async function drawCommand(args: string[]) {
+  const local = args.includes("--local");
+  const [at, reach, out, project] = [option(args, "--at"), option(args, "--reach"), option(args, "--out"), option(args, "--project")];
+  const plan = args[args.indexOf("--plan") + 1];
+  const planned = args.includes("--plan");
+  const named_ = planned && plan && !plan.startsWith("--") && !existsFile(plan) && !/^prosjekt-/.test(plan) ? plan : undefined;
+  const [target] = args.filter((arg) => !arg.startsWith("--") && arg !== named_);
+  if (!target) {
+    console.error('Usage: draw <file.json|project id> [--at <lat,lng|"350 m"|a place of the recipe|an element>] [--reach <m>] [--section] [--plan [<name>]] [--air] [--map] [--ways] [--no-labels] [--dark] [--plain] [--out <png>] [--write]');
+    process.exit(1);
+  }
+  const [ways, bare] = [args.includes("--ways"), args.includes("--no-labels")];
+  const site = local ? "http://localhost:3000" : productionSite;
+  const file = existsFile(target) ? target : undefined;
+  const research = file ? await readResearch(file) : { raw: {} as Raw };
+  if ("error" in research) {
+    console.log(research.error);
+    process.exit(1);
+  }
+  const { raw } = research;
+  const id = project ?? str(raw.project) ?? (file ? undefined : target);
+  const standing = id ? await drawFacts(id, site, local) : undefined;
+  if (id && !standing) {
+    console.log(`No project "${id}" ${local ? "in local.db" : "on Planfri"} (an id, from: find <words>)`);
+    process.exit(1);
+  }
+  // One not on Planfri yet has no line but the places it's said by.
+  const facts: DrawFacts = standing ?? { title: str(raw.title) ?? "", city: str(raw.city) ?? "", status: "planned", geometry: [], geometryType: "area", sections: [] };
+  if (raw.crossSections) facts.sections = standingSections(raw.crossSections, undefined).length ? standingSections(raw.crossSections, writeSectionsOf(facts)) : facts.sections;
+  const folder = file ? dirname(resolvePath(file)) : process.cwd();
+  const made = raw.mapDrawing === undefined ? await storedDrawing(facts, site) : await resolveRecipe(raw.mapDrawing, facts, { site, folder });
+  tellDrawing(made, raw.mapDrawing === undefined ? undefined : facts.had);
+  const wrong = [...made.problems, ...made.warnings];
+  if (wrong.length) console.log(wrong.map((line) => `- ${line}`).join("\n"));
+  if (args.includes("--write") && file && made.drawing) {
+    // Its plans stay, for it to be held to.
+    raw.mapDrawing = { ...(isObject(raw.mapDrawing) && raw.mapDrawing.plans ? { plans: raw.mapDrawing.plans } : {}), ...writeDrawing(made.drawing) };
+    writeFileSync(file, formatResearch(raw));
+    console.log(`Written in ${file}, in plain coordinates.`);
+  }
+  let spot: Point | undefined;
+  if (at) {
+    const pair = at.replace(/[[\]\s]/g, "").split(",").map(Number);
+    if (inNorway(pair)) spot = pair;
+    else {
+      const element = made.drawing && [...made.drawing.roads.map(({ id, line }) => ({ id, at: line[Math.floor(line.length / 2)] })), ...(made.drawing.areas ?? []).map(({ id, ring }) => ({ id, at: ring[0] })), ...(made.drawing.lines ?? []).map(({ id, line }) => ({ id, at: line[0] })), ...(made.drawing.things ?? [])].find(({ id }) => id === at || id.slice(2) === at);
+      spot = made.places.find(({ name }) => name === at)?.at ?? made.drawing?.views?.find(({ name }) => name === at)?.at ?? element?.at;
+      // Else as a recipe says a place: a distance along the line, or a street that crosses it.
+      if (!spot) spot = (await resolveRecipe({ places: { at: { on: "line", along: at } } }, facts, { site, folder })).places[0]?.at;
+      if (!spot) {
+        console.log(`--at: found no place "${at}": "lat,lng", "350 m" along the line, a street that crosses it, one of the recipe's places, or an element's id`);
+        process.exit(1);
+      }
+    }
+  }
+  if (args.includes("--section")) {
+    const cut = spot ? sectionAt(facts, made, spot) : "say where with --at";
+    console.log(typeof cut === "string" ? `--section: ${cut}` : `A cross-section there, for "crossSections" (give it a name and, for today's street, "before": "osm"):\n${JSON.stringify(cut)}`);
+  }
+  const beside = (["plan", "air", "map"] as const).filter((what) => args.includes(`--${what}`));
+  console.log(await drawPicture(facts, made, site, { at: spot, reach: reach ? Number(reach) : undefined, out, dark: args.includes("--dark"), plain: args.includes("--plain"), bare, ways, beside, plan: named_ }));
+  if (!made.drawing && raw.mapDrawing === undefined) await tellComing(facts, site);
+}
+/** What OpenStreetMap has coming along a road that isn't drawn: the easiest drawing there is. */
+async function tellComing({ id, geometry, geometryType, title }: Pick<DrawFacts, "id" | "geometry" | "geometryType" | "title">, site: string) {
+  if (geometryType !== "line" || geometry.length < 2) return;
+  const count = await Promise.race([comingAlong({ id, geometry }, site).catch(() => undefined), Bun.sleep(25_000)]);
+  if (count) console.log(`OpenStreetMap has ${count} coming roads along «${title}», under construction or proposed: "mapDrawing": { "start": "osm" } draws them`);
+}
+const writeSectionsOf = ({ sections }: DrawFacts) => writeSections(sections);
+const existsFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 
 const photoKeys = ["url", "source", "credit", "date", "alt"];
 const httpsAddress = /^https:\/\/[^\s/]+\.\S+$/;
@@ -1334,6 +1522,8 @@ async function lookupCommand(command: "find" | "show", args: string[]) {
       writeFileSync(out, json);
       console.log(`${current.head}\nWritten to ${out}: correct what's wrong or missing there, then check it.`);
     } else console.log(`${current.head}\n${json}`);
+    const there = !current.raw.mapDrawing && ["Vei", "Samferdsel"].some((one) => (current.raw.categories as string[] | undefined)?.includes(one)) ? (await planfriProjects(site)).find(({ id }) => id === current.raw.project) : undefined;
+    if (there) await tellComing(there, site);
     return;
   }
   const body = await mcp(
@@ -1434,6 +1624,7 @@ async function planCommand(args: string[]) {
       `${view.out}  (drawing ${plan.width}×${plan.height} px${plan.dpi ? `, rendered at ${plan.dpi} dpi` : ""}; shows ${view.shown.join(",")}; grid every ${view.step} px of the drawing)`,
     );
     console.log(`Spots on it are the drawing's pixels, as the grid labels them: "plan": "${source}"${plan.pages > 1 ? `, "page": ${plan.page}` : ""}`);
+    if (await isBlank(plan)) console.log("This page came out blank: try another (--pages shows them small), or another copy of the file");
     if (plan.georef)
       console.log(
         `It prints its coordinates (${plan.georef.labels} read, ${plan.georef.projections.length === 1 ? plan.georef.projections[0] : "projection from where it lands"}): it needs no "control"`,
@@ -1806,6 +1997,7 @@ async function suggestCommand(args: string[]) {
         : { shape: drawn.shape, geometry: drawn.points })),
     ...(located.events && { events: located.events.length ? located.events : undefined }),
     ...(located.sections && { crossSections: located.sections }),
+    ...(located.mapDrawing !== undefined && { mapDrawing: located.mapDrawing }),
   };
   // New photos are copied to Planfri first, and named there.
   if (Array.isArray(sent.photos)) {
@@ -1835,7 +2027,7 @@ async function suggestCommand(args: string[]) {
         method: "POST",
         body: JSON.stringify({
           action: "update",
-          raw: JSON.stringify(sent, null, 2),
+          raw: formatResearch(sent),
           ...(note && { note }),
           ...drawing,
         }),
@@ -1843,7 +2035,7 @@ async function suggestCommand(args: string[]) {
     : await agentFetch(site, "/api/agent", {
         method: "POST",
         body: JSON.stringify({
-          raw: JSON.stringify(sent, null, 2),
+          raw: formatResearch(sent),
           project: located.project ?? project,
           note,
           replace: args.includes("--replace"),
@@ -2081,6 +2273,7 @@ else if (command === "osm") await osmCommand(rest);
 else if (command === "layers") await layersCommand(rest);
 else if (command === "plan") await planCommand(rest);
 else if (command === "street") await streetCommand(rest);
+else if (command === "draw") await drawCommand(rest);
 else if (command === "map") await mapCommand(rest);
 else if (command === "inks") await inksCommand(rest);
 else if (command === "photos") await photosCommand(rest);
@@ -2093,7 +2286,7 @@ else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | nb <words> [--from <year>] [--to <year>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | nb <words> [--from <year>] [--to <year>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | draw <file|project id> [--at <place>] [--reach <m>] [--plan] [--air] | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

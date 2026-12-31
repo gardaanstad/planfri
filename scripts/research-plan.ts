@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
+import { gridControl } from "../app/lib/agent-drawing";
 import type { Drawing, DrawingPart, FoundPlace, LineKind, PlanControl, PlanMatch, PlanPiece } from "../app/lib/agent-drawing";
 import type { Point } from "../app/lib/data";
 import {
@@ -28,8 +29,7 @@ import {
   fillRings,
   fitTransform,
   followInk,
-  gridLabels,
-  gridTransform,
+  gridPlacing,
   inkMask,
   inkOutline,
   type Label,
@@ -145,21 +145,6 @@ export type Plan = {
   georef?: Georef;
 };
 
-/** The projection a drawing's text names: "UTM sone 32", "EUREF89 UTM33", "NTM sone 10", "NTM10". */
-function namedProjections(texts: string[]): string[] {
-  const all = texts.join(" ");
-  const found = new Set<string>();
-  for (const match of all.matchAll(/\b(UTM|NTM)[\s-]*(?:sone|zone)?[\s-]*(\d{1,2})\b/gi)) {
-    const name = `${match[1].toUpperCase()}${Number(match[2])}`;
-    if (projections[name]) found.add(name);
-  }
-  for (const match of all.matchAll(/\bEPSG:?\s*(258(3[235])|51(0[5-9]|[12]\d|30))\b/gi)) {
-    const code = Number(match[1]);
-    found.add(code >= 25800 ? `UTM${code - 25800}` : `NTM${code - 5100}`);
-  }
-  return [...found];
-}
-
 /**
  * A drawing fetched and rendered: a PDF's page (the first unless `page`)
  * at a resolution that keeps the sheet under ~7000 pixels a side, an image
@@ -211,14 +196,8 @@ export async function loadPlan(address: string, page?: number): Promise<Plan> {
     })),
   );
   const plan: Plan = { id, source, page, pages, png, width: pixmap.getWidth(), height: pixmap.getHeight(), dpi };
-  const grid = gridTransform(gridLabels(labels));
-  if (grid) {
-    const named = namedProjections(labels.map((label) => label.text));
-    // Without a name, the values tell UTM (northings of millions) from NTM.
-    const northing = applyTransform(grid.transform, [plan.width / 2, plan.height / 2])[1];
-    const guessed = northing > 5_000_000 ? ["UTM32", "UTM33", "UTM35"] : Object.keys(projections).filter((name) => name.startsWith("NTM"));
-    plan.georef = { transform: grid.transform, projections: named.length ? named : guessed, labels: grid.used, error: grid.error };
-  }
+  const grid = gridPlacing(labels, plan);
+  if (grid) plan.georef = { transform: grid.transform, projections: grid.projections, labels: grid.used, error: grid.error };
   writeFileSync(metaFile, JSON.stringify(plan));
   return plan;
 }
@@ -356,6 +335,12 @@ export async function planView(plan: Plan, out: string, crop?: [number, number, 
     .png()
     .toFile(out);
   return { out, step: grid.step, shown: [x0, y0, x1, y1].map(Math.round), scale };
+}
+
+/** Whether a page came out with nothing on it: an empty one, or one in a form that can't be rendered. */
+export async function isBlank(plan: Plan): Promise<boolean> {
+  const { channels } = await sharp(plan.png, { limitInputPixels: false }).resize(400, 400, { fit: "fill" }).removeAlpha().stats();
+  return channels.every(({ stdev }) => stdev < 0.6);
 }
 
 /** The inks near spots on a drawing (its pixels): the colours an `ink` could follow, most first. */
@@ -515,8 +500,16 @@ export type PlanFit = {
 type Facts = { city: string; kind: LineKind };
 
 /** Where a control point is, on the map. */
-async function controlPoint(control: PlanControl, facts: Facts, folder: string): Promise<{ point: Point; said: string; place?: FoundPlace } | { error: string }> {
+async function controlPoint(said: PlanControl, facts: Facts, folder: string): Promise<{ point: Point; said: string; place?: FoundPlace } | { error: string }> {
+  const control = said as Exclude<PlanControl, { grid: string }>;
   if ("point" in control) return { point: control.point, said: control.point.join(", ") };
+  // As a file has it ("ntm10": [e, n]), or read already.
+  const grid = "grid" in said ? said : gridControl(said as unknown as Record<string, unknown>);
+  if (grid && "grid" in grid) {
+    const projection = projections[grid.grid];
+    return projection ? { point: unproject(projection, grid.en), said: `${grid.grid} ${grid.en.join(", ")}` } : { error: `Knows no grid "${grid.grid}": utm32, utm33, utm35 or ntm5–ntm30` };
+  }
+  if (!["place", "address", "map"].some((key) => key in control)) return { error: `pair "at" with "place", "address", "map" and "px", "point", or the plan's own grid: "ntm10": [east, north]` };
   if ("place" in control) {
     const found = await findPlace(control.place, { kind: facts.kind, city: facts.city });
     if ("error" in found) return found;
@@ -560,7 +553,7 @@ export async function fitPlan(piece: Extract<PlanPiece, { plan: string }>, facts
   let anchors: Pair[] = [];
   if (!controls.length) {
     if (!plan.georef)
-      return { error: `${piece.plan} prints no coordinate grid that could be read; pair spots on it with places or a map view ("control")` };
+      return { error: `${piece.plan} prints no coordinate grid that could be read; pair spots on it with places, a map view, or the grid numbers you can read on it ("control": [{ "at": [x, y], "ntm10": [east, north] }, …])` };
     // The projection: the one named, else the one that puts it in the project's place.
     const centre: XY = [plan.width / 2, plan.height / 2];
     let chosen = plan.georef.projections[0];
@@ -670,7 +663,7 @@ export async function fitPlan(piece: Extract<PlanPiece, { plan: string }>, facts
  * ink, or an ink's patch. What was followed pixel by pixel comes smoothed
  * (`traced`), what was given as spots stays as it was.
  */
-async function tracePixels(
+export async function tracePixels(
   piece: Extract<PlanPiece, { plan: string }>,
   png: string,
 ): Promise<{ shape: "line" | "area"; pixels: XY[]; traced?: boolean } | { error: string }> {

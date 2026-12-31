@@ -95,7 +95,7 @@ export type DrawingEditor = {
   /** Shows what the drawing would become, over it; none again with null. */
   propose: (points: readonly Point[] | null) => void;
   /** Steps back while something along the drawing is edited (`DrawingProps.quiet`). */
-  quiet: (on: boolean) => void;
+  quiet: (on: boolean | "away") => void;
   destroy: () => void;
 };
 
@@ -588,9 +588,12 @@ export function drawingEditor(
   };
   // Something along the drawing is edited: it's thin and without its points,
   // unless the pointer is by it.
-  let quiet = false;
+  let quiet: boolean | "away" = false;
   let awake = false;
-  const settle = () => element.classList.toggle("is-line-quiet", quiet && !awake);
+  const settle = () => {
+    element.classList.toggle("is-line-quiet", Boolean(quiet) && !awake);
+    element.classList.toggle("is-line-away", quiet === "away");
+  };
   const beside = (cursor: XY) => {
     const at = points.map(screen);
     return at.some((a, i) => {
@@ -688,7 +691,7 @@ export function drawingEditor(
   const click = (at: XY, alt: boolean) => {
     // Stepped back, a press on it (on touch, where nothing hovers) only brings it forward.
     if (quiet && !awake) {
-      if (beside(at)) options.pick?.(null, "one");
+      if (quiet !== "away" && beside(at)) options.pick?.(null, "one");
       return;
     }
     free = alt;
@@ -716,7 +719,7 @@ export function drawingEditor(
     // A street's mark lies over the line, with its own hold.
     const onMark = event.target instanceof Element && event.target.closest(".street-cut");
     const onMap = event.target === canvas || event.target === svg || svg.contains(event.target as Node);
-    awake = hover && !onMark && beside(cursor);
+    awake = quiet !== "away" && hover && !onMark && beside(cursor);
     settle();
     const spot = hover && !onVertex && !onMark && (awake || !quiet) ? near(cursor) : null;
     if (spot) {
@@ -813,7 +816,7 @@ export function drawingEditor(
       disposed = true;
       cancelAnimationFrame(panFrame);
       stopEditing();
-      element.classList.remove("is-line-quiet");
+      element.classList.remove("is-line-quiet", "is-line-away");
       surface.off("move", paint);
       surface.off("resize", paint);
       surface.off("move", placeRemove);

@@ -75,7 +75,7 @@ type Ground = {
 
 /** The version of the tiles the map reads: what the overview was baked from, for its own fetches to be found in the browser's cache; none baked, the latest. */
 let version: Promise<void> | null = null;
-const versionRead = () =>
+export const versionRead = () =>
   (version ??= fetch(`${bakedBase}manifest.json`)
     .then((response) => (response.ok ? (response.json() as Promise<Manifest>) : null))
     .then((manifest) => {
@@ -210,7 +210,7 @@ export class StreetMaker {
       this.tiles.delete(key);
       this.unheard.set(key, { number: this.sent, round: this.round });
     }
-    this.hear({ type: "mesh", key, mesh, round: this.round, bare: tile.bare, ...(same && { same }) }, mesh ? buffersOf(mesh) : []);
+    this.hear({ type: "mesh", key, mesh, round: this.round, bare: tile.bare, ...(same && { same }) }, mesh ? [...buffersOf(mesh), ...(mesh.razed ? buffersOf(mesh.razed.mask) : [])] : []);
   }
 
   private async read(tile: Tile) {

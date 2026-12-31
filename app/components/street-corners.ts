@@ -4,8 +4,19 @@
  */
 import { useEffect, useState } from "react";
 import type { Point } from "../lib/data";
-import { groundLine } from "../lib/street-line";
-import { placesOver } from "./junction-finder";
+import { groundLine, lengthOf, placeAt, pointOf } from "../lib/street-line";
+
+/** The longest line whose corners are looked for, in metres, and how far apart along it OpenStreetMap is asked. */
+const longest = 5000;
+const every = 150;
+/** Places along a line near enough together that what's read round them covers it; none where it's too long. */
+function placesOver(line: readonly Point[]): Point[] {
+  const ground = groundLine(line);
+  const length = lengthOf(ground);
+  if (length > longest) return [];
+  const count = Math.max(2, Math.ceil(length / every) + 1);
+  return Array.from({ length: count }, (_, i) => pointOf(placeAt(ground, (length * i) / (count - 1)).at));
+}
 
 const asked = new Map<string, Promise<Point[]>>();
 
@@ -13,9 +24,9 @@ export function cornersOf(line: readonly Point[]): Promise<Point[]> {
   const key = JSON.stringify(line);
   const known = asked.get(key);
   if (known) return known;
-  const places = placesOver(line, [], line[0]);
-  const read = Promise.all([import("./street-ways"), import("../lib/junction-read")]).then(async ([{ streetsAround }, { junctionsAlong }]) =>
-    places.length ? junctionsAlong(await streetsAround(places), groundLine(line)).map(({ at }) => at) : [],
+  const places = placesOver(line);
+  const read = Promise.all([import("./street-ways"), import("../lib/street-meetings")]).then(async ([{ streetsAround }, { cornersAlong }]) =>
+    places.length ? cornersAlong(await streetsAround(places), groundLine(line)) : [],
   );
   asked.clear();
   asked.set(key, read);

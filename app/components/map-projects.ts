@@ -16,8 +16,10 @@ import {
   type Status,
   transportMode,
 } from "../lib/data";
+import { distinct, groundLine, smoothed } from "../lib/street-line";
 import { isUncertain, isYetToCome } from "../lib/time-travel";
 import { type Box, distanceToPath, innerWidth, insideRing, worldOf, type XY } from "./map-view";
+import { lineOf } from "./native-shapes";
 
 // ---------------------------------------------------------------------------
 // The look, in CSS pixels, as MapLibre's fallback draws it, whatever a line
@@ -120,6 +122,11 @@ function fadeOf(project: ListProject) {
 // ---------------------------------------------------------------------------
 // The data.
 
+/** How far off its points a line's bends may be rounded, and how far to each side of one, in metres: they're drawn by points some hundred metres apart, which a road goes by in one curve. */
+const [offPoints, sweep] = [5, 160];
+/** A road's or a railway's line in one curve, its first point and last as they are. */
+const swept = (line: readonly Point[]): XY[] => smoothed(groundLine(distinct(line)), offPoints, undefined, [], undefined, sweep, 0.09).points;
+
 export type ShapeKind = "line" | "area" | "district";
 
 /**
@@ -136,9 +143,9 @@ export class Drawn {
     this.kind = !enough || isDot(project) ? null : isDistrict(project) ? "district" : line ? "line" : "area";
   }
   private heldWorld?: XY[];
-  /** The shape's points, in world pixels at zoom 0. */
-  get world() {
-    return (this.heldWorld ??= this.kind ? this.project.geometry.map(worldOf) : []);
+  /** The shape's points, in world pixels at zoom 0; a road's or a railway's bends rounded, as it'll lie. */
+  get world(): XY[] {
+    return (this.heldWorld ??= !this.kind ? [] : this.kind === "line" && lineOf(this.project).is !== "other" ? swept(this.project.geometry) : this.project.geometry.map(worldOf));
   }
   private heldBox?: Box | null;
   /** Their extent. */
@@ -276,7 +283,7 @@ const above = (a: number[], b: number[]) => {
 export function hitAt(
   at: XY,
   zoom: number,
-  candidates: Iterable<{ drawn: Drawn; shape: Tier; dot: Tier; grown: boolean; order: number; /** How far to each side of its line it reaches on the ground, in world pixels, drawn as its street. */ half?: number }>,
+  candidates: Iterable<{ drawn: Drawn; shape: Tier; dot: Tier; grown: boolean; order: number; /** How far to each side of its line it reaches on the ground, in world pixels, drawn as its street. */ half?: number; /** Whether a place is on its roads, where they're drawn. */ lies?: (at: XY) => boolean }>,
   reach: number,
 ): Hit | null {
   const scale = 2 ** zoom;
@@ -288,7 +295,7 @@ export function hitAt(
     const next = hit.part === "inside" ? [0, 0, ...own] : away <= on ? [2, 0, ...own] : [1, -away, ...own];
     if (!best || above(next, best.rank)) best = { hit, rank: next };
   };
-  for (const { drawn, shape, dot, grown, order, half = 0 } of candidates) {
+  for (const { drawn, shape, dot, grown, order, half = 0, lies } of candidates) {
     if (dot !== Tier.Hidden) {
       // The circle and its halo.
       const r = dotRadius(grown) + 1;
@@ -296,6 +303,10 @@ export function hitAt(
       if (middle <= Math.max(r, reach)) offer({ drawn, part: "dot" }, dot, order, middle - r);
     }
     if (shape === Tier.Hidden || !drawn.box) continue;
+    if (lies?.(at)) {
+      offer({ drawn, part: "shape" }, shape, order, 0);
+      continue;
+    }
     const near = Math.max((drawn.kind === "area" ? on : reach) / scale, half);
     const box = drawn.box;
     if (at[0] < box[0] - near || at[0] > box[2] + near || at[1] < box[1] - near || at[1] > box[3] + near) continue;

@@ -30,8 +30,8 @@ import { agentUserId } from "@/app/lib/suggestions";
  * from (`research.ts feedback`).
  */
 const bodySchema = z.object({
-  /** The research, as the skill writes it; an object or its text. */
-  raw: z.union([z.string().max(100_000), z.record(z.string(), z.unknown())]),
+  /** The research, as the skill writes it; an object or its text. A whole interchange drawn is some hundred kilobytes. */
+  raw: z.union([z.string().max(500_000), z.record(z.string(), z.unknown())]),
   /**
    * The project it changes, by its id, its address on Planfri or the slug
    * in it; without it, a new project.
@@ -57,7 +57,7 @@ export function POST(request: Request) {
   return api(async () => {
     requireAgent(request);
     const text = await request.text();
-    if (text.length > 200_000) throw new HttpError(413, "Innholdet er for stort.");
+    if (text.length > 1_000_000) throw new HttpError(413, "Innholdet er for stort.");
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -88,7 +88,7 @@ export function POST(request: Request) {
       publish: input.publish,
       replace: input.replace,
     });
-    return json({ ...result, fills: read.filled, warnings: read.warnings }, 201);
+    return json({ fills: read.filled, warnings: read.warnings, ...result }, 201);
   });
 }
 

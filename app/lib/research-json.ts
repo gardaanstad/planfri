@@ -10,11 +10,11 @@
  * too. Its own photos are listed, the cover first, each by
  * its address on `site` (a path without one), for research to add to and
  * order. Posts (news told in full) aren't research, and are left out, as
- * are the drawing (`drawing` names a new one), a programme's timeline, read
- * off its sections, and intersections (`Project.junctions`), which research
- * doesn't change.
+ * are the drawing (`drawing` names a new one) and a programme's timeline,
+ * read off its sections.
  */
 import { isConsultation } from "./consultations";
+import { writeDrawing } from "./research-drawing";
 import { writeSections } from "./research-sections";
 import {
   formatBudget,
@@ -109,6 +109,7 @@ export function projectResearch(
     sections: project.sections?.map(title),
     related: project.related?.map(title),
     crossSections: writeSections(project.crossSections),
+    mapDrawing: writeDrawing(project.mapDrawing),
     photos: ownPhotos(project).map((photo, index) =>
       defined({
         url: photo.src.startsWith("/") ? `${site}${photo.src}` : photo.src,
@@ -126,17 +127,24 @@ export function projectResearch(
 const formatSection = (section: object) =>
   `{\n${Object.entries(section).map(([key, value]) => `      ${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(",\n")}\n    }`;
 
+/** A map drawing with an element a line. */
+const formatDrawing = (drawing: object) =>
+  `{\n${Object.entries(drawing).map(([key, value]) => `    ${JSON.stringify(key)}: ${Array.isArray(value) && value.some((item) => item && typeof item === "object") ? `[\n${value.map((item) => `      ${JSON.stringify(item)}`).join(",\n")}\n    ]` : JSON.stringify(value)}`).join(",\n")}\n  }`;
+
 /**
  * Research as text, short to read and to change: a key a line, and each
- * step, event or other item of a list on a line of its own.
+ * step, event or other item of a list on a line of its own. A key with
+ * nothing in it is left out, as JSON has it.
  */
 export function formatResearch(research: ResearchJson) {
-  const lines = Object.entries(research).map(([key, value]) => {
+  const lines = Object.entries(research).filter(([, value]) => value !== undefined).map(([key, value]) => {
     const format = key === "crossSections" ? formatSection : JSON.stringify;
     const items =
       Array.isArray(value) && value.some((item) => item && typeof item === "object")
         ? `[\n${value.map((item) => `    ${format(item)}`).join(",\n")}\n  ]`
-        : JSON.stringify(value);
+        : key === "mapDrawing" && value && typeof value === "object"
+          ? formatDrawing(value)
+          : JSON.stringify(value);
     return `  ${JSON.stringify(key)}: ${items}`;
   });
   return `{\n${lines.join(",\n")}\n}\n`;

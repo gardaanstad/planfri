@@ -1,11 +1,11 @@
 /**
  * The streets themselves, on the page: which one lies under the pointer,
- * where a plan is crossed, the ways a section or an intersection is read
- * off. The tiles come packed (street-source.ts), and the ways of one are
+ * where a plan is crossed, the ways a section is read off. The tiles come packed (street-source.ts), and the ways of one are
  * taken out the first time something asks about a place in it: taking out
  * every tile's as it came held the page some 40 ms each on a phone.
  */
 import type { Point } from "../lib/data";
+import { drawnLine, isLaid } from "../lib/map-drawing/lines";
 import { laneOffsets } from "../lib/street";
 import { roadBeside } from "../lib/street-cut";
 import { type StreetLine, extentOf, isCrossing } from "../lib/street-geometry";
@@ -32,7 +32,9 @@ class StreetWays {
   private store = new StreetStore();
   private showing = new Map<symbol, readonly Laying[]>();
   private plans: readonly Laying[] = [];
-  /** The plans as they lie on the ground, to be pressed there. */
+  /** Each of them as it lies on the ground, by what it's laid out from: the same goes on as it is, for its tiles to stand and nothing to be worked out again. */
+  private lying = new Map<string, LaidPlans>();
+  /** All of them, to be pressed there. */
   private ground: LaidPlans = [];
 
   /**
@@ -44,12 +46,16 @@ class StreetWays {
     if (shown) this.showing.set(id, shown);
     else this.showing.delete(id);
     const plans = [...this.showing.values()].at(-1) ?? [];
-    if (JSON.stringify(plans) === JSON.stringify(this.plans)) return;
-    const [before, now] = [this.ground, laid(plans)];
+    if (plans === this.plans) return;
+    const before = this.lying;
+    const now = new Map(plans.map((plan) => [JSON.stringify(plan), plan] as const).map(([key, plan]) => [key, before.get(key) ?? laid([plan])]));
     this.plans = plans;
-    this.ground = now;
-    this.store.replace(now);
-    streetSource.plan(plans, [...before, ...now].map(({ box }) => box), goneRoads(plans));
+    const changed = [...[...before].filter(([key]) => !now.has(key)), ...[...now].filter(([key]) => !before.has(key))].flatMap(([, those]) => those);
+    if (!changed.length) return;
+    this.lying = now;
+    this.ground = [...now.values()].flat();
+    this.store.replace(this.ground);
+    streetSource.plan(plans, changed.map(({ box }) => box), goneRoads(plans));
   }
 
   /** The ways of tiles the page no longer keeps go, once there are some. */
@@ -108,6 +114,12 @@ class StreetWays {
     for (const key of new Set(places.map(tileAt))) {
       const bytes = streetSource.bytesOf(key);
       if (bytes) store.take(key, { ways: readStreets(bytes).ways.filter(near), trees: [] });
+    }
+    // And the roads projects have drawn there.
+    for (const [i, { drawn, box: [west, north, east, south] }] of this.ground.entries()) {
+      if (!drawn || drawn.road.kind === "path" || isLaid(drawn.road) || !places.some(([x, y]) => x > west - reach && x < east + reach && y > north - reach && y < south + reach)) continue;
+      const line = drawnLine(drawn.road, -1 - i, drawn.status);
+      if (line) store.net.add(line);
     }
     return store.net;
   }
@@ -174,7 +186,7 @@ class StreetWays {
     });
   }
 
-  /** The ways in the tiles round some places, read as needed, for a section or an intersection read off the map. */
+  /** The ways in the tiles round some places, read as needed, for a section read off the map. */
   async around(points: readonly Point[], metres: number): Promise<StreetLine[]> {
     const places = new Map<string, StreetTilePlace>();
     for (const point of points) {
@@ -215,8 +227,8 @@ async function tileBytes({ x, y }: StreetTilePlace) {
 export const streetWays = new StreetWays();
 
 /**
- * The ways round some places, as a section or an intersection read off the
- * map needs them: their tiles and those within `metres` of them read (or as
+ * The ways round some places, as a section read off the map
+ * needs them: their tiles and those within `metres` of them read (or as
  * kept), whether the map draws them or not. Rejects only where OpenStreetMap answered for
  * none of them.
  */

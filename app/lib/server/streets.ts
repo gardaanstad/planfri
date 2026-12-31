@@ -111,9 +111,34 @@ function compact({ id, geometry, tags }: OverpassElement): StreetWay | undefined
   if (!geometry || geometry.length < 2 || !tags) return undefined;
   return {
     id,
-    tags: Object.fromEntries(Object.entries(tags).filter(([key, value]) => keepsTag(key, value))),
+    tags: Object.fromEntries(Object.entries(tags).filter(([key, value]) => keepsTag(key, value) || (key === "construction" && tags.highway === key) || (key === "proposed" && tags.highway === key))),
     line: geometry.flatMap(({ lat, lon }) => [round(lat), round(lon)]),
   };
+}
+
+/** How large a stretch of Norway may be read for its coming roads at once, in degrees each way: a road project some 100 km long. */
+const widest = 1.5;
+/** The coming roads read lately, by where: an editor asks again as it's opened anew. */
+const comingRead = new Map<string, { at: number; ways: StreetWay[] }>();
+/**
+ * The roads OpenStreetMap has as under construction or proposed inside a
+ * box, read from Overpass there and then: what a project's road drawing
+ * starts from (map-drawing/from-osm.ts). None while it doesn't answer.
+ */
+export async function readComingRoads([south, west, north, east]: readonly [number, number, number, number]): Promise<StreetWay[] | undefined> {
+  if (north - south > widest || east - west > widest || process.env.STREET_LANES === "off") return [];
+  const box = [south, west, north, east].map((value) => value.toFixed(4)).join(",");
+  const kept = comingRead.get(box);
+  if (kept && Date.now() - kept.at < 10 * 60_000) return kept.ways;
+  try {
+    const elements = await slot(() => overpass(`[out:json][timeout:25][bbox:${box}];way["highway"~"^(construction|proposed)$"];out tags geom;`));
+    const ways = elements.flatMap((element) => (element.type === "way" ? (compact(element) ?? []) : []));
+    comingRead.set(box, { at: Date.now(), ways });
+    if (comingRead.size > 20) comingRead.delete(comingRead.keys().next().value!);
+    return ways;
+  } catch {
+    return undefined;
+  }
 }
 
 async function readBlock(block: { x: number; y: number }): Promise<Map<string, StreetContent>> {

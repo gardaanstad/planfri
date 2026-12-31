@@ -101,8 +101,10 @@ export default function MapShell({
 }: Props) {
   const { initialView = null, onViewChange, onReady, onUserMove, onGestureStart } = props;
   const theme = useTheme();
-  // A drawing map draws on OpenStreetMap's own map, which shows what's being built.
-  const [layer, setLayer] = useState<MapLayer>(props.draw ? "osm" : "standard");
+  // A drawing map draws on OpenStreetMap's own map, which shows what's being
+  // built; a project's map drawing on the overview, whose streets it joins.
+  const [chosen, setLayer] = useState<MapLayer>();
+  const layer: MapLayer = chosen ?? (props.draw && !props.streets?.edited ? "osm" : "standard");
   // The zoom the map last settled at, for whether the own renderer draws it.
   const [zoom, setZoom] = useState(() => (initialView ?? storedMapView())?.zoom ?? 0);
   // What the own renderer draws: the deepest zoom of the overview, the baked

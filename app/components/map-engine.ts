@@ -204,9 +204,9 @@ export function mapEngine(
 
   report();
   return {
-    fit(points, { bottom = covered().bottom, left = covered().left, top = 0, maxZoom = 15, unseen = false } = {}) {
+    fit(points, { bottom = covered().bottom, left = covered().left, top = 0, minZoom, maxZoom = 15, unseen = false } = {}) {
       if (!points.length) return;
-      const { center, zoom } = framing(surface.view(), boxOf(points), { ...margins({ left, top, bottom }), maxZoom }, mapLimits);
+      const { center, zoom } = framing(surface.view(), boxOf(points), { ...margins({ left, top, bottom }), minZoom, maxZoom }, mapLimits);
       if (unseen || reducedMotion()) surface.jumpTo(center, zoom);
       else fly(center, zoom);
     },

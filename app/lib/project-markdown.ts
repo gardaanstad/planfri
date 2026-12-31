@@ -14,7 +14,7 @@ import {
   projectPosts,
   unknownDeveloper,
 } from "./data";
-import { armSummary, hasJunctionLayout, junctionName, junctionSummary, roadSummary } from "./junction";
+import { drawingSummary } from "./map-drawing/model";
 import { type Lane, deckSummary, hasLayout, kindLabel, layoutOf, sectionLetter, totalText, widthText } from "./street";
 import {
   budgetDrift,
@@ -211,16 +211,12 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
     }
   }
 
-  // Its intersections: each layout's arms by the compass.
-  const crossings = (project.junctions ?? []).filter(hasJunctionLayout);
-  if (crossings.length) {
-    out.push("", "## Kryss");
-    for (const [index, junction] of crossings.entries()) {
-      out.push("", `### ${junctionName(junction, index)}`, "");
-      for (const [label, layout] of [["I dag", junction.before], ["Planlagt", junction.after]] as const)
-        if (layout) out.push(`- ${label}: ${junctionSummary(layout)}`, ...layout.arms.map((arm) => `  - ${armSummary(arm)}`), ...(layout.roads ?? []).map((road) => `  - ${roadSummary(road)}`));
-      if (junction.source) out.push(`- Kilde: ${junction.source}`);
-    }
+  // Its roads as they'll lie, told in short: the lines themselves are for the map.
+  if (project.mapDrawing) {
+    const { osm, source } = project.mapDrawing;
+    out.push("", "## Karttegning", "", drawingSummary(project.mapDrawing));
+    if (osm) out.push(`- Etter OpenStreetMap, ${osm}`);
+    if (source) out.push(`- Kilde: ${source}`);
   }
 
   // Every dated step and the one it's in, in order: a phase may come more

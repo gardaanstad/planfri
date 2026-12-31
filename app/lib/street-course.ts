@@ -19,7 +19,7 @@ import type { Stretch, W } from "./street-line";
  * the end is cut.
  */
 export type End = Lead & { turn: Turn };
-export type Lead = { edges: readonly number[]; hold: number; over: number; left?: (far: number) => number; /** It takes longer than the way is, and goes on in the next one's (`Rest`). */ through?: true };
+export type Lead = { edges: readonly number[]; hold: number; over: number; left?: (far: number) => number; /** How far aside each edge is on its way to there, for it to go through in one curve. */ lean?: readonly number[]; /** It takes longer than the way is, and goes on in the next one's (`Rest`). */ through?: true };
 /** What's left, on a way further out, of how a ramp comes out of the road it parts from: out along the way (`ahead` 1), or against it. */
 export type Rest = { ahead: 1 | -1; edges: readonly number[]; over: number; left: (far: number) => number };
 
@@ -91,11 +91,12 @@ function likeness(a: Strip, b: Strip) {
 /**
  * Which strips of one carriageway go on in which of another, both from the
  * left, in order: those most alike, and of those as alike the ones that lie
- * nearest each other, so it's the same seen from either.
+ * nearest each other, so it's the same seen from either. `weigh`: how much
+ * more it counts that one goes on in another, where not all can; 0 where it can't.
  */
-export function goingOn({ strips: a, edges: at }: Carriageway, { strips: b, edges: to }: Carriageway): [number, number][] {
+export function goingOn({ strips: a, edges: at }: Carriageway, { strips: b, edges: to }: Carriageway, weigh: (i: number, j: number) => number = () => 1): [number, number][] {
   const like = (i: number, j: number) => {
-    const alike = likeness(a[i], b[j]);
+    const alike = likeness(a[i], b[j]) * weigh(i, j);
     // Of two as near, the one on its drivers' left: a new one comes on their right.
     const leftmost = (i + j) * (a[i].lane.dir === "backward" ? 1 : -1) * 1e-4;
     return alike && Math.max(0.1, alike - 0.02 * Math.abs(at[i] + at[i + 1] - to[j] - to[j + 1]) + leftmost);
@@ -249,11 +250,29 @@ export function partEdges(own: Carriageway, next: Carriageway): number[] {
   return [at, ...own.strips.map((_, i) => (at = i === own.strips.length - 1 ? span[1] : pairs.has(i) ? next.edges[pairs.get(i)! + 1] : at))];
 }
 
-/** Any strips from left to right, `centre` metres in from their left edge the line they lie along. */
-export function stripsOf(lanes: readonly Lane[], centre: number): Carriageway {
-  const strips = laneOffsets(lanes, centre);
-  return { strips: strips.map(({ lane }) => ({ lane })), edges: [-centre, ...strips.map(({ to }) => to)] };
+const parting = new Set<Lane["kind"]>(["median", "buffer"]);
+/**
+ * Where the strips of one of a project's drawn roads lie at the point it goes
+ * on in another whose strips are as they are there: those that go on lie on
+ * that one's, so they run on straight, and what's new opens from nothing
+ * between them or by the edge. What parts the ways is one thing, however
+ * it's built.
+ */
+export function drawnEdges(own: Carriageway, next: Carriageway): number[] {
+  const alike = ({ strips, edges }: Carriageway): Carriageway => ({ edges, strips: strips.map((strip) => (parting.has(strip.lane.kind) ? { ...strip, lane: { ...strip.lane, kind: "median" } } : strip)) });
+  return partEdges(alike(own), alike(next));
 }
+/** Over how many metres a drawn road's strips are led from another's: some ten for each a lane moves aside where it's driven fast, five in town, and no less than `least`. */
+export function drawnLead(own: readonly number[], joint: readonly number[], fast: boolean, least = 0) {
+  const step = Math.max(...own.map((edge, i) => Math.abs(edge - joint[i])));
+  return step < 0.02 ? 0 : Math.min(80, Math.max(8, least, step * (fast ? 10 : 5)));
+}
+
+/** The same for a street laid out from its sections, from the one's to where it comes half way to the next: some ten for each. `aside`: the most either's moves, for both to take as long over it. */
+export const laidLead = (own: readonly number[], joint: readonly number[], aside = 0) => {
+  const step = Math.max(aside, ...own.map((edge, i) => Math.abs(edge - joint[i])));
+  return step < 0.02 ? 0 : Math.min(55, Math.max(8, step * 10));
+};
 
 /** How far a lane's side moves for each metre along the street, at most, as it's led aside; along a fast road, where a lane opens over some 60 m, far less. */
 const [lead, fastLead] = [7, 17];
@@ -409,6 +428,8 @@ export function easing(own: readonly number[], length: number, start?: Lead, end
   /** How much of the start's edges, and of the end's, a place has; the rest its own. */
   let ofStart: (at: number) => number;
   let ofEnd: (at: number) => number;
+  /** How far on its way aside at each end it is, by its lean there. */
+  let leaning: ((at: number, i: number) => number) | undefined;
   if (need <= length || !start || !end || ramp) {
     const k = Math.min(1, length / (need || 1));
     const [from, to] = [a.hold * k, length - b.hold * k];
@@ -418,6 +439,9 @@ export function easing(own: readonly number[], length: number, start?: Lead, end
     const left = (told: End["left"], far: number, over: number) => (!over || far >= over ? 0 : told && k === 1 ? told(far) : 1 - ease(far / over));
     ofStart = (at) => (a.through ? a.left!(at) : left(a.left, at - from, fromOver));
     ofEnd = (at) => (b.through ? b.left!(length - at) : left(b.left, to - at, toOver));
+    const [leanA, leanB] = [fromOver && !a.left ? a.lean : undefined, toOver && !b.left ? b.lean : undefined];
+    const leant = (lean: readonly number[] | undefined, i: number, t: number) => (lean && t > 0 && t < 1 ? 1.5 * lean[i] * t * (1 - t) ** 2 : 0);
+    if (leanA || leanB) leaning = (at, i) => leant(leanA, i, (at - from) / fromOver) + leant(leanB, i, (to - at) / toOver);
   } else {
     // On its way from the one to the other all along, all but straight: at once, or in and out of it, it's a jog in what's painted across the junction.
     zones.push([0, length]);
@@ -431,7 +455,7 @@ export function easing(own: readonly number[], length: number, start?: Lead, end
     const second = ofEnd(at);
     const more = rests.length ? rests.map((rest) => rest.left(rest.ahead === 1 ? at : length - at)) : undefined;
     if (!first && !second && !more?.some(Boolean)) return offset;
-    const edge = (i: number) => own[i] + (a.edges[i] - own[i]) * first + (b.edges[i] - own[i]) * second + (more ? rests.reduce((sum, rest, k) => sum + (rest.edges[i] - own[i]) * more[k], 0) : 0);
+    const edge = (i: number) => own[i] + (a.edges[i] - own[i]) * first + (b.edges[i] - own[i]) * second + (more ? rests.reduce((sum, rest, k) => sum + (rest.edges[i] - own[i]) * more[k], 0) : 0) + (leaning ? leaning(at, i) : 0);
     if (offset <= own[0]) return offset + edge(0) - own[0];
     if (offset >= own[last]) return offset + edge(last) - own[last];
     let i = 0;

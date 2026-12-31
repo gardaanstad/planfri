@@ -10,13 +10,14 @@ import { type CrossSection, type Lane, allocation, allocationChange, changeText,
 import { layoutChanges } from "../../app/lib/street-changes";
 import { cutAcross } from "../../app/lib/street-cut";
 import { needsArrow } from "../../app/lib/street-draw";
-import { planCrossings, planMesh, planStretches, streetLine, streetTileMesh } from "../../app/lib/street-geometry";
+import { streetLine, streetTileMesh } from "../../app/lib/street-geometry";
 import { cornerOf } from "../../app/lib/street-mesh";
 import { groundLine, lengthOf, nearest, pointOf, sectionStretches, worldOf } from "../../app/lib/street-line";
 import { sectionPalette, streetPaints, streetPalette, streetZoom } from "../../app/lib/street-look";
 import { palettes } from "../../app/components/map-palette";
 import { deepens, todayRgba } from "../../app/components/street-palette";
 import { isGone } from "../../app/lib/street-gone";
+import { planCrossings, planMesh, planStretches } from "../../app/lib/street-plan";
 import { goneRoads, laid, layings, replacedOn } from "../../app/lib/street-replaced";
 import { slotsOf } from "../../app/lib/street-slots";
 import { meetsBox, runsAlong } from "../../app/lib/street-along";
@@ -163,10 +164,10 @@ test("a street's share image tells what its section changes most", () => {
 
 test("what's chosen of a project's street is told in its address, and read back", () => {
   const back = (search: string) => streetChoiceIn(new URLSearchParams(search));
-  expect(new URLSearchParams(streetChoiceParams({ section: 1, junction: 2, side: "before" })).toString()).toBe("snitt=b&kryss=3&vis=idag");
-  expect(back("snitt=B&kryss=3&vis=idag")).toEqual({ section: 1, junction: 2, side: "before" });
+  expect(new URLSearchParams(streetChoiceParams({ section: 1, side: "before" })).toString()).toBe("snitt=b&vis=idag");
+  expect(back("snitt=B&vis=idag")).toEqual({ section: 1, side: "before" });
   expect(streetChoiceParams({ section: 0 })).toEqual([]);
-  expect(back("snitt=12&kryss=0&vis=noe")).toEqual({});
+  expect(back("snitt=12&vis=noe")).toEqual({});
 });
 
 test("a cut across a street reads its own lanes and the sidewalks drawn beside it", () => {
@@ -242,10 +243,17 @@ test("streets are laid out to scale, their marks kept clear of the streets they 
     [lat - 0.001, lng],
     [lat + 0.001, lng],
   ];
-  const crossed = planCrossings(plan, layout, net);
-  expect(crossed).toEqual([[expect.closeTo(at - 3.75, 1), expect.closeTo(at + 3.75, 1)]]);
   const all = { lanes: layout, decks: [] };
-  expect(planMesh("p", plan, all, { crossed })!.vertices.length).toBeGreaterThan(planMesh("p", plan, all)!.vertices.length);
+  const crossed = planCrossings(plan, all, net);
+  const gap: [number, number][] = [[expect.closeTo(at - 3.75, 1), expect.closeTo(at + 3.75, 1)]];
+  expect(crossed).toEqual({ left: gap, right: gap });
+  expect(planMesh("p", { layout: all, line: plan }, { crossed })!.vertices.length).toBeGreaterThan(planMesh("p", { layout: all, line: plan })!.vertices.length);
+  // One that comes in from the east alone stops the sidewalk on that side; nothing on the ground crosses a motorway.
+  const east = new StreetNet();
+  for (const line of [streetLine(4, { highway: "residential" }, [lat, lng, lat, lng + 0.002])!, streetLine(5, { highway: "secondary" }, [lat - 0.001, lng, lat, lng, lat + 0.001, lng])!]) east.add(line);
+  expect(planCrossings(plan, all, east)).toEqual({ left: [], right: gap });
+  const motorway: Lane[] = [{ kind: "shoulder", width: 2.75 }, { kind: "car", width: 3.5, dir: "forward" }, { kind: "shoulder", width: 2.75 }];
+  expect(planCrossings(plan, { lanes: motorway, decks: [] }, net)).toEqual({ left: [], right: [] });
 });
 
 test("a street mapped as several ways is drawn as one, and the ground between streets filled", () => {
@@ -317,7 +325,7 @@ test("a plan takes the place of today's street, and of its road beside it", () =
   const spot = (east: number, north: number): [number, number] => [lat + north / 111_320, lng + east / 55_660];
   const way = (id: number, tags: Record<string, string>, ...places: [number, number][]) => streetLine(id, tags, places.flatMap((place) => spot(...place)))!;
   const plan = (title: string) =>
-    layings({ title, line: [spot(-200, 0), spot(200, 0)], sections: [{ after: [{ kind: "walk", width: 3 }, { kind: "car", width: 7, dir: "both" }, { kind: "walk", width: 3 }] }], junctions: [] });
+    layings({ title, line: [spot(-200, 0), spot(200, 0)], sections: [{ after: [{ kind: "walk", width: 3 }, { kind: "car", width: 7, dir: "both" }, { kind: "walk", width: 3 }] }] });
   const e18 = laid(plan("E18 Prøvevik–Testnes"));
   const hidden = (line: ReturnType<typeof way>, plans = e18) => replacedOn(line, plans).map((stretch) => stretch.map(Math.round));
   // Where it's laid, and its own road moved aside, as far as the plan goes.
@@ -348,9 +356,12 @@ test("a plan takes the place of today's street, and of its road beside it", () =
   expect(pointOf(worldOf(spot(0, 120)))[0]).toBeCloseTo(lat + 120 / 111_320, 6);
 });
 
-test("a plan's stretches meet halfway between their cuts, each run the way its section is looked along", () => {
+test("a plan's stretches meet halfway between their cuts, each layout as seen the way the line runs", () => {
   const [lat, lng] = [60, 10];
-  const after: Lane[] = [{ kind: "walk", width: 2 }];
+  const after: Lane[] = [
+    { kind: "walk", width: 2 },
+    { kind: "car", width: 3, dir: "forward" },
+  ];
   const line: [number, number][] = [
     [lat, lng],
     [lat + 0.002, lng],
@@ -361,8 +372,13 @@ test("a plan's stretches meet halfway between their cuts, each run the way its s
   ]);
   expect(stretches.map((stretch) => stretch.section.id)).toEqual(["a", "b"]);
   expect(stretches[0].line.at(-1)![0]).toBeCloseTo(lat + 0.001, 5);
-  // The second is looked along southward: its line runs that way.
-  expect(stretches[1].line[0][0]).toBeCloseTo(lat + 0.002, 5);
+  expect(stretches[1].line[0][0]).toBeCloseTo(lat + 0.001, 5);
+  // The second is looked along southward: turned round, its sidewalk's on the other side.
+  expect(strips(stretches[0].layout.lanes)).toBe("walk:2 car↑3");
+  expect(strips(stretches[1].layout.lanes)).toBe("car↓3 walk:2");
+  // Each knows what it goes on in.
+  expect(stretches[0].after).toEqual(stretches[1].layout);
+  expect(stretches[1].before).toEqual(stretches[0].layout);
   // A line that bends right round goes by its way at the cut, not from end to end.
   const hook: [number, number][] = [
     [lat, lng],
@@ -371,7 +387,11 @@ test("a plan's stretches meet halfway between their cuts, each run the way its s
     [lat - 0.002, lng + 0.002],
   ];
   const [bent] = planStretches(hook, [{ at: [lat + 0.0005, lng] as [number, number], bearing: 0, after }]);
-  expect(bent.line[0]).toEqual([expect.closeTo(lat, 6), expect.closeTo(lng, 6)]);
+  expect(strips(bent.layout.lanes)).toBe("walk:2 car↑3");
+  // Its corners are rounded, a few metres off the line at most.
+  expect(bent.line.length).toBeGreaterThan(hook.length);
+  const drawn = groundLine(hook);
+  for (const point of bent.line) expect(nearest(drawn, worldOf(point)).distance).toBeLessThan(3.1);
 });
 
 test("a place is found on a line, which side of it and how far along", () => {

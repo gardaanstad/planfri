@@ -20,7 +20,7 @@ import RawInput from "./raw-input";
 import TimelineInput from "./timeline-input";
 import dynamic from "next/dynamic";
 import { alongRedrawn } from "../lib/line-redrawn";
-import { takesJunctions, takesSections } from "../lib/street";
+import { takesDrawing, takesSections } from "../lib/street";
 import {
   bareField,
   bareText,
@@ -34,9 +34,9 @@ import {
   useProjectEdit,
 } from "./project-edit";
 
-// A street's sections and intersections bring the drawings: loaded for streets alone.
+// A street's sections and map drawing bring their editors: loaded for streets alone.
 const CrossSectionInput = dynamic(() => import("./cross-section-input"), { ssr: false });
-const JunctionInput = dynamic(() => import("./junction-input"), { ssr: false });
+const MapDrawingInput = dynamic(() => import("./map-drawing-input"), { ssr: false });
 
 /**
  * A project's name, written as its heading: no box, the title's own type,
@@ -473,9 +473,9 @@ export default function ProjectFields({
           <CrossSectionInput draft={draft} change={change} />
         </EditField>
       )}
-      {!draft.programme && takesJunctions(draft) && (
-        <EditField id="junctions" label="Kryss">
-          <JunctionInput draft={draft} change={change} />
+      {!draft.programme && takesDrawing(draft) && (
+        <EditField id="mapDrawing" label="Karttegning">
+          <MapDrawingInput draft={draft} change={change} />
         </EditField>
       )}
       <EditField id="images" label="Bilder">

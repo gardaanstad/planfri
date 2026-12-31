@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanDrawing, withSections } from "../map-drawing/model";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
@@ -431,6 +432,8 @@ async function writeProject(
     slug: undefined,
     partOf: undefined,
     sections: data.programme ? (existing?.sections ?? []) : undefined,
+    // Its roads that follow a section do, whoever sent it: a page opened before there were map drawings too.
+    mapDrawing: data.mapDrawing && cleanDrawing(withSections(data.mapDrawing, data.crossSections)),
     updated: now,
     created: create ? now : existing?.created,
   };

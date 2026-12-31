@@ -62,6 +62,9 @@ type Tile = StreetTilePlace & {
   made: boolean;
   /** It has been made, if not as it should be now. */
   shown: boolean;
+  /** By which round of plans, and when it first was. */
+  round: number;
+  since: number;
   /** It couldn't be had the last time, and is asked for again in a while. */
   away: boolean;
 };
@@ -72,6 +75,8 @@ export const tilesOf = (box: StreetView["box"], margin = 0) => streetTilesIn({ w
 /** Who follows the view a page opens on, before there's a map. */
 const opening = Symbol("opening");
 
+/** How long a tile takes to fade in as it first comes, and a little (`arrival` in gl-map/streets.ts), in milliseconds. */
+const fadesIn = 300;
 /** How many of the plans' last changes are remembered, for the tiles being made as they came. */
 const roundsKept = 8;
 
@@ -142,6 +147,20 @@ class StreetSource {
     return away ? "error" : "ready";
   }
 
+  /** How long till all a view shows is by the plans as they are now, those just come faded in, in milliseconds: endless while some are still to be made, but for one that can't be had. */
+  settlesIn(view: StreetView): number {
+    if (view.zoom < streetZoom.from) return 0;
+    const now = performance.now();
+    return Math.max(
+      0,
+      ...tilesOf(view.box).map(({ x, y }) => {
+        const tile = this.tiles.get(tileKey(x, y));
+        if (tile?.away && !tile.shown) return 0;
+        return !tile?.shown || this.changedSince(tile, tile.round) ? Infinity : tile.since + fadesIn - now;
+      }),
+    );
+  }
+
   /** Whether any tile in a view has streets to draw. */
   drawsIn(view: StreetView | null) {
     if (!view || view.zoom < streetZoom.from) return false;
@@ -165,7 +184,9 @@ class StreetSource {
     this.round++;
     this.replaced = [...this.replaced, { round: this.round, boxes }].slice(-roundsKept);
     for (const tell of this.makers) tell({ type: "replace", plans, round: this.round });
-    for (const tile of this.tiles.values()) if (this.changedSince(tile, this.round - 1)) tile.made = false;
+    for (const tile of this.tiles.values())
+      if (this.changedSince(tile, this.round - 1)) tile.made = false;
+      else if (tile.round === this.round - 1) tile.round = this.round;
     this.asked = "";
     this.read++;
     this.update();
@@ -236,7 +257,7 @@ class StreetSource {
         .flatMap(({ key, x, y }): StreetTilePlace[] => {
           let tile = this.tiles.get(key);
           if (!tile) {
-            this.tiles.set(key, (tile = { key, x, y, bytes: null, mesh: null, made: false, shown: false, away: false }));
+            this.tiles.set(key, (tile = { key, x, y, bytes: null, mesh: null, made: false, shown: false, round: 0, since: 0, away: false }));
             this.read++;
           }
           return tile.made ? [] : [{ key, x, y, ...(tile.shown && { again: true }) }];
@@ -363,8 +384,10 @@ class StreetSource {
       }
     } else {
       tile.made = !message.bare && !this.changedSince(tile, message.round);
+      tile.round = message.round;
       if (message.same) return;
       tile.mesh = message.mesh ?? null;
+      if (!tile.shown) tile.since = performance.now();
       tile.shown = true;
       this.made = true;
       this.version++;

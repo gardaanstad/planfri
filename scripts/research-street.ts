@@ -40,7 +40,7 @@ const tiles = new Map<string, Promise<StreetContent | { error: string }>>();
 /** How long to wait between tries, in seconds: Planfri reads a few blocks at a time for each address, and a batch of agents shares one. */
 const waits = [5, 10, 15, 20, 30, 30, 30];
 /** A tile of Planfri's streets; it may first have to be read off OpenStreetMap, which takes its time. */
-function tileAt(site: string, x: number, y: number) {
+export function streetTileAt(site: string, x: number, y: number) {
   const key = `${site}/${x}/${y}`;
   const under = tiles.get(key);
   if (under) return under;
@@ -72,7 +72,7 @@ async function streetsNear(site: string, points: readonly Point[], reach = 90): 
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let next = queue.shift(); next && !failed; next = queue.shift()) {
-        const tile = await tileAt(site, next.x, next.y);
+        const tile = await streetTileAt(site, next.x, next.y);
         if ("error" in tile) failed = tile;
         else
           for (const way of tile.ways) {

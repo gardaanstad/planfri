@@ -90,9 +90,18 @@ export type PlanControl = { at: [number, number] } & (
   | { address: string }
   | { map: string; px: [number, number] }
   | { point: Point }
+  | { /** The plan's own grid there, its numbers read off its frame or its crosses: [easting, northing] in "utm33", "ntm10" … */ grid: string; en: [number, number] }
 );
 /** An ink on a drawing that shows features OpenStreetMap has, to fit the drawing to them. */
 export type PlanMatch = { ink: string; osm: "rail" | "road" | "main-road" | "water" | "building"; tolerance?: number };
+/** A control point said in the plan's own grid: `{ "at": [812, 455], "ntm10": [94700, 1590800] }`. */
+export function gridControl(item: Record<string, unknown>): PlanControl | undefined {
+  const key = Object.keys(item).find((one) => /^(utm3[235]|ntm([5-9]|[12]\d|30))$/i.test(one));
+  const en = key && item[key];
+  if (!key || !Array.isArray(en) || en.length !== 2 || !en.every((one) => typeof one === "number") || !Array.isArray(item.at)) return undefined;
+  // The larger is the northing, whichever is said first.
+  return { at: item.at as [number, number], grid: key.toUpperCase(), en: [Math.min(...en), Math.max(...en)] };
+}
 export const planMatchKinds: PlanMatch["osm"][] = ["rail", "road", "main-road", "water", "building"];
 type Traced = {
   /** Spots along the line, in order; with `ink`, the line follows that ink between them. */
@@ -207,7 +216,8 @@ function readPiece(fields: Record<string, unknown>, at: string): PlanPiece | Fai
       else if (typeof item.address === "string" && keys.length === 1) control.push({ at: item.at, address: item.address.trim() });
       else if (typeof item.map === "string" && spot(item.px) && keys.length === 2) control.push({ at: item.at, map: item.map.trim(), px: item.px });
       else if (inNorway(item.point) && keys.length === 1) control.push({ at: item.at, point: item.point });
-      else return { error: `${where}pair "at" with one of "place", "address", "map" and "px" (a map view's pixel) or "point" ([lat, lng] from a source)` };
+      else if (gridControl(item) && keys.length === 1) control.push(gridControl(item)!);
+      else return { error: `${where}pair "at" with one of "place", "address", "map" and "px" (a map view's pixel) or "point" ([lat, lng] from a source), or the plan's own grid there: "ntm10": [94700, 1590800] (east, north)` };
     }
   }
   let match: PlanMatch[] | undefined;

@@ -226,10 +226,11 @@ export function gridLabels(labels: Label[]): GridLabel[] {
   const found: GridLabel[] = [];
   for (const label of labels) {
     const text = label.text.replace(/\s+/g, " ").trim();
-    const match = /^(?:(Ø|E|Øst|X|Y|N|Nord)\s*[=:]?\s*)?(\d{1,3}(?:[ .]?\d{3}){1,2})(?:\s*m)?$/i.exec(text);
+    // "N 7034800", "X=1590800,00", "594 700 Ø", "Y94700mE".
+    const match = /^(?:(Ø|E|Øst|X|Y|N|Nord)\s*[=:]?\s*)?(\d{1,3}(?:[ .'’]?\d{3}){1,2})(?:[.,]0+)?\s*(?:m\s*)?(Ø|E|Øst|X|Y|N|Nord)?$/i.exec(text);
     if (!match) continue;
-    const value = Number(match[2].replace(/[ .]/g, ""));
-    const prefix = (match[1] ?? "").toLowerCase();
+    const value = Number(match[2].replace(/[ .'’]/g, ""));
+    const prefix = (match[1] ?? match[3] ?? "").toLowerCase();
     let axis: "e" | "n" | null = null;
     if (prefix === "ø" || prefix === "e" || prefix === "øst" || prefix === "y") axis = "e";
     else if (prefix === "n" || prefix === "nord" || prefix === "x") axis = "n";
@@ -296,6 +297,31 @@ export function gridTransform(labels: GridLabel[], tolerance = 2): { transform: 
   const transform: Transform = { kind: "similarity", m: [a, b, c, b, -a, d] };
   const error = Math.max(...best.map((label) => misfit(coef, label)));
   return { transform, used: best.length, error };
+}
+
+/** The projection a drawing's text names: "UTM sone 32", "EUREF89 UTM33", "NTM sone 10", "NTM10". */
+function namedProjections(texts: string[]): string[] {
+  const all = texts.join(" ");
+  const found = new Set<string>();
+  for (const match of all.matchAll(/\b(UTM|NTM)[\s-]*(?:sone|zone)?[\s-]*(\d{1,2})\b/gi)) {
+    const name = `${match[1].toUpperCase()}${Number(match[2])}`;
+    if (projections[name]) found.add(name);
+  }
+  for (const match of all.matchAll(/\bEPSG:?\s*(258(3[235])|51(0[5-9]|[12]\d|30))\b/gi)) {
+    const code = Number(match[1]);
+    found.add(code >= 25800 ? `UTM${code - 25800}` : `NTM${code - 5100}`);
+  }
+  return [...found];
+}
+/** Where the coordinates a drawing prints put it: its pixels to east and north, in the projections they could be in. None where it prints none that agree. */
+export function gridPlacing(labels: Label[], { width, height }: { width: number; height: number }) {
+  const grid = gridTransform(gridLabels(labels));
+  if (!grid) return undefined;
+  const named = namedProjections(labels.map(({ text }) => text));
+  // Without a name, the values tell UTM (northings of millions) from NTM.
+  const northing = applyTransform(grid.transform, [width / 2, height / 2])[1];
+  const guessed = northing > 5_000_000 ? ["UTM32", "UTM33", "UTM35"] : Object.keys(projections).filter((name) => name.startsWith("NTM"));
+  return { ...grid, projections: named.length ? named : guessed };
 }
 
 // ------------------------------------------------- refining on OSM

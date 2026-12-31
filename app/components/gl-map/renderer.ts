@@ -395,18 +395,18 @@ export class GlRenderer {
    * them till then, aren't in it, so it fades in over the map with them.
    * Returns the share of the view they cover.
    */
-  private drawToday(streets: StreetPainter, frame: StreetFrame, { keys, strength }: StreetSet, view: TileView, { bare }: Base, ground: readonly number[], px: Px) {
+  private drawToday(streets: StreetPainter, frame: StreetFrame, { keys }: StreetSet, view: TileView, { bare }: Base, ground: readonly number[], px: Px, aside = false) {
     const inThem = (x: number, y: number) => keys.has(`${streetTileZoom}/${x}/${y}`);
     const planned = streets.hasLand(frame);
     const verges = planned || streets.hasLand(frame, keys);
-    const land = this.drawTiles(view, bare, px, { where: inThem, levels: [0, verges ? 0 : 1], ground: strength < 1 ? ground : undefined });
+    const land = this.drawTiles(view, bare, px, { where: inThem, levels: [0, verges ? 0 : 1], ground: aside ? ground : undefined });
     if (verges) {
       streets.drawToday(frame, keys, "land");
       if (planned) streets.drawPlannedLand(frame, [...keys].map((key) => this.boxOf(keyFrom(key))));
       this.drawTiles(view, bare, px, { where: inThem, levels: [1, 1] });
     }
     streets.drawToday(frame, keys, "under");
-    this.drawTiles(view, bare, px, { where: inThem, levels: [2, 2] });
+    streets.leaveOut(frame, keys, () => void this.drawTiles(view, bare, px, { where: inThem, levels: [2, 2] }));
     streets.drawToday(frame, keys, "over");
     return land;
   }
@@ -526,7 +526,12 @@ export class GlRenderer {
     // What shows at part of its strength is drawn first of all, aside: once
     // begun on the canvas, a phone's GPU does best to stay there.
     const sheets = new Map<StreetSet, StreetSheet | null>();
-    for (const set of sets) if (set.strength < 1) sheets.set(set, streets!.aside(set.strength, () => void this.drawToday(streets!, frame!, set, view, base, ground, px)));
+    // So is one some houses are left out of, which the canvas can't.
+    const covers = new Map<StreetSet, number>();
+    for (const set of sets) {
+      const razes = streets!.razes(frame!, set.keys);
+      if (set.strength < 1 || razes) sheets.set(set, streets!.aside(set.strength, () => void covers.set(set, this.drawToday(streets!, frame!, set, view, base, ground, px, true)), razes));
+    }
     const over = streets?.asideOver(frame!, true) ?? [];
     this.clear(ground);
     this.clearBeyond(manifest, px);
@@ -541,7 +546,7 @@ export class GlRenderer {
       this.drawTiles(view, looks, px, { where, levels: [1, 2] });
     }
     if (streets) {
-      if (whole) covered += this.drawToday(streets, frame!, whole, view, base, ground, px);
+      if (whole) covered += (sheets.get(whole) && covers.get(whole)) ?? this.drawToday(streets, frame!, whole, view, base, ground, px);
       for (const sheet of sheets.values()) if (sheet) streets.lay(sheet);
       streets.drawOver(frame!, over, true);
     }

@@ -36,6 +36,8 @@ export {
   validDate,
   validEventDate,
 } from "../lib/project-draft";
+// Brings what streets and map drawings are, which a page only read does without.
+export { applyChanges } from "../lib/suggestions";
 
 /** Scrolls a field into view and puts the cursor in it, or in a `part` of it. */
 export function focusField(id: FieldId, root: ParentNode = document, part?: string) {

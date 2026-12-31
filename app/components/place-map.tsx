@@ -32,7 +32,7 @@ function Strip({ projectId, places, onPress }: { projectId: string; places: Poin
   const key = JSON.stringify(places);
   const show = (at: string) => {
     if (!width) return;
-    // No further out than its street shows as planned: of an interchange, the middle.
+    // No further out than its street shows as planned: of a big one, the middle.
     const { center, zoom } = framing({ width, height }, boxOf(JSON.parse(at) as Point[]), { topLeft: [12, 8], bottomRight: [12, 8], maxZoom: 18.25 }, { min: 4, max: 19, snap: 0.25 });
     engine.current?.jumpTo({ center, zoom: Math.max(streetZoom.whole, zoom) });
   };

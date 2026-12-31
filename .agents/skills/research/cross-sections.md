@@ -111,6 +111,10 @@ typical section, that one, mid-stretch. Not two alike side by side: a road
 is its own section again only after a tunnel or a bridge that differs. In
 order along the line, at most 12, seldom over 4.
 
+**What a section can't show** (a square beside it, crossings, a stop, an
+interchange) is drawn on the map: see [map-drawing.md](map-drawing.md). The
+sections stay beside it.
+
 **How far out.** The street from house to house, its pavements the
 outermost; a square or another street the drawing shows beside it is left
 off. Where the project is a road in open country, the road, with the paths

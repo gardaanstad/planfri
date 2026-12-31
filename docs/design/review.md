@@ -24,10 +24,14 @@
   through they keep their place and group. A suggestion opens with who sent it (their avatar
   and name, their note quoted under it), then what it is: a change as
   its fields' diffs, each with a menu to leave it out (a street's sections
-  and intersections as drawings: each layout changed, "Før" / "Etter", one
+  as drawings: each layout changed, "Før" / "Etter", one
   giving over to the other, the strips that differ on `diff-add` and
-  `diff-remove` ("3 → 2,2" for a width) and told in a line over it, an intersection's figures that differ under
-  it); a new project as it reads, its sections and intersections drawn. Its actions close it, no hairline above: quiet text buttons
+  `diff-remove` ("3 → 2,2" for a width) and told in a line
+  over it; a map drawing from above as the project's page has it, where most
+  of it changes, "Før" and "Etter" one at a time, what goes traced in
+  `danger` and what comes or changes in `accent`, or as two sketches of its
+  lines where the streets can't be had); a new project as it reads, its
+  sections and its map drawing drawn. Its actions close it, no hairline above: quiet text buttons
   (Rediger, Åpne prosjekt) at the start, "Avvis" (outlined) and
   "Godkjenn" (filled, a check) at the end; Avvis swaps the row for a
   reason and "Avvis forslag". An agent's change to a project shows as a

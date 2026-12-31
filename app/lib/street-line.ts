@@ -39,6 +39,9 @@ export function groundLine(line: readonly Point[]): GroundLine {
 }
 export const lengthOf = (run: Run) => run.at[run.at.length - 1] ?? 0;
 
+/** What's left of a way a plan has cut has a number from here on, above all of OpenStreetMap's (map-drawing/joining.ts). */
+export const cutWays = 1e10;
+
 /** The direction from `a` to `b`, a unit vector. */
 export function heading(a: W, b: W): W {
   const dx = b[0] - a[0];
@@ -57,11 +60,21 @@ export const bearingsApart = (a: number, b: number) => Math.abs(((((a - b) % 360
 /** Whether two bearings look opposite ways rather than the same. */
 export const opposed = (a: number, b: number) => bearingsApart(a, b) > 90;
 
+/** The first of a run's segments that ends at a distance along it or past it; its last, where none does. Halved in on: a long road is asked for each of its dashes. */
+function segmentAt({ at }: Run, distance: number) {
+  let [low, high] = [0, Math.max(0, at.length - 2)];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (at[middle + 1] < distance) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /** The place a distance along a run, and the way it heads there; its ends past them. */
 export function placeAt(run: Run, distance: number): { at: W; dir: W } {
   const { points, at } = run;
-  let i = 0;
-  while (i < points.length - 2 && at[i + 1] < distance) i++;
+  const i = segmentAt(run, distance);
   const a = points[i];
   const b = points[i + 1] ?? a;
   const t = Math.max(0, Math.min(1, (distance - at[i]) / ((at[i + 1] ?? at[i]) - at[i] || 1)));
@@ -120,6 +133,8 @@ export function nearest(line: GroundLine, at: W): Nearest {
   };
 }
 
+/** Two places this near each other along a run, in metres, are one: from the one to the other it heads nowhere. */
+const samePlace = 1e-4;
 /** The run between two distances along it, cut where they fall. */
 export function slice(run: Run, from: number, to: number): Run | undefined {
   const { points, at } = run;
@@ -131,13 +146,13 @@ export function slice(run: Run, from: number, to: number): Run | undefined {
     const t = Math.min(1, Math.max(0, (d - at[i]) / span));
     return [points[i][0] + (points[i + 1][0] - points[i][0]) * t, points[i][1] + (points[i + 1][1] - points[i][1]) * t];
   };
-  for (let i = 0; i < points.length - 1; i++) {
-    if (at[i + 1] <= from || at[i] >= to) continue;
+  for (let i = segmentAt(run, from); i < points.length - 1 && at[i] < to - samePlace; i++) {
+    if (at[i + 1] <= from + samePlace) continue;
     if (!out.length) {
-      out.push(at[i] >= from ? points[i] : lerp(i, from));
+      out.push(at[i] >= from - samePlace ? points[i] : lerp(i, from));
       outAt.push(Math.max(at[i], from));
     }
-    if (at[i + 1] <= to) {
+    if (at[i + 1] <= to + samePlace) {
       out.push(points[i + 1]);
       outAt.push(at[i + 1]);
     } else {
@@ -169,6 +184,39 @@ export function denser(run: Run, places: readonly number[]): Run {
 /** A stretch along a run, from one distance to another. */
 export type Stretch = [from: number, to: number];
 
+/** The stretches of something this long where it's so, asked every `step` metres and where it changes found to within `fine`. */
+export function stretchesWhere(length: number, step: number, fine: number, so: (at: number) => boolean): Stretch[] {
+  const out: Stretch[] = [];
+  const count = Math.max(1, Math.ceil(length / step));
+  let before = so(0);
+  let start = 0;
+  for (let k = 1; k <= count; k++) {
+    let [from, to] = [(length * (k - 1)) / count, (length * k) / count];
+    const now = so(to);
+    if (now === before) continue;
+    while (to - from > fine) {
+      const middle = (from + to) / 2;
+      if (so(middle) === before) from = middle;
+      else to = middle;
+    }
+    if (now) start = (from + to) / 2;
+    else out.push([start, (from + to) / 2]);
+    before = now;
+  }
+  if (before) out.push([start, length]);
+  return out;
+}
+/** Stretches in order, those with less than `scrap` between them made one. */
+export function bridged(stretches: readonly Stretch[], scrap: number): Stretch[] {
+  const joined: Stretch[] = [];
+  for (const [from, to] of [...stretches].sort((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1);
+    if (last && from - last[1] < scrap) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  return joined;
+}
+
 /** The stretches of a run outside every gap. */
 export function outside(run: Run, gaps: readonly Stretch[]): Stretch[] {
   const kept: Stretch[] = [];
@@ -187,9 +235,10 @@ export function outside(run: Run, gaps: readonly Stretch[]): Stretch[] {
  * A line with its bends rounded, no further than `most` metres off where
  * they turn, over `longest` to each side; those of its points that are
  * `kept` stay as they are. Points lie closer in `zones`, where what's laid
- * along it is led aside, `fine` metres apart. Distances along it are the given line's own, whatever a bend's rounding saves.
+ * along it is led aside, `fine` metres apart, and in a bend `turn` radians
+ * from one to the next. Distances along it are the given line's own, whatever a bend's rounding saves.
  */
-export function smoothed(line: GroundLine, most: number, kept: (index: number) => boolean = () => false, zones: readonly Stretch[] = [], fine = 1.5, longest = 16): Run {
+export function smoothed(line: GroundLine, most: number, kept: (index: number) => boolean = () => false, zones: readonly Stretch[] = [], fine = 1.5, longest = 16, turn = 0.16): Run {
   const points: W[] = [line.points[0]];
   const at = [line.at[0]];
   const last = line.points.length - 1;
@@ -197,15 +246,15 @@ export function smoothed(line: GroundLine, most: number, kept: (index: number) =
     const [before, here, after] = [line.points[i - 1], line.points[i], line.points[i + 1]];
     const [into, out] = [heading(before, here), heading(here, after)];
     const straight = into[0] * out[0] + into[1] * out[1];
-    // Less than 3 degrees isn't seen.
-    if (straight > 0.9986 || kept(i)) {
+    // Less than 3 degrees isn't seen, but along a broad road's edge half a one is.
+    if (straight > (turn < 0.1 ? 0.99996 : 0.9986) || kept(i)) {
       points.push(here);
       at.push(line.at[i]);
       continue;
     }
     const half = Math.sqrt((1 - straight) / 2);
     const reach = Math.min((line.at[i] - line.at[i - 1]) * 0.48, (line.at[i + 1] - line.at[i]) * 0.48, (2 * most) / half, longest);
-    const steps = Math.max(2, Math.min(8, Math.ceil(Math.acos(Math.max(-1, straight)) / 0.16)));
+    const steps = Math.max(2, Math.min(turn < 0.1 ? 32 : 8, Math.ceil(Math.acos(Math.max(-1, straight)) / turn)));
     const by = reach * line.perMetre;
     for (let k = 0; k <= steps; k++) {
       const t = k / steps;

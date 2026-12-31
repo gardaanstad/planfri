@@ -146,7 +146,7 @@ function writeLayout(layout: SectionLayout | undefined) {
 /** A project's sections as research, read back by `readSections` as they are. */
 export const writeSections = (sections: readonly CrossSection[] = []): Raw[] =>
   sections.filter(hasLayout).map((section) => {
-    const { id, name, at, bearing, from, source, osm, nvdb } = section;
+    const { id, name, at, bearing, from, source, osm, nvdb, drawn } = section;
     const [before, after] = [writeLayout(layoutOf(section, "before")), writeLayout(layoutOf(section, "after"))];
     return {
       id,
@@ -157,12 +157,13 @@ export const writeSections = (sections: readonly CrossSection[] = []): Raw[] =>
       ...(osm && { osm }),
       ...(nvdb && { nvdb }),
       ...(after && { after }),
+      ...(drawn && { drawn }),
       ...(source && { source }),
     };
   });
 
 /** The keys a section in research may have. */
-export const sectionKeys = ["id", "name", "at", "toward", "bearing", "from", "before", "after", "source", "osm", "nvdb"];
+export const sectionKeys = ["id", "name", "at", "toward", "bearing", "from", "before", "after", "source", "osm", "nvdb", "drawn"];
 
 /** What the research script makes of the words an agent wrote; until it has, there's nothing to read. */
 const unmade = "Stedet eller gata i dag er ikke slått opp ennå; kjør research-skriptets check";
@@ -223,6 +224,7 @@ export function readSections(value: unknown, had: readonly CrossSection[], warn:
         next.nvdb = next.osm && item.nvdb === true ? true : undefined;
       }
     }
+    if (item.drawn !== undefined) next.drawn = item.drawn === true ? true : undefined;
     const source = words(item.source, 2000);
     if (source && /^https:\/\/[^\s/]+\.\S+$/.test(source)) next.source = source;
     else if (source) say(`kilden må være en https-lenke: ${source}`);

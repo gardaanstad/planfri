@@ -25,7 +25,6 @@
  * (map-streets.ts), which always draw on sheets, multisampled, MapLibre's
  * own canvas having none.
  */
-import { metresPerWorld, pointOf } from "../../lib/street-line";
 import { type Box, cornerBytes, roundBytes, spreadBytes, type StreetMesh } from "../../lib/street-mesh";
 import type { StreetTileMesh } from "../../lib/street-store";
 import type { GoneRoad } from "../../lib/street-gone";
@@ -92,13 +91,13 @@ void main() {
   v_paint = int(a_rest.x);
   vec2 at = vec2(a_pos) + vec2(a_rest.yz) / 256.0;
   float angle = float(gl_VertexID) / u_sides * 6.283185307;
-  float bulge = a_reach < 0.0 ? 0.04 * sin(angle * 5.0 + float(a_rest.w) / 256.0 * 6.283185307) : 0.0;
+  float turn = float(a_rest.w) / 256.0 * 6.283185307;
+  float bulge = a_reach < 0.0 ? 0.016 * sin(angle * 5.0 + turn) + 0.014 * sin(angle * 7.0 + turn * 2.0) : 0.0;
   gl_Position = u_matrix * vec4(at + vec2(cos(angle), sin(angle)) * abs(a_reach) * (1.0 + bulge), 0.0, 1.0);
 }`;
 /** How many corners a round is drawn with, the fewest that look round: each a fan's indices, one after another in one buffer. */
 const roundSides = [12, 16, 24, 32, 48];
-/** The broadest crown there is, in metres from its middle, and how far off quite round one's edge may be, in device pixels. */
-const broadest = 3;
+/** How far off quite round one's edge may be, in device pixels. */
 const roundness = 0.25;
 
 const fragment = `#version 300 es
@@ -131,7 +130,7 @@ void main() {
 }`;
 
 /** What's kept of a mesh once it's on the GPU: where it lies, not what it's made of. */
-type Kept = Pick<StreetTileMesh, "key" | "origin" | "unit" | "box" | "zebras">;
+type Kept = Pick<StreetTileMesh, "key" | "origin" | "unit" | "box" | "zebras" | "unnamed">;
 type Uploaded = {
   mesh: Kept;
   /** As it was given, where that's compared (`set`). */
@@ -146,12 +145,14 @@ type Uploaded = {
   type: number;
   /** Its ranges by draw order, from the byte they start at. */
   byOrder: Map<number, { from: number; count: number }>;
+  /** Where today's houses give way to a plan. */
+  razed?: Uploaded;
   /** What's round in it, by order, each with its own places set. */
-  rounds: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
+  rounds: Map<number, { vao: WebGLVertexArrayObject; count: number; /** The broadest of them, in the mesh's units: as many corners as that takes. */ reach: number }>;
 };
 
 /** What sheets are drawn on, one after another: multisampled, each then resolved into its own. */
-type Board = { width: number; height: number; framebuffer: WebGLFramebuffer; color: WebGLRenderbuffer };
+type Board = { width: number; height: number; framebuffer: WebGLFramebuffer; color: WebGLRenderbuffer; /** Where houses are left out (`leaveOut`), once some have been. */ stencil?: WebGLRenderbuffer };
 /** A sheet as it's kept from frame to frame: a texture, and what resolves into it. */
 type Paper = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
 /** Something drawn aside, to be laid over the map at a strength. */
@@ -289,15 +290,19 @@ export class StreetPainter {
         gl.vertexAttribPointer(3, 1, gl.FLOAT, false, roundBytes, first * roundBytes + 8);
         for (const place of [0, 1, 3]) gl.vertexAttribDivisor(place, 1);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.fans);
-        rounds.set(order, { vao: own, count });
+        const at = new DataView(mesh.rounds.bytes.buffer, mesh.rounds.bytes.byteOffset);
+        let reach = 0;
+        for (let i = first; i < first + count; i++) reach = Math.max(reach, Math.abs(at.getFloat32(i * roundBytes + 8, true)));
+        rounds.set(order, { vao: own, count, reach });
       }
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    const { key, origin, unit, box, zebras } = mesh as StreetTileMesh;
+    const { key, origin, unit, box, zebras, unnamed, razed } = mesh as StreetTileMesh;
     const short = mesh.indices.BYTES_PER_ELEMENT === 2;
     return {
-      mesh: { key, origin, unit, box, zebras },
+      mesh: { key, origin, unit, box, zebras, unnamed },
+      ...(razed && { razed: this.upload(razed.mask) }),
       spreads: Boolean(mesh.spread),
       ...(mesh.outline && { outline: new Float32Array([...[1, 3, 5].map((i) => Number.parseInt(mesh.outline!.slice(i, i + 2), 16) / 255), 1]) }),
       vao,
@@ -309,6 +314,7 @@ export class StreetPainter {
   }
 
   private drop(uploaded: Uploaded) {
+    if (uploaded.razed) this.drop(uploaded.razed);
     this.gl.deleteVertexArray(uploaded.vao);
     for (const { vao } of uploaded.rounds.values()) this.gl.deleteVertexArray(vao);
     for (const buffer of uploaded.buffers) this.gl.deleteBuffer(buffer);
@@ -320,6 +326,12 @@ export class StreetPainter {
   zebras(zoom: number) {
     if (zoom <= phaseMinZoom.detail) return [];
     return [...(this.meshes.get("osm")?.values() ?? [])].flatMap(({ mesh }) => mesh.zebras ?? []);
+  }
+
+  /** Where streets have gone for a plan, by the streets kept, at a zoom they're drawn at: the map's names for them go too. */
+  unnamed(zoom: number) {
+    if (streetStrength(zoom) <= 0) return [];
+    return [...(this.meshes.get("osm")?.values() ?? [])].flatMap(({ mesh }) => mesh.unnamed ?? []);
   }
 
   /**
@@ -368,6 +380,28 @@ export class StreetPainter {
   /** Whether today's streets in some tiles have anything on the land, under the base map's water; or, with none given, the plans in view. */
   hasLand(frame: StreetFrame, keys?: ReadonlySet<string>) {
     return this.inView(keys ? "osm" : "plan", frame).some(({ mesh, byOrder }) => (!keys || keys.has(mesh.key)) && [...byOrder.keys()].some((order) => order < 0));
+  }
+
+  /** Whether houses give way to a plan in some tiles in view: these are drawn on a sheet that can leave them out (`aside`). */
+  razes(frame: StreetFrame, keys: ReadonlySet<string>) {
+    return this.inView("osm", frame).some(({ mesh, razed }) => razed && keys.has(mesh.key));
+  }
+  /** What `draw` draws is left out where those houses stood; only on such a sheet. */
+  leaveOut(frame: StreetFrame, keys: ReadonlySet<string>, draw: () => void) {
+    const { gl } = this;
+    const razed = this.board?.stencil ? this.inView("osm", frame).flatMap(({ mesh, razed }) => (razed && keys.has(mesh.key) ? [razed] : [])) : [];
+    if (!razed.length) return draw();
+    this.ready();
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilFunc(gl.ALWAYS, 1, 1);
+    gl.stencilOp(gl.REPLACE, gl.REPLACE, gl.REPLACE);
+    gl.colorMask(false, false, false, false);
+    this.drawGroup(razed, frame, this.colours(frame), () => true);
+    gl.colorMask(true, true, true, true);
+    gl.stencilFunc(gl.NOTEQUAL, 1, 1);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    draw();
+    gl.disable(gl.STENCIL_TEST);
   }
 
   /** What of the plans lies on the land, their verges: over all in view, or within some boxes alone (device pixels, from the bottom left). */
@@ -431,9 +465,10 @@ export class StreetPainter {
    * Something drawn on a sheet, transparent where nothing is, for `lay` to
    * put over the map at a strength. Leaves the canvas's own framebuffer to
    * be drawn on, blending on (premultiplied) and no vertex array bound; none
-   * where a sheet can't be had.
+   * where a sheet can't be had. `leavesOut`: some of it may be left out
+   * (`leaveOut`).
    */
-  aside(strength: number, draw: () => void): StreetSheet | null {
+  aside(strength: number, draw: () => void, leavesOut = false): StreetSheet | null {
     if (strength <= 0) return null;
     const { gl } = this;
     const board = this.boardFor(gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -446,14 +481,15 @@ export class StreetPainter {
     gl.bindFramebuffer(gl.FRAMEBUFFER, board.framebuffer);
     gl.viewport(0, 0, width, height);
     gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (leavesOut) this.stencilOn(board);
+    gl.clear(gl.COLOR_BUFFER_BIT | (board.stencil ? gl.STENCIL_BUFFER_BIT : 0));
     draw();
     gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, board.framebuffer);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, paper.framebuffer);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     // Its samples aren't needed again: a phone's GPU needn't write them out.
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, ...(board.stencil ? [gl.STENCIL_ATTACHMENT] : [])]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
     return { texture: paper.texture, strength };
@@ -504,7 +540,6 @@ export class StreetPainter {
     // A mesh without an outline spreads nowhere.
     gl.vertexAttrib2f(2, 0, 0);
     const spread = outlineSpread / 2 ** frame.zoom;
-    const round = this.fanAt(shown[0].mesh, frame);
     /** The program in use, and the strength each has been told, with the palette the first time. */
     let program: WebGLProgram | null = null;
     const told = new Map<WebGLProgram, number>();
@@ -539,6 +574,7 @@ export class StreetPainter {
         ready(this.roundProgram, this.ru, fade);
         gl.bindVertexArray(own.vao);
         gl.uniformMatrix4fv(this.ru.matrix, false, matrices[index]);
+        const round = this.fanAt(own.reach / shown[index].mesh.unit, frame);
         gl.uniform1f(this.ru.sides, round.sides);
         gl.drawElementsInstanced(gl.TRIANGLES, (round.sides - 2) * 3, gl.UNSIGNED_BYTE, round.from, own.count);
         bound = -1;
@@ -546,10 +582,9 @@ export class StreetPainter {
     }
     gl.bindVertexArray(null);
   }
-  /** The rounds' shape at a zoom: as few sides as look round for the broadest. */
-  private fanAt(mesh: Kept, { zoom, box }: StreetFrame) {
-    const metres = metresPerWorld(pointOf(mesh.origin)[0]);
-    const pixels = (broadest / metres) * 2 ** zoom * (this.gl.drawingBufferWidth / ((box[2] - box[0]) * 2 ** zoom));
+  /** Rounds' shape at a zoom: as few sides as look round for the broadest of them (world pixels). */
+  private fanAt(reach: number, { box }: StreetFrame) {
+    const pixels = (reach * this.gl.drawingBufferWidth) / (box[2] - box[0]);
     const enough = pixels > roundness ? Math.PI / Math.acos(1 - roundness / pixels) : 0;
     const sides = roundSides.find((sides) => sides >= enough) ?? roundSides[roundSides.length - 1];
     return { sides, from: roundSides.slice(0, roundSides.indexOf(sides)).reduce((sum, sides) => sum + (sides - 2) * 3, 0) };
@@ -592,6 +627,22 @@ export class StreetPainter {
     this.dropSheets();
     return null;
   }
+  /** The board given a stencil, the first time it's needed. */
+  private stencilOn(board: Board) {
+    const { gl } = this;
+    if (board.stencil) return;
+    const stencil = gl.createRenderbuffer();
+    if (!stencil) return;
+    gl.bindRenderbuffer(gl.RENDERBUFFER, stencil);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number), gl.DEPTH24_STENCIL8, board.width, board.height);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil);
+    // One the GPU won't draw on: as it was, houses and all.
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, null);
+      gl.deleteRenderbuffer(stencil);
+    } else board.stencil = stencil;
+  }
   private newPaper({ width, height }: Board): Paper {
     const { gl } = this;
     const texture = gl.createTexture()!;
@@ -616,6 +667,7 @@ export class StreetPainter {
     if (board) {
       gl.deleteFramebuffer(board.framebuffer);
       gl.deleteRenderbuffer(board.color);
+      if (board.stencil) gl.deleteRenderbuffer(board.stencil);
     }
     for (const { framebuffer, texture } of papers) {
       gl.deleteFramebuffer(framebuffer);

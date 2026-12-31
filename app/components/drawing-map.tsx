@@ -47,17 +47,24 @@ import { button, iconFrame, iconHover, segmentedFrame, segmentedOption } from ".
 import { useAuth } from "./auth-provider";
 import { useOsmDrawing } from "./osm-review";
 import { useEditedStreet } from "./use-streets";
+import { useDrawingEdited } from "../lib/map-drawing/editing";
 import { useDrawSurface } from "./draw-surface";
 import { useDrawnView } from "./use-drawn-view";
 
 const MapShell = dynamic(() => import("./map-shell"), { ssr: false });
+/** What a map drawing is drawn with, for the few who do. */
+const ElementFields = dynamic(() => import("./element-fields").then((code) => code.ElementFields), { ssr: false });
+const ElementTools = dynamic(() => import("./element-bar").then((code) => code.ElementTools), { ssr: false });
+const ElementSteps = dynamic(() => import("./element-bar").then((code) => code.ElementSteps), { ssr: false });
+const ElementKinds = dynamic(() => import("./element-bar").then((code) => code.ElementKinds), { ssr: false });
+const ElementHint = dynamic(() => import("./element-bar").then((code) => code.ElementHint), { ssr: false });
 
 type Shape = "area" | "line";
 /** The drawing as it was at a step, to go back to; its shape too, where that changed. */
 type Step = { points: Point[]; picks: number[]; shape?: Shape };
 
-/** The editors of what lies along the drawing: its street's sections and intersections. */
-const alongEditors = "[data-cross-section-input], [data-junction-input]";
+/** The editors of what lies along the drawing: its street's sections, and its map drawing. */
+const alongEditors = "[data-cross-section-input], [data-map-drawing-input]";
 
 const segment = cx(segmentedOption, "text-xs");
 /** Told by its icon alone where a phone is too narrow for the band with its name. */
@@ -140,6 +147,9 @@ export default function DrawingMap({
   const osm = useOsmDrawing(canModerate);
   // A street's planned layout under its line, and where its sections are cut.
   const street = useEditedStreet(project);
+  // While its map drawing's drawn on it the map's that one's, and so are its tools.
+  const drawn = useDrawingEdited(project);
+  const streets = useMemo(() => (drawn ? { ...street, edited: drawn } : street), [street, drawn]);
   // Desktop: drawn on the explorer's map area, beside the form.
   const surface = useDrawSurface();
   const { onReady, onPointerDownCapture } = useDrawnView(project, { enlarge: surface || maximized ? undefined : () => setMaximized(true) });
@@ -184,7 +194,8 @@ export default function DrawingMap({
   }, [maximized]);
   function minimize() {
     setMaximized(false);
-    requestAnimationFrame(() => maximizeButton.current?.focus());
+    // The form stays where it was: it may have been asked for from a field far down it.
+    requestAnimationFrame(() => maximizeButton.current?.focus({ preventScroll: true }));
   }
 
   function change(next: Point[], pick: number[] = []) {
@@ -347,6 +358,7 @@ export default function DrawingMap({
   const pickTools = picking && drawFrom === null;
   // How points are picked, for a mouse; touch has the tools alone.
   const hintNow = () => {
+    if (drawn) return <ElementHint edited={drawn} />;
     // The street along it is what's edited.
     if (quiet) return undefined;
     if (tool !== "points") return wayHint(tool)?.hint;
@@ -444,21 +456,23 @@ export default function DrawingMap({
       proposed={proposing ? tidy : null}
       osm={osm.lines && { lines: osm.lines, selectedId: null, onSelect: adopt }}
       overlays={osm.overlays}
-      streets={street}
-      quiet={quiet && points.length > 1}
+      streets={streets}
+      quiet={drawn ? "away" : quiet && points.length > 1}
     />
   );
   const onKeyDown = (event: React.KeyboardEvent) => {
-        const target = event.target as HTMLElement;
-        if (
-          (event.metaKey || event.ctrlKey) &&
-          event.key.toLowerCase() === "z" &&
-          !target.closest("input, textarea")
-        ) {
-          event.preventDefault();
-          if (event.shiftKey) redo();
-          else undo();
-        }
+    // Its map drawing has steps of its own (`useUndo`).
+    if (drawn) return;
+    const target = event.target as HTMLElement;
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === "z" &&
+      !target.closest("input, textarea")
+    ) {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+    }
   };
   const clearTool = (
     <button
@@ -550,9 +564,32 @@ export default function DrawingMap({
       </button>
     </>
   );
+  /** The way to the whole screen, from the small map in the form. */
+  const larger = (
+    <button
+      ref={maximizeButton}
+      type="button"
+      className={toolButton}
+      onClick={() => setMaximized(true)}
+      aria-label="Forstørr kartet"
+      data-tooltip="Forstørr kartet"
+    >
+      <Maximize2 size={18} aria-hidden="true" />
+    </button>
+  );
   // The tools: in the form above a small map, or floating over the
   // explorer's map area on desktop.
-  const toolsInner = (
+  const toolsInner = drawn ? (
+    <>
+      {surface && (
+        <>
+          <ElementTools edited={drawn} />
+          <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
+        </>
+      )}
+      <ElementSteps edited={drawn} named={!surface} larger={!surface && !maximized && larger} onDone={maximized ? minimize : undefined} />
+    </>
+  ) : (
     <>
       {clearing ? (
         <div
@@ -729,16 +766,7 @@ export default function DrawingMap({
                 Ferdig
               </button>
             ) : (
-              <button
-                ref={maximizeButton}
-                type="button"
-                className={toolButton}
-                onClick={() => setMaximized(true)}
-                aria-label="Forstørr kartet"
-                data-tooltip="Forstørr kartet"
-              >
-                <Maximize2 size={18} aria-hidden="true" />
-              </button>
+              larger
             )}
           </div>
         </>
@@ -746,6 +774,8 @@ export default function DrawingMap({
     </>
   );
   const wrong = Boolean(error) && !enough;
+  /** What the map drawing's field and its steps back know the map by while it's theirs. */
+  const drawnScope = drawn ? { "data-element-map": "", ...drawn.undo.scope } : {};
   // Desktop: on the explorer's map area, the tools, what's drawn and the
   // drawn hover over it, and the form beside it has no part for it.
   if (surface)
@@ -754,6 +784,7 @@ export default function DrawingMap({
         ref={frame}
         className="absolute inset-0 z-[700] bg-surface"
         data-draw-surface-map=""
+        {...drawnScope}
         onKeyDown={onKeyDown}
         onPointerDownCapture={onPointerDownCapture}
       >
@@ -782,7 +813,7 @@ export default function DrawingMap({
               data-draw-tools=""
             >
               {toolsInner}
-              {!clearing && (
+              {!clearing && !drawn && (
                 <>
                   <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
                   <span
@@ -807,7 +838,7 @@ export default function DrawingMap({
                 </>
               )}
             </div>
-            {!clearing && (
+            {!clearing && !drawn && (
               <div
                 className="pointer-events-auto flex min-h-11 items-center rounded-xl border border-border bg-surface p-1 shadow-popover"
                 data-draw-clear=""
@@ -816,6 +847,11 @@ export default function DrawingMap({
               </div>
             )}
           </div>
+          {drawn?.tool && drawn.tool !== "ramp" && (
+            <div className="pointer-events-auto max-w-full min-w-0 rounded-xl border border-border bg-surface p-1 shadow-popover">
+              <ElementKinds edited={drawn} />
+            </div>
+          )}
         </div>
       </div>,
       surface,
@@ -826,7 +862,13 @@ export default function DrawingMap({
       <div className="flex min-h-10 items-center gap-2" data-draw-tools="">
         {toolsInner}
       </div>
-      {!clearing && (
+      {drawn && (
+        <div className="space-y-1" data-draw-ways="">
+          <ElementTools edited={drawn} spread />
+          <ElementKinds edited={drawn} />
+        </div>
+      )}
+      {!clearing && !drawn && (
         <div className="flex items-center justify-between gap-2" data-draw-ways="">
           {pickTools ? (
             <div className="flex items-center gap-0.5" role="group" aria-label="Med valgte punkter">
@@ -849,48 +891,55 @@ export default function DrawingMap({
         {map}
         {shapeChoice && <div className="absolute bottom-2 left-1/2 z-[800] -translate-x-1/2">{shapeChoice}</div>}
       </div>
-      <div className="flex min-h-8 items-center gap-3 text-xs text-muted">
-        <span
-          className="mr-auto flex items-center gap-1.5 data-[valid=true]:text-accent-strong data-[wrong=true]:font-medium data-[wrong=true]:text-danger"
-          data-valid={enough && !crossed && tool === "points"}
-          data-wrong={crossed}
-          role="status"
-          aria-live="polite"
-        >
-          {crossed ? <AlertCircle size={14} aria-hidden="true" /> : enough && tool === "points" && <Check size={14} aria-hidden="true" />}
-          {crossed ? (
-            "Omrisset krysser seg selv"
-          ) : tool !== "points" ? (
-            <span className="hidden pointer-coarse:inline">{wayHint(tool)?.touch}</span>
-          ) : points.length === 0 ? (
-            <>
-              <span className="pointer-coarse:hidden">Klikk i kartet for å sette punkter</span>
-              <span className="hidden pointer-coarse:inline">Trykk i kartet for å sette punkter</span>
-            </>
-          ) : (
-            <>
-              {points.length} {points.length === 1 ? "punkt" : "punkter"}
-              {enough ? extent && ` · ${extent}` : ` · minst ${minimum}`}
-            </>
-          )}
-        </span>
-        {hint && (
-          <span className="truncate pointer-coarse:hidden" data-draw-hint="">
-            {hint}
+      {maximized && drawn && !drawn.tool && (drawn.picked.ids.length > 0 || drawn.street) && <ElementFields edited={drawn} strips={false} />}
+      {drawn ? (
+        <p className="flex min-h-8 items-center text-xs text-muted" role="status">
+          <ElementHint edited={drawn} />
+        </p>
+      ) : (
+        <div className="flex min-h-8 items-center gap-3 text-xs text-muted">
+          <span
+            className="mr-auto flex items-center gap-1.5 data-[valid=true]:text-accent-strong data-[wrong=true]:font-medium data-[wrong=true]:text-danger"
+            data-valid={enough && !crossed && tool === "points"}
+            data-wrong={crossed}
+            role="status"
+            aria-live="polite"
+          >
+            {crossed ? <AlertCircle size={14} aria-hidden="true" /> : enough && tool === "points" && <Check size={14} aria-hidden="true" />}
+            {crossed ? (
+              "Omrisset krysser seg selv"
+            ) : tool !== "points" ? (
+              <span className="hidden pointer-coarse:inline">{wayHint(tool)?.touch}</span>
+            ) : points.length === 0 ? (
+              <>
+                <span className="pointer-coarse:hidden">Klikk i kartet for å sette punkter</span>
+                <span className="hidden pointer-coarse:inline">Trykk i kartet for å sette punkter</span>
+              </>
+            ) : (
+              <>
+                {points.length} {points.length === 1 ? "punkt" : "punkter"}
+                {enough ? extent && ` · ${extent}` : ` · minst ${minimum}`}
+              </>
+            )}
           </span>
-        )}
-      </div>
+          {hint && (
+            <span className="truncate pointer-coarse:hidden" data-draw-hint="">
+              {hint}
+            </span>
+          )}
+        </div>
+      )}
     </>
   );
 
   if (!maximized)
     return (
-      <div ref={frame} className="flex flex-col gap-2" onKeyDown={onKeyDown}>
+      <div ref={frame} className="flex flex-col gap-2" onKeyDown={onKeyDown} {...drawnScope}>
         {content}
       </div>
     );
   return (
-    <div ref={frame} className="flex flex-col gap-2">
+    <div ref={frame} className="flex flex-col gap-2" {...drawnScope}>
       {/* Holds the map's place in the form while it's over everything. */}
       <div className="flex h-80 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border-strong text-ui text-muted max-md:h-72">
         Kartet er forstørret

@@ -4,7 +4,7 @@ export * from "./categories";
 import type { Category } from "./categories";
 import { monthNames, osloDay } from "./consultations";
 import type { CheckSilence } from "./project-checks";
-import type { Junction } from "./junction";
+import type { MapDrawing } from "./map-drawing/model";
 import type { CrossSection } from "./street";
 import { insidePolygon } from "./geometry";
 export type Point = [number, number];
@@ -206,8 +206,8 @@ export type Project = {
    * it changes along its way. See `lib/street.ts`.
    */
   crossSections?: CrossSection[];
-  /** Its intersections: how each lies today and as planned. See `lib/junction.ts`. */
-  junctions?: Junction[];
+  /** Its roads as they'll lie, each a line of its own on the map. See `lib/map-drawing/model.ts`. */
+  mapDrawing?: MapDrawing;
   /**
    * The budgets and years its revisions recorded, where one changed. Added
    * on read, never stored.
@@ -262,7 +262,7 @@ export type ListUpdate = Omit<ProjectUpdate, "body" | "sourceUrl"> & {
  * What a project's own page reads, below its first lines, and the list,
  * the map and the filters don't.
  */
-export const recordOnly = ["description", "descriptionSource", "crossSections", "junctions", "looked"] as const;
+export const recordOnly = ["description", "descriptionSource", "crossSections", "mapDrawing", "looked"] as const;
 /** A step as the list carries it: where its date is from is the record's. */
 export type ListStep = Omit<PhaseStep, "source">;
 /**

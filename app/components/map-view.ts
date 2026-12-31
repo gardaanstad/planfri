@@ -149,11 +149,12 @@ export function boundsZoom(
 export function framing(
   view: Pick<View, "width" | "height">,
   box: Box,
-  { topLeft = [0, 0], bottomRight = [0, 0], maxZoom }: { topLeft?: XY; bottomRight?: XY; maxZoom?: number },
+  { topLeft = [0, 0], bottomRight = [0, 0], minZoom = -Infinity, maxZoom }: { topLeft?: XY; bottomRight?: XY; minZoom?: number; maxZoom?: number },
   limits: Limits,
 ): { center: Point; zoom: number } {
   let zoom = boundsZoom(view, box, [topLeft[0] + bottomRight[0], topLeft[1] + bottomRight[1]], limits);
   if (maxZoom !== undefined) zoom = Math.min(maxZoom, zoom);
+  zoom = Math.max(minZoom, zoom);
   const scale = 2 ** zoom;
   const x = ((box[0] + box[2]) / 2) * scale + (bottomRight[0] - topLeft[0]) / 2;
   const y = ((box[1] + box[3]) / 2) * scale + (bottomRight[1] - topLeft[1]) / 2;

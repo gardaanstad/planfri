@@ -1,9 +1,8 @@
 /**
- * Streets, roads and intersections for tests to work on, without a browser
+ * Streets and roads for tests to work on, without a browser
  * or a database: the logic tests' (tests/logic/) and the specs' alike.
  */
 import type { Point } from "../app/lib/data";
-import type { JunctionArm, JunctionLayout } from "../app/lib/junction";
 import type { CrossSection, Deck, Lane } from "../app/lib/street";
 import { streetLine } from "../app/lib/street-geometry";
 import { oneWay } from "../app/lib/street-levels";
@@ -42,9 +41,6 @@ export const section: CrossSection = {
 
 /** A bored tunnel of a tube each way. */
 export const deck = (patch: Partial<Deck> = {}): Deck => ({ id: "d-1", form: "bore", tubes: [oneWay("backward", 3), oneWay("forward", 3)], level: 22, ...patch });
-
-export const arm = (bearing: number, patch: Partial<JunctionArm> = {}): JunctionArm => ({ id: `a-${bearing}`, bearing, lanes: street, crossing: true, ...patch });
-export const cross: JunctionLayout = { form: "cross", control: "right", radius: 6, arms: [0, 90, 180, 270].map((bearing) => arm(bearing)) };
 
 export type Way = { id: number; tags: Record<string, string>; line: number[] };
 export const linesOf = (ways: Way[]) => ways.map(({ id, tags, line }) => streetLine(id, tags, line)).filter((line) => line !== undefined);

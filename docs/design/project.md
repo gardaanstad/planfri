@@ -47,7 +47,9 @@
   fading in on its way up to it with what came before. Stretches from a proposal (its first, or one on the shelf) are drawn
   short unless events fall on them. The share image shows four steps at
   most: the one it's in and those ahead first; a street's with a section of
-  both today and the plan draws those two instead.
+  both today and the plan draws those two instead, and one with a map
+  drawing the place as it'll be, from above: its first "utsnitt", else where
+  most of it is, in the frame the outline has.
 - **Gatesnitt** (`ProjectStreet`, `street-section.tsx`): a street
   project's cross-sections, under its description, headed "Gatesnitt" in
   `text-item`, with "I dag" / "Planlagt" (`SideChoice`, a segmented
@@ -64,9 +66,9 @@
   pointer (a tap on touch) with its width and way ("Kjørefelt · 3 m · mot
   sør"), the rest stepping back to 40 %. It leaves out shoulders, medians
   and noise screens, which the drawing shows, and breaks only between what
-  it tells (`unbroken`). What's chosen (a section, an intersection, "I dag")
+  it tells (`unbroken`). What's chosen (a section, "I dag")
   is in the address while it isn't the first and the planned (`snitt=b`,
-  `kryss=2`, `vis=idag`), so a link opens what was shown.
+  `vis=idag`), so a link opens what was shown.
   - **The drawing** is to scale, one scale for both layouts (the wider
     fills the column, a narrow street no more than 28 px a metre): each
     strip's ground in the street's own colours (`street-*`: asphalt,
@@ -135,31 +137,29 @@
     stretch chooses it too. Under each, what it's called where there's room,
     and how long it is; the chosen one's name and length in full under it
     ("Snitt B · Strandlokket · 170 m").
-- **Kryss** (`junction-view.tsx`, in `ProjectStreet`): the street's
-  intersections, under its sections and built as they are: the heading with
-  "I dag" / "Planlagt" (one choice for the whole street, here and in its
-  sections), their numbers to choose between and the street each is with,
-  a `text-sm muted` line ("Kryss med vikeplikt · opphøyd · 4 armer · 3
-  gangfelt"; an arm under the pointer or tapped instead, "Toftes gate, nord
-  · 2 sykkelfelt · 2 kjørefelt · 17 m · gangfelt").
-  - **The drawing** (`JunctionDrawing`) is the map's own, from above and to
-    scale, north up, in a `rounded-xl` box on `surface-subtle`, its arms
-    running out past the edges, one scale for both layouts; each street's
-    name along its arm in 11 px `ink-soft`, read from below or from the
-    right, a small north arrow in the corner. The arm picked out washes in
-    `ink/10`. Between the two layouts it slides as a section does (380 ms;
-    see [editor.md](editor.md)).
-  - **An interchange** ("Toplanskryss", `lib/interchange-geometry.ts`) is
-    its roads as they run, bridges railed over what they cross, tunnels
-    dashed, each street named once along it where there's room; the road
-    under the pointer washes and is named in the line over. Its lines are
-    drawn broader than painted, as a lane is a few pixels wide. Its table
-    has ramps and bridges, one mapped in several pieces counted once, and
-    how much is paved.
-  - Under it, "I tall": crossings, the longest go across the carriageway
-    without a refuge, lanes in, and the corners' or the island's radius,
-    today and planned. Then where it's from and "Vis i kartet", as a
-    section has.
+- **Sett ovenfra** (in `ProjectStreet`, `street-picture.tsx`): after the
+  sections, a street with a map drawing shows the planned place from above.
+  The heading's line has "I dag" / "Planlagt" as the sections' has, and is
+  the same choice; under it the drawing's named places (`views`) in a
+  segmented control of their names, which scrolls sideways where they don't
+  fit, a lone one's name in `text-sm`; then a `text-sm muted` line of what
+  one would notice there ("2 veier · plass og gress · 1 gangfelt · 24 trær",
+  four things at most). With no place named it's where most is drawn, as
+  close as that allows. A street with sections alone has no such part.
+  - **The picture** is the map's own streets, houses and colours, close in:
+    the same meshes, drawn as a still (`street-picture-maker.ts`, in a
+    worker). It's 3:2 (4:3 on phones), `rounded-xl`, an inset hairline,
+    firmer under the pointer; pressed, the map comes in over it, as "Vis i
+    kartet" under it does. The plan's outline is thinner than the map's,
+    since here "I dag" tells the two apart, and lanes' marks show a little
+    sooner, as it stands still. On it: streets' names once each along their
+    longest straight, those of what's drawn, a scale at the bottom left and
+    the credit at the right (`text-2xs` and smaller), nothing else.
+  - The next side or place fades in over the one before (200ms); one that's
+    not in yet leaves the one before at half strength. Its room is there
+    from the start (`surface-subtle`), and it's made as it comes within
+    400px of being seen. Where the streets can't be had it's left out, and
+    the rest stands.
 - **Galleries**: ‹ and › on soft discs halfway down the photo's sides,
   shown under the pointer (always on touch), stepping round from the last
   photo to the first and back; "2 / 3" in the bottom right corner. Nothing

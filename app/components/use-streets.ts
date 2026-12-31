@@ -25,7 +25,9 @@ import type { ListProject, Point } from "../lib/data";
 import type { StreetPlans } from "../lib/street";
 import type { StreetCutResult } from "../lib/street-cut";
 import { chooseStreet, onShowOnMap, useOpenStreet } from "../lib/street-view";
+import { isLongDone } from "../lib/time-travel";
 import type { StreetLayer, StreetPicked, StreetPress } from "./map-api";
+import { isOnStreet } from "./native-shapes";
 
 /** A street picked on the map, as its panel shows it. */
 export type StreetPick = {
@@ -64,7 +66,7 @@ export function useStreets({
   pressable: boolean;
   /** A street picked on the map, to open its panel. */
   onPick?: (pick: StreetPick) => void;
-  /** "Vis i kartet" pressed on a project's section or intersection. */
+  /** "Vis i kartet" pressed on a project's section or drawing. */
   onShow?: (places: Point[]) => void;
 }) {
   const [near, setNear] = useState(false);
@@ -144,9 +146,10 @@ export function useStreets({
  * The layer with the projects on the map: those with a planned street show
  * it, in the colour of their status there (in Tidsreise, that year's). Not
  * one finished by today (`all` has them as they stand), which is today's
- * street, as OpenStreetMap has it.
+ * street, as OpenStreetMap has it. One on a street that's there with no plan
+ * known is that street outlined.
  */
-export function useStreetsWith(layer: StreetLayer, projects: readonly ListProject[], all: readonly ListProject[]): StreetLayer {
+export function useStreetsWith(layer: StreetLayer, projects: readonly ListProject[], all: readonly ListProject[], year: number | null): StreetLayer {
   return useMemo(() => {
     const status = new Map(projects.map((project) => [project.id, project.status]));
     const finished = new Set(all.flatMap((project) => (project.status === "completed" ? [project.id] : [])));
@@ -154,6 +157,8 @@ export function useStreetsWith(layer: StreetLayer, projects: readonly ListProjec
       const its = status.get(plan.projectId);
       return its && !finished.has(plan.projectId) && plan.projectId !== layer.open?.projectId ? [{ ...plan, status: its }] : [];
     });
-    return { ...layer, plans, projects };
-  }, [layer, projects, all]);
+    const laid = new Set([...(layer.planned === false ? [] : plans.map(({ projectId }) => projectId)), layer.open?.projectId]);
+    const traced = projects.flatMap((project) => (project.geometryType === "line" && project.geometry.length > 1 && !laid.has(project.id) && isOnStreet(project) && !isLongDone(project, year) ? [{ id: project.id, title: project.title, status: project.status, line: project.geometry }] : []));
+    return { ...layer, plans, projects, traced };
+  }, [layer, projects, all, year]);
 }

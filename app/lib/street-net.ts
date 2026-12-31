@@ -11,14 +11,14 @@
  */
 import { onewayOf } from "./osm-lanes";
 import { type KerbLine, cornerBeyond, cornerRadius, cornersOf, crossingShare } from "./street-corners";
-import { totalWidth } from "./street";
-import { type End, carriagewayOf, easing, flareOf, goingOn, halfEdges, jointEdges, laneCount, lasting, leadOver, ontoEdges, onwardEdges, partingLead, rampLead, rampLeadOf, runsOn, splitEdges, type Flare, type Rest } from "./street-course";
+import { laneOffsets, totalWidth } from "./street";
+import { type End, carriagewayOf, drawnEdges, drawnLead, laidLead, easing, flareOf, goingOn, halfEdges, jointEdges, laneCount, lasting, leadOver, ontoEdges, onwardEdges, partingLead, rampLead, rampLeadOf, runsOn, splitEdges, type Flare, type Rest } from "./street-course";
 import { type Box, type Course, type Turn, edgesAlong, raised } from "./street-draw";
 import type { StreetLine } from "./street-geometry";
 import { type Apart, type Moved, apartAlong, between, movedOut } from "./street-median";
 import { type Spine, type Ties, spineOf } from "./street-spine";
 import { type EdgeCuts, type Fan, type Gore, type Out, fanOf, footOn, goreOf, noCuts } from "./street-ramps";
-import { type GroundLine, type Run, type Stretch, type W, heading, curved, lengthOf, nearest, outside, placeAt, rightOf, slice, smoothed } from "./street-line";
+import { type GroundLine, type Run, type Stretch, type W, cutWays, heading, curved, lengthOf, nearest, outside, placeAt, rightOf, slice, smoothed, stretchesWhere } from "./street-line";
 
 /** What of a street's one side is left clear: its coloured strips, the lines along them, and parking; and where a slip road joins it there, its edge line dashed. */
 export type SideGaps = { strips: readonly Stretch[]; lines: readonly Stretch[]; bays: readonly Stretch[]; joins: readonly Stretch[] };
@@ -134,11 +134,17 @@ const footing = 1.8;
 const shortLane = 8;
 /** Half the width of a cycleway's way over a street, and a little clear of it, in metres. */
 const rideReach = 1.9;
+/** How near an end of a planned street a side street's mouth may be for its coloured lanes to stop there already, in metres. */
+const soonEnds = 30;
+/** How long a bit of today's street by a plan's end may be for its coloured lanes to go, in metres. */
+const leftBefore = 45;
 /** How far to each side of where two ways join their widths are evened out, in metres. */
 const blend = 15;
 const isMarkedCrossing = ({ tags }: StreetLine) =>
   (tags.footway === "crossing" || tags.cycleway === "crossing") && ["marked", "zebra", "uncontrolled", "traffic_signals", "controlled"].includes(tags.crossing ?? "");
 
+/** The largest roundabout a planned street may begin in, from its middle, in metres. */
+const ringReach = 45;
 export class StreetNet {
   private roads = new Map<number, StreetLine>();
   private known = new Set<number>();
@@ -276,7 +282,11 @@ export class StreetNet {
     if (known) return known;
     const here = this.spots.get(key);
     if (!here || here.length < 2) return undefined;
-    const made = meetingOf(armsOf(here).filter((arm) => !this.hides(arm.line, arm.at + arm.ahead * 0.5)));
+    const all = armsOf(here);
+    const shown = all.filter((arm) => !this.hides(arm.line, arm.at + arm.ahead * 0.5));
+    // Where a drawn road has taken the rest of a street of today's, that one ends there.
+    const cut = (arm: Arm) => !arm.ends && !arm.line.planned && shown.some(({ line }) => line.planned) && all.some((other) => other.line === arm.line && other !== arm && !shown.includes(other));
+    const made = meetingOf(shown.map((arm) => (cut(arm) ? { ...arm, ends: true } : arm)));
     this.meetings.set(key, made);
     return made;
   }
@@ -362,10 +372,14 @@ export class StreetNet {
     // The other's, seen along this line's way.
     const theirs = carriagewayOf(other.line, other.ahead === ahead);
     const fast = line.fast && other.line.fast;
+    // One of a project's drawn roads going on in another, or in today's: all of the change is in the one of them, and the other as it is up to it.
+    const isDrawn = Boolean(next && !met.fan && (line.planned || other.line.planned) && !isRound(line) && !isRound(other.line));
+    const holds = isDrawn && this.holds(line, other.line);
     let edges: readonly number[];
     // A road with both ways its ramps part from: as broad as it is, and on from there in its middle lanes.
     if (next && met.fan?.whole === own) edges = mine.edges;
     else if (next && met.fan?.whole === next) edges = ontoEdges(mine, theirs) ?? mine.edges;
+    else if (isDrawn) edges = holds ? mine.edges : drawnEdges(mine, theirs);
     else if (next) {
       edges =
         (fast && met.arms.filter((arm) => !arm.line.minor).length === 2 && onwardEdges(mine, theirs)) ||
@@ -382,11 +396,17 @@ export class StreetNet {
     return {
       edges,
       hold: Math.max(0, ...others.map((arm) => Math.max(arm.left, arm.right) / Math.max(0.5, Math.abs(cross(own.dir, arm.dir))) + cornerRadius(own, arm))),
-      ...(parted || { over: leadOver(mine.edges, edges, 30, fast && !others.length) }),
+      ...(parted || { over: isDrawn ? drawnLead(mine.edges, edges, fast, line.planned && other.line.planned ? 0 : 15) : leadOver(mine.edges, edges, 30, fast && !others.length) }),
       turn: next && !isRound(line) && !isRound(next.line) ? { n: rightOf(this.spine(line).dir(ahead === 1 ? 0 : lengthOf(line))), scale: 1 } : { n: ahead === 1 ? n : [-n[0], -n[1]], scale: next ? Math.min(2.5, 1 / Math.max(0.4, dot(mid, own.dir))) : 1, ...(parted && { until: parted.over }) },
     };
   }
 
+  /** Whether a road's strips lie as they are to where it goes on in another, which are led out of them: today's, and of two that are drawn the narrower. */
+  private holds(line: StreetLine, other: StreetLine) {
+    if (Boolean(line.planned) !== Boolean(other.planned)) return !line.planned;
+    const [own, theirs] = [line, other].map(({ kerbs }) => kerbs[1] - kerbs[0]);
+    return Math.abs(own - theirs) > 0.01 ? own < theirs : line.id < other.id;
+  }
   /** Which way a road's drawn at a point, towards it along one of its arms. */
   private inward({ line, ahead, at, dir }: Arm): W {
     if (isRound(line)) return [-dir[0], -dir[1]];
@@ -525,7 +545,7 @@ export class StreetNet {
     const { start, end, rests } = this.leadsOf(line);
     const length = lengthOf(line);
     const flares = this.flaresOn(line);
-    const { shift, zones } = easing(carriagewayOf(line).edges, length, start, end, [...rests, ...flares]);
+    const { shift, zones } = easing(edgesOn(line), length, start, end, [...rests, ...flares.map((flare) => ({ ...flare, edges: spreadOut(line, flare.edges) }))]);
     const made = {
       run: isRound(line) ? this.round(line) : this.spine(line).run([...zones, ...flares.map(({ zone }) => zone), ...(this.moves(line) ? [[0, length] as [number, number]] : [])], line.fast ? 8 : 2),
       ...((start || end || shift) && { course: { shift, start: start?.turn, end: end?.turn, length: lengthOf(line) } }),
@@ -534,10 +554,25 @@ export class StreetNet {
     return made;
   }
 
+  /** One's end cut straight across it. */
+  private square(line: StreetLine, ahead: 1 | -1): Turn {
+    return { n: rightOf(this.spine(line).dir(ahead === 1 ? 0 : lengthOf(line))), scale: 1 };
+  }
   /** How a road's strips are led at its ends, before its kerbs are rounded where it parts in two. */
   private leadsOf(line: StreetLine) {
     let known = this.leads.get(line);
-    if (!known) this.leads.set(line, (known = { start: this.endOf(line, 1), end: this.endOf(line, -1), rests: this.restsOn(line) }));
+    if (!known) {
+      const [start, end] = ([1, -1] as const).map((ahead) => {
+        const met = this.endOf(line, ahead);
+        if (!line.laid) return met;
+        // Laid out from its sections: where the one comes half way to the next, all its strips do.
+        const told = ahead === 1 ? line.laid.start : line.laid.end;
+        if (!told) return met && { ...met, edges: spreadOut(line, met.edges) };
+        const lean = line.laid.leans?.[ahead === 1 ? "start" : "end"];
+        return { edges: told, hold: 0, over: laidLead(edgesOn(line), told, lean?.aside), lean: lean?.by, turn: met?.turn ?? this.square(line, ahead) };
+      });
+      this.leads.set(line, (known = { start, end, rests: this.restsOn(line) }));
+    }
     return known;
   }
   /**
@@ -578,7 +613,7 @@ export class StreetNet {
     const kerbOf = ({ line, ahead }: Arm, right: boolean) => {
       const { start, end, rests } = this.leadsOf(line);
       const { edges } = carriagewayOf(line);
-      const { shift } = easing(edges, lengthOf(line), start, end, rests);
+      const { shift } = easing(edgesOn(line), lengthOf(line), start, end, rests);
       const offset = right === (ahead === 1) ? edges[edges.length - 1] : edges[0];
       const spine = this.spine(line);
       const spot = (far: number): W => {
@@ -594,8 +629,9 @@ export class StreetNet {
     // Where the two meet, as the half's cut there.
     const into = this.inward(whole);
     const out = rightOf(into);
-    const { edges } = this.leadsOf(half.line)[half.ahead === 1 ? "start" : "end"] ?? carriagewayOf(half.line);
-    const by = (outer === "right") === (half.ahead === 1) ? edges[edges.length - 1] : edges[0];
+    const { edges } = this.leadsOf(half.line)[half.ahead === 1 ? "start" : "end"] ?? { edges: edgesOn(half.line) };
+    const first = half.line.laid ? edgesOn(half.line).findIndex((edge) => Math.abs(edge - half.line.kerbs[0]) < 1e-6) : 0;
+    const by = (outer === "right") === (half.ahead === 1) ? edges[first + carriagewayOf(half.line).edges.length - 1] : edges[first];
     const [x, y] = this.spine(half.line).place(half.ahead === 1 ? 0 : lengthOf(half.line));
     const aside = by * half.ahead * half.line.perMetre;
     const flare = flareOf(kerbOf(whole, outer === "left"), kerbOf(half, outer === "right"), [lengthOf(whole.line), lengthOf(half.line)], [x + out[0] * aside, y + out[1] * aside], into, spread, half.line.perMetre * (outer === "right" ? 1 : -1));
@@ -798,6 +834,8 @@ export class StreetNet {
 
   /** A roundabout's line as the circle it is, on from way to way of it. */
   private round(line: StreetLine): Run {
+    const circle = line.planned && circleOf(line);
+    if (circle) return circle;
     const last = line.latlng.length - 1;
     const past = (index: number): W | undefined => {
       // One closed on itself goes on from its own other end.
@@ -899,7 +937,22 @@ export class StreetNet {
     }
     return out;
   }
-  private stopsOn(line: StreetLine): Gaps {
+  /** Whether a street's coloured lanes stop for one that comes in: today's for one as great, and for a planned one. A planned one's run on through, but over each other. */
+  private breaks(other: StreetLine, line: StreetLine, at: number) {
+    if (!line.planned || this.endsBy(line, at)) return Boolean(other.planned) || rank(other) >= rank(line);
+    return Boolean(other.planned) && (rank(other) > rank(line) || (rank(other) === rank(line) && other.id > line.id));
+  }
+  /** Whether a street ends at a junction soon past one of its places, a roundabout's say. */
+  private endsBy(line: StreetLine, at: number) {
+    return ([1, -1] as const).some((out) => {
+      if ((out === 1 ? lengthOf(line) - at : at) > soonEnds) return false;
+      const met = this.meeting(keyOf(line.latlng[out === 1 ? line.latlng.length - 1 : 0]));
+      const end = met?.arms.find((arm) => arm.line === line && arm.ends && arm.ahead !== out);
+      return Boolean(end && met!.arms.length > 2 && !met!.on.has(end) && !met!.halves.has(end));
+    });
+  }
+  /** What of a street stops where, by the streets that meet it at its own points; some of it may lie past its ends. */
+  private mouthsOn(line: StreetLine) {
     const paint: Stretch[] = [];
     const zebras: Stretch[] = [];
     const sideGaps = () => ({ strips: [] as Stretch[], lines: [] as Stretch[], bays: [] as Stretch[], joins: [] as Stretch[] });
@@ -932,6 +985,9 @@ export class StreetNet {
       if (!dir) continue;
       const [left, right] = this.kerbsAt(line, at);
       const mouths: Stretch[] = [];
+      // A bus lane of today's that ends in a planned street with bus lanes runs on into them, by way of what's left of today's before it.
+      const busing = (one: StreetLine) => one.lanes.some(({ kind }) => kind === "bus");
+      const toBuses = !line.planned && own.length === 1 && busing(line) && met.arms.some((arm) => arm.line !== line && busing(arm.line) && (arm.line.planned ? !this.endsBy(arm.line, arm.at) : arm.line.id >= cutWays || line.id >= cutWays));
       for (const arm of met.arms) {
         if (arm.line === line) continue;
         // One it parts from, or that parts from it, has its own way of it (`paintedOff`).
@@ -951,7 +1007,7 @@ export class StreetNet {
           if (joins) {
             // It's the lesser: nothing's painted on it until it's out of the other's lanes.
             paint.push(reaching(out));
-            for (const one of [sides.left, sides.right]) for (const kind of [one.strips, one.lines, one.bays]) kind.push(reaching(out));
+            for (const one of [sides.left, sides.right]) for (const kind of [...(toBuses ? [] : [one.strips]), one.lines, one.bays]) kind.push(reaching(out));
           } else {
             const one = side * beside.ahead > 0 ? sides.right : sides.left;
             for (const kind of [one.joins, one.lines, one.bays]) kind.push(reaching(clear));
@@ -974,7 +1030,7 @@ export class StreetNet {
         side.lines.push([from, to]);
         side.bays.push(mouth(5));
         // A cycle or bus lane runs on past a lesser street, its line broken.
-        if (rank(arm.line) >= rank(line)) side.strips.push([from, to]);
+        if (!toBuses && this.breaks(arm.line, line, at)) side.strips.push([from, to]);
         mouths.push([from, to]);
       }
       // One that's not in the way the street goes on in ends short of the junction.
@@ -984,7 +1040,44 @@ export class StreetNet {
       const mine = carriagewayOf(line);
       const goes = next ? lasting(mine, carriagewayOf(next.line, next.ahead === end.ahead)) : new Set<number>();
       const before = line.lanes.findIndex((lane) => !raised(lane));
-      for (const i of mine.strips.keys()) if (!goes.has(i)) pushTo(stops, before + i, [Math.min(...mouths.map(([from]) => from)), Math.max(...mouths.map(([, to]) => to))] as [number, number]);
+      for (const [i, { lane }] of mine.strips.entries()) if (!goes.has(i) && !(toBuses && lane.kind === "bus")) pushTo(stops, before + i, [Math.min(...mouths.map(([from]) => from)), Math.max(...mouths.map(([, to]) => to))] as [number, number]);
+    }
+    return { paint, zebras, sides, stops };
+  }
+  /** The same where the mouth is on past an end of a drawn road that's cut into short ways, in the next of them. */
+  private mouthsPast(line: StreetLine): { paint: Stretch[]; left: SideGaps[]; right: SideGaps[] } {
+    const out = { paint: [] as Stretch[], left: [] as SideGaps[], right: [] as SideGaps[] };
+    for (const sign of [1, -1] as const) {
+      let [way, outwards, far]: [StreetLine, 1 | -1, number] = [line, sign, 0];
+      while (far < 25) {
+        const met = this.meeting(keyOf(way.latlng[outwards === 1 ? way.latlng.length - 1 : 0]));
+        const end = met?.arms.find((arm) => arm.line === way && arm.ends && arm.ahead !== outwards);
+        const next = end && met!.on.get(end);
+        if (!next || !next.line.planned || next.line === line) break;
+        const { paint, sides } = this.mouthsOn(next.line);
+        const length = lengthOf(next.line);
+        // As it lies along this one: past its end, or before its start.
+        const seen = ([from, to]: Stretch): Stretch => {
+          const [a, b] = next.ahead === 1 ? [from, to] : [length - to, length - from];
+          return sign === 1 ? [lengthOf(line) + far + a, lengthOf(line) + far + b] : [-far - b, -far - a];
+        };
+        const own = (gaps: SideGaps): SideGaps => ({ strips: gaps.strips.map(seen), lines: gaps.lines.map(seen), bays: gaps.bays.map(seen), joins: gaps.joins.map(seen) });
+        const turned = (next.ahead === 1) !== (sign === 1);
+        out.paint.push(...paint.map(seen));
+        out.left.push(own(turned ? sides.right : sides.left));
+        out.right.push(own(turned ? sides.left : sides.right));
+        far += length;
+        [way, outwards] = [next.line, next.ahead];
+      }
+    }
+    return out;
+  }
+  private stopsOn(line: StreetLine): Gaps {
+    const { paint, zebras, sides, stops } = this.mouthsOn(line);
+    if (line.planned) {
+      const past = this.mouthsPast(line);
+      paint.push(...past.paint);
+      for (const side of ["left", "right"] as const) for (const one of past[side]) for (const kind of ["strips", "lines", "bays", "joins"] as const) sides[side][kind].push(...one[kind]);
     }
     // Nor of anything painted between two streets some metres apart, as those are that come in aslant from either side.
     for (const kind of [paint, sides.left.lines, sides.right.lines, sides.left.strips, sides.right.strips]) {
@@ -998,7 +1091,6 @@ export class StreetNet {
           if (from < gap[0] && to > gap[0] - crossingNear) gap[0] = from;
           if (to > gap[1] && from < gap[1] + crossingNear) gap[1] = to;
         }
-    // Nor one of a few metres that's no part of a longer one.
     const mine = carriagewayOf(line);
     const before = line.lanes.findIndex((lane) => !raised(lane));
     const across = (line.kerbs[0] + line.kerbs[1]) / 2;
@@ -1012,12 +1104,16 @@ export class StreetNet {
       for (const one of b) if (near(one, a)) pushTo(stops, before + i - 1, [one[0], one[1]]);
       for (const one of a) if (near(one, b)) pushTo(stops, before + i, [one[0], one[1]]);
     }
+    // What's left of today's street up to a plan it goes on in, without the plan having such a lane: a short bit is no lane's.
+    const onIn = line.planned || length > leftBefore ? undefined : [0, line.latlng.length - 1].flatMap((index) => { const met = this.meeting(keyOf(line.latlng[index])); const end = met?.arms.find((arm) => arm.line === line && arm.ends); const next = end && met!.on.get(end); return next?.line.planned ? [lasting(mine, carriagewayOf(next.line, next.ahead === end!.ahead))] : []; })[0];
+    // Nor one of a few metres that's no part of a longer one.
     for (const [i, { lane }] of mine.strips.entries()) {
       if (lane.kind !== "cycle" && lane.kind !== "bus") continue;
+      if (onIn && !onIn.has(i)) pushTo(stops, before + i, [-1, length + 1]);
       for (const [from, to] of outside({ points: [], at: [0, length] }, halts(i)))
         if (to - from < (from < 0.5 || to > length - 0.5 ? shortLane : shortLane * 1.5) && !(from < 0.5 && this.runsOnPast(line, -1, i)) && !(to > length - 0.5 && this.runsOnPast(line, 1, i))) pushTo(stops, before + i, [from, to]);
     }
-    return { ground: [], ...(line.layer > 0 && { feet: this.feetOf(line) }), paint, bays: [...sides.left.bays, ...sides.right.bays], ...sides, zebras, stops, ...(line.fast && { cuts: this.paintedOff().cuts.get(line), marks: this.marksOn(line) }) };
+    return { ground: [], ...(line.layer > 0 && { feet: this.feetOf(line) }), paint, bays: [...sides.left.bays, ...sides.right.bays], ...sides, zebras, stops, ...(line.fast && { cuts: this.cutsOn(line), marks: this.marksOn(line) }) };
   }
 
   // -------------------------------------------------------------------------
@@ -1141,6 +1237,43 @@ export class StreetNet {
       }
     }
     return (this.painted = { gores, cuts });
+  }
+  /** What of a fast road's edges is another's: where the two part, and where a drawn ramp lies in the lanes of the road it leaves or joins without a point the two share. */
+  private cutsOn(line: StreetLine): EdgeCuts | undefined {
+    const told = this.paintedOff().cuts.get(line);
+    if (!line.planned || isRound(line)) return told;
+    const { run, course } = this.course(line);
+    const length = lengthOf(line);
+    const shift = course?.shift ?? ((_: number, offset: number) => offset);
+    const { strips, edges } = carriagewayOf(line);
+    const lanes = strips.flatMap(({ lane }, i) => (lane.kind === "shoulder" ? [] : [i]));
+    if (!lanes.length) return told;
+    const out = noCuts();
+    for (const [side, edge] of [["left", edges[lanes[0]]], ["right", edges[lanes[lanes.length - 1] + 1]]] as const) {
+      /** The drawn roads whose lanes its own edge lies in there. */
+      const within = (at: number) => {
+        const { at: here, dir } = placeAt(run, at);
+        const right = rightOf(dir);
+        const by = shift(at, edge) * line.perMetre;
+        const place: W = [here[0] + right[0] * by, here[1] + right[1] * by];
+        const found = new Set<StreetLine>();
+        this.near(place, place, halfRoad, (other) => {
+          if (other === line || found.has(other) || !other.planned || !other.fast || other.layer !== line.layer || isRound(other)) return;
+          const foot = nearest(other, place);
+          if (foot.beyond || Math.abs(dot(foot.dir, dir)) < 0.7) return;
+          const [from, to] = this.kerbsAt(other, foot.along);
+          if (foot.offset > from + 0.3 && foot.offset < to - 0.3) found.add(other);
+        });
+        return found;
+      };
+      const lesser = (other: StreetLine) => isLink(line) !== isLink(other) ? isLink(line) : line.id < other.id;
+      if (isLink(line)) out[side].none.push(...stretchesWhere(length, 2, 0.3, (at) => [...within(at)].some(lesser)));
+      else out[side].dashed.push(...stretchesWhere(length, 2, 0.3, (at) => [...within(at)].some((other) => isLink(other))));
+      out[side].plain.push(...stretchesWhere(length, 2, 0.3, (at) => within(at).size > 0));
+    }
+    if (!out.left.none.length && !out.right.none.length && !out.left.dashed.length && !out.right.dashed.length && !out.left.plain.length && !out.right.plain.length) return told;
+    if (told) for (const side of ["left", "right"] as const) for (const kind of ["none", "dashed", "plain"] as const) out[side][kind].push(...told[side][kind]);
+    return { ...out, merged: [...out.merged, ...(told?.merged ?? [])] };
   }
   /** The painted ground where roads of these part inside a box, each once. */
   *gores(roads: Iterable<StreetLine>, [west, north, east, south]: Box): Generator<Gore> {
@@ -1352,6 +1485,8 @@ export class StreetNet {
   }
   /** An arm's kerb on one side of it, outward from the junction; a fast road's on from way to way, where another parts from it. */
   private kerbLine(arm: Arm, side: "left" | "right", far?: "nose" | "swing"): KerbLine {
+    // One that's drawn may be cut into short ways by what changes along it.
+    far ??= arm.line.planned && !isRound(arm.line) && arm.line.road ? "swing" : undefined;
     if (far) return this.outward(arm, side, "kerb", far === "nose" ? 200 : 45, far === "swing").flatMap(({ at }, i, all) => (i && at[0] === all[i - 1].at[0] && at[1] === all[i - 1].at[1] ? [] : [at]));
     const { line, ahead, at } = arm;
     const kerb = this.kerbLines(line)[ahead === 1 ? side : side === "left" ? "right" : "left"];
@@ -1375,7 +1510,7 @@ export class StreetNet {
     const stops = (index: number) => {
       const met = this.meeting(keyOf(line.latlng[index]));
       const end = met?.arms.find((arm) => arm.line === line && arm.ends);
-      if (!met || !end) return !this.spots.get(keyOf(line.latlng[index]))?.some((spot) => spot.line !== line) && !this.outside(line, index);
+      if (!met || !end) return !this.spots.get(keyOf(line.latlng[index]))?.some((spot) => spot.line !== line) && (Boolean(line.planned) || !this.outside(line, index));
       const next = met.on.get(end)?.line ?? met.halves.get(end)?.whole.line;
       if (next) return !next.green;
       const halves = [...met.halves].flatMap(([arm, { whole }]) => (whole === end ? [arm.line] : []));
@@ -1384,7 +1519,7 @@ export class StreetNet {
     };
     return [stops(0), stops(line.latlng.length - 1)];
   }
-  /** Whether a road ends in a tunnel's mouth there, or where no more of it has been read. */
+  /** Whether a road ends in a tunnel's mouth there, or where no more of it has been read: a drawn one is read whole, and ends where it does. */
   private outside(line: StreetLine, index: number) {
     return this.spots.get(keyOf(line.latlng[index]))?.length === 1;
   }
@@ -1455,6 +1590,16 @@ export class StreetNet {
     };
     return { at, edge, layer, through, reach: Math.min(...reaches), first: ways.reduce((a, b) => (b.line.id < a.line.id ? b : a)).line };
   }
+  /** The planned road that runs through a roundabout's island, as a busway does. */
+  throughIsland({ at, reach, layer }: Island): StreetLine | undefined {
+    let through: StreetLine | undefined;
+    this.near(at, at, halfRoad, (line) => {
+      if (through || !line.planned || line.layer !== layer || isRound(line)) return;
+      const { distance, along } = nearest(line, at);
+      if (distance < reach * 0.7 && along > reach && lengthOf(line) - along > reach) through = line;
+    });
+    return through;
+  }
   /** Whether a roundabout lies on a road with grass along it: one of those that meet it is. */
   onGreen(line: StreetLine) {
     return line.layer === 0 && !line.kerbed && !line.tags.bridge && line.latlng.some((point) => this.spots.get(keyOf(point))?.some((spot) => spot.line.green && spot.line.layer === 0));
@@ -1471,7 +1616,11 @@ export class StreetNet {
       if (!end || met!.fan || met!.on.has(end) || met!.halves.has(end) || [...met!.halves.values()].some(({ whole }) => whole === end)) return [];
       const ring = met!.arms.some((arm) => isRound(arm.line));
       const others = met!.arms.filter((arm) => arm !== end && !arm.line.minor);
-      if (!ring && !(isLink(line) && line.fast && others.length > 1 && others.some((arm) => !isLink(arm.line)))) return [];
+      // A drawn road that ends in another that goes on past it, where no one walks.
+      const yields = Boolean(line.planned) && line.fast && others.length > 1 && others.some((arm) => arm.line.fast && !isLink(arm.line) && (!arm.ends || met!.on.has(arm)));
+      // A planned street buses or trams run in has the right of way of what comes in on it.
+      const transit = others.length > 1 && others.some((arm) => arm.line.laid && arm.line !== line && (!arm.ends || met!.on.has(arm)) && arm.line.lanes.some(({ kind, rails }) => kind === "bus" || kind === "tram" || rails));
+      if (!ring && !yields && !transit && !(isLink(line) && line.fast && others.length > 1 && others.some((arm) => !isLink(arm.line)))) return [];
       return [{ at: way === 1 ? lengthOf(line) : 0, way }];
     });
   }
@@ -1642,18 +1791,32 @@ export class StreetNet {
     return false;
   }
 
-  /** The lowest layer a road lies in at a place; endless where there's none. */
+  /** The lowest layer one of today's roads lies in at a place; endless where there's none: a planned one ends at a roundabout, however broad. */
   private lowestRoad(at: W): number {
     const layers = new Set<number>();
-    this.near(at, at, halfRoad, ({ layer }) => layers.add(layer));
-    return Math.min(...[...layers].filter((layer) => this.onRoad(at, layer, 0)));
+    this.near(at, at, halfRoad, ({ layer, planned }) => !planned && layers.add(layer));
+    return Math.min(...[...layers].filter((layer) => this.onRoad(at, layer, 0, true)));
   }
 
+  /** Whether a place on the ground lies in one of today's streets, with its sidewalks, or in a corner of it; driveways aside, and those among `but`. */
+  inStreet(at: W, but?: Pick<ReadonlyMap<StreetLine, unknown>, "has">) {
+    let found = false;
+    const seen = new Set<StreetLine>();
+    this.near(at, at, halfRoad, (line) => {
+      if (found || line.planned || line.minor || line.layer !== 0 || seen.has(line) || but?.has(line)) return;
+      seen.add(line);
+      const { offset, beyond, along } = nearest(line, at);
+      if (beyond || this.hides(line, along)) return;
+      const width = totalWidth(line.lanes);
+      found = offset > Math.min(-line.centre, line.kerbs[0] - 2.5) && offset < Math.max(width - line.centre, line.kerbs[1] + 2.5);
+    });
+    return found;
+  }
   /** Whether a place lies on a road's carriageway, or within `slack` metres of it. */
-  onRoad(at: W, layer: number, slack: number) {
+  onRoad(at: W, layer: number, slack: number, todays = false) {
     let found = false;
     this.near(at, at, halfRoad, (line, index) => {
-      if (found || line.layer !== layer) return;
+      if (found || line.layer !== layer || (todays && line.planned)) return;
       const [a, b] = [line.points[index], line.points[index + 1]];
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
       const span = dx * dx + dy * dy;
@@ -1710,20 +1873,35 @@ export class StreetNet {
   }
 
   /**
-   * The stretches of a planned street that others cross or run into,
-   * `half` metres from its middle to its edge: where its own strips stop.
-   * Driveways cross a sidewalk that runs on, so they're left out.
+   * The stretches of a planned street that others come in on, on each side
+   * of it: where its own strips there stop. It reaches `left` and `right`
+   * metres out from its line. Driveways cross a sidewalk that runs on, so
+   * they're left out. And where it comes out of a roundabout that it begins
+   * or ends in the middle of (`from`, `to`).
    */
-  crossing(line: GroundLine, half: number): Stretch[] {
-    const out: Stretch[] = [];
-    const take = (along: number, slant: number, road: StreetLine) => {
+  crossing(line: GroundLine, left: number, right: number): { left: Stretch[]; right: Stretch[]; from?: number; to?: number } {
+    const out: { left: Stretch[]; right: Stretch[] } = { left: [], right: [] };
+    let [from, to]: (number | undefined)[] = [];
+    const take = (along: number, slant: number, road: StreetLine, sides: readonly ("left" | "right")[]) => {
       const reach = Math.max(-road.kerbs[0], road.kerbs[1]) / Math.max(0.5, Math.abs(slant)) + 1;
-      out.push([along - reach, along + reach]);
+      for (const side of sides) out[side].push([along - reach, along + reach]);
     };
-    for (const { road, along, slant, at } of this.crossed(line)) if (!road.minor && !this.hides(road, at)) take(along, slant, road);
+    for (const { road, along, slant, at } of this.crossed(line)) {
+      if (road.minor || this.hides(road, at)) continue;
+      // Round it to the left, as it's driven: what's inside is on that side.
+      if (isRound(road)) {
+        if (slant < 0 && along < ringReach) from = Math.max(from ?? 0, along);
+        if (slant > 0 && lengthOf(line) - along < ringReach) to = Math.min(to ?? Infinity, along);
+      }
+      // One that ends just past the middle comes in on the other side alone.
+      const [behind, ahead] = slant > 0 ? (["left", "right"] as const) : (["right", "left"] as const);
+      const half = Math.min(left, right);
+      take(along, slant, road, [...(at > half ? [behind] : []), ...(lengthOf(road) - at > half ? [ahead] : [])]);
+    }
     // Those that end at it, on today's middle of the street rather than the plan's.
     const close = new Set<StreetLine>();
-    for (let i = 0; i < line.points.length - 1; i++) this.near(line.points[i], line.points[i + 1], half * line.perMetre, (road) => close.add(road));
+    const widest = Math.max(left, right);
+    for (let i = 0; i < line.points.length - 1; i++) this.near(line.points[i], line.points[i + 1], widest * line.perMetre, (road) => close.add(road));
     for (const road of close) {
       if (road.minor || road.layer !== 0) continue;
       const last = road.points.length - 1;
@@ -1732,12 +1910,12 @@ export class StreetNet {
         [last, last - 1],
       ]) {
         const near = nearest(line, road.points[end]);
-        if (near.distance > half || near.beyond) continue;
+        if (near.beyond || near.offset > right || near.offset < -left) continue;
         const slant = cross(near.dir, heading(road.points[end], road.points[next]));
-        if (Math.abs(slant) > 0.5) take(near.along, slant, road);
+        if (Math.abs(slant) > 0.5) take(near.along, slant, road, [slant > 0 ? "right" : "left"]);
       }
     }
-    return joined(out);
+    return { left: joined(out.left), right: joined(out.right), ...(from !== undefined && { from }), ...(to !== undefined && { to }) };
   }
 
   /** The roads a line crosses, how far along it and along them, the way they run there and the sine of the angle from it to them. */
@@ -1765,6 +1943,53 @@ export class StreetNet {
     }
     return out;
   }
+}
+
+/** A drawn roundabout as the circle its places lie on, to within what they're rounded to; none where it's another shape. */
+function circleOf({ points, at, perMetre }: StreetLine): Run | undefined {
+  const last = points.length - 1;
+  if (last < 6 || Math.hypot(points[0][0] - points[last][0], points[0][1] - points[last][1]) > 0.01 * perMetre) return undefined;
+  // By how far round it each lies on, not by how many there are.
+  let [x, y, sum] = [0, 0, 0];
+  for (let i = 1; i <= last; i++) {
+    const far = at[i] - at[i - 1];
+    x += ((points[i][0] + points[i - 1][0]) / 2) * far;
+    y += ((points[i][1] + points[i - 1][1]) / 2) * far;
+    sum += far;
+  }
+  const middle: W = [x / sum, y / sum];
+  const reaches = points.map(([px, py]) => Math.hypot(px - middle[0], py - middle[1]));
+  const reach = reaches.reduce((all, one) => all + one, 0) / reaches.length;
+  if (reaches.some((one) => Math.abs(one - reach) > 0.45 * perMetre)) return undefined;
+  const run: Run = { points: [], at: [] };
+  const angles = points.map(([px, py]) => Math.atan2(py - middle[1], px - middle[0]));
+  for (let i = 1; i <= last; i++) {
+    let turn = angles[i] - angles[i - 1];
+    turn -= Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+    const count = Math.max(1, Math.ceil((Math.abs(turn) * reach) / perMetre / 0.8));
+    for (let k = i > 1 ? 1 : 0; k <= count; k++) {
+      const angle = angles[i - 1] + (turn * k) / count;
+      run.points.push([middle[0] + Math.cos(angle) * reach, middle[1] + Math.sin(angle) * reach]);
+      run.at.push(at[i - 1] + ((at[i] - at[i - 1]) * k) / count);
+    }
+  }
+  return run;
+}
+
+/** The edges a road's strips are led by: its carriageway's, or of one laid out from a project's sections all of them, whose sidewalks and green change along it too. */
+function edgesOn(line: StreetLine): readonly number[] {
+  if (!line.laid) return carriagewayOf(line).edges;
+  const strips = laneOffsets(line.lanes, line.centre);
+  return [strips[0].from, ...strips.map(({ to }) => to)];
+}
+/** Edges told of its carriageway alone as those of all its strips: what's past the kerbs moves with them. */
+function spreadOut(line: StreetLine, told: readonly number[]): readonly number[] {
+  const all = edgesOn(line);
+  const { edges } = carriagewayOf(line);
+  if (!line.laid || all.length === told.length) return told;
+  const first = all.findIndex((edge) => Math.abs(edge - edges[0]) < 1e-6);
+  const last = first + edges.length - 1;
+  return all.map((edge, i) => (i < first ? edge + told[0] - edges[0] : i > last ? edge + told[told.length - 1] - edges[edges.length - 1] : told[i - first]));
 }
 
 /** Whether a way goes over another somewhere, meeting it at none of its points. */

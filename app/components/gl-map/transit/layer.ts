@@ -10,6 +10,7 @@
  * live vehicles (vehicles.ts), which the page places, over all. Its code
  * comes with the first `show` (renderer.ts).
  */
+import { streetZoom } from "../../../lib/street-look";
 import { ladderAt, speedModes, textOn, type TransitHistory, type TransitMode, type TransitRailways } from "../../../lib/transit";
 import { paperRgb, transitDashes, transitPalette, type TransitTone, buildingDashes, quietMarks, quietStrength, speedQuietStrength } from "../../../lib/transit-look";
 import { type Corridor, cutAlong, readConstruction, readCorridors, readFar, readHistory, readRailways, readSpeeds, readStations, type StationPoint, stationsOn, type Stretch } from "../../../lib/transit-network";
@@ -754,7 +755,7 @@ export class TransitLayer {
     return {
       zoom,
       stations: stations.filter(({ from, mode }) => zoom >= from + later && shown(mode)).map(asDrawn),
-      pill: ({ mode, rank, title }) => title ? { spacing: 0, thickness: title.room } : ({ spacing: strandSpacing("lines", mode, zoom), thickness: pillThicknessAt(mode, zoom, view) * pillScale(rank) }),
+      pill: ({ mode, rank, title }) => title ? { spacing: 0, thickness: Math.max(title.room, zoom >= streetZoom.whole ? (title.across ?? 0) * 2 ** zoom : 0) } : ({ spacing: strandSpacing("lines", mode, zoom), thickness: pillThicknessAt(mode, zoom, view) * pillScale(rank) }),
       names: toPlace.map((name) => ({ ...name, station: asDrawn(name.station) })),
       marks: this.around.marks,
       // At rest, lines go unnamed but for those brought out: the map says what they are as they're pointed at.

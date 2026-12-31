@@ -28,8 +28,8 @@ import {
 } from "./data";
 import { nowIndex, standing, standingLabel, stepLabels } from "./timeline";
 import { consultationSummary, isDay } from "./consultations";
-import { type Junction, cleanJunction, hasJunctionLayout, junctionsChange, junctionsSummary } from "./junction";
 import { projectPlans } from "./plans";
+import { cleanDrawing, withSections, drawingChange, drawingSummary } from "./map-drawing/model";
 import { type CrossSection, cleanSection, hasLayout, sectionsChange, sectionsSummary } from "./street";
 import { httpsLink } from "./web-address";
 
@@ -39,7 +39,7 @@ export type FieldId =
   | "title"
   | "description"
   | "crossSections"
-  | "junctions"
+  | "mapDrawing"
   | "images"
   | "timeline"
   | "categories"
@@ -125,19 +125,12 @@ export const fields: Record<
       return undefined;
     },
   },
-  junctions: {
-    label: "Kryss",
-    keys: ["junctions"],
-    show: (p) => junctionsSummary(p.junctions),
-    change: (before, after) => junctionsChange(before.junctions, after.junctions) || "Rekkefølgen",
-    error: (p) => {
-      for (const { source, before, after } of p.junctions ?? []) {
-        if (source && !httpsLink(source)) return "Bruk en https-lenke som kilde";
-        for (const layout of [before, after])
-          if (layout && layout.form !== "interchange" && (layout.arms.length < 2 || layout.arms.some((arm) => !arm.lanes.length))) return "Et kryss trenger minst to armer, hver med felt";
-      }
-      return undefined;
-    },
+  mapDrawing: {
+    label: "Karttegning",
+    keys: ["mapDrawing"],
+    show: (p) => drawingSummary(p.mapDrawing),
+    change: (before, after) => drawingChange(before.mapDrawing, after.mapDrawing) || "Rekkefølgen",
+    error: (p) => (p.mapDrawing?.source && !httpsLink(p.mapDrawing.source) ? "Bruk en https-lenke som kilde" : undefined),
   },
   images: {
     label: "Bilder",
@@ -538,7 +531,7 @@ export function finalize(project: Project): Project {
       ? finalEstimates(project.yearEstimates, (value) => !value)
       : undefined,
     crossSections: finalSections(project.crossSections),
-    junctions: finalJunctions(project.junctions),
+    mapDrawing: project.mapDrawing && cleanDrawing(withSections(project.mapDrawing, finalSections(project.crossSections))),
   };
 }
 
@@ -548,15 +541,9 @@ function finalSections(sections: CrossSection[] | undefined) {
   return kept.length ? kept : undefined;
 }
 
-/** Junctions as saved, as the sections are. */
-function finalJunctions(junctions: Junction[] | undefined) {
-  const kept = (junctions ?? []).map(cleanJunction).filter(hasJunctionLayout);
-  return kept.length ? kept : undefined;
-}
-
 const same = (a: Project, b: Project, id: FieldId) =>
   fields[id].keys.every(
-    (key) => JSON.stringify(a[key]) === JSON.stringify(b[key]),
+    (key) => a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]),
   );
 
 export function changedFields(draft: Project, original: Project) {

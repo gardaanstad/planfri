@@ -18,7 +18,7 @@ import { api, HttpError, json } from "@/app/lib/server/http";
 const bodySchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("update"),
-    raw: z.string().max(100_000),
+    raw: z.string().max(500_000),
     note: z.string().trim().max(500).optional(),
     drawing: z
       .object({

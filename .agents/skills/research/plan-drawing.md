@@ -13,7 +13,9 @@ maps among its figures. Download nothing yourself and don't Read big PDFs:
    it places itself: go to 4.
 3. Else give `control`: three or four spots on it, spread out, each paired
    with where it is: a station or church by name (`place`), an `address`,
-   a `point` (`[lat, lng]` a source gives), or the same spot on a `map`
+   a `point` (`[lat, lng]` a source gives), the plan's own grid where you can
+   read its numbers (`"ntm10": [94700, 1590800]`, east and north; `utm32`,
+   `utm33` …), or the same spot on a `map`
    picture (`map`, `px`). Names are rough (a
    few hundred metres); that is enough when you also give `match`: an ink
    on the drawing that shows what OpenStreetMap has (`rail` for today's

@@ -50,7 +50,6 @@ import { osloDay } from "../lib/consultations";
 import { projectLede } from "../lib/list-project";
 import { type KeptEdit, keepEdit, takeEdit } from "../lib/kept-edits";
 import { openProject } from "../lib/project-overlay";
-import { applyChanges } from "../lib/suggestions";
 import {
   budgetDrift,
   budgetDriftText,
@@ -120,7 +119,7 @@ const ImagePicker = dynamic(() => import("./image-picker"));
 // project doesn't need it.
 const editPart = lazyPart(() => import("./project-edit"));
 const EditBar = editPart.component((edit) => edit.EditBar);
-// A street's sections and intersections: only projects that have them load the drawings.
+// A street's sections and map drawing: only projects that have them load the drawings.
 const ProjectStreet = dynamic(() => import("./project-street"), { ssr: false });
 // Loaded once opened: it brings the review's diffs with it.
 const ProjectHistory = dynamic(() => import("./project-history"), {
@@ -1666,7 +1665,7 @@ const emptied = {
   budgetEstimates: [],
   yearEstimates: [],
   crossSections: [],
-  junctions: [],
+  mapDrawing: { roads: [] },
 } satisfies Partial<Project>;
 
 /** What a member's changes take away from the project as it was. */
@@ -2015,7 +2014,7 @@ function ProjectPost({
       if (canModerate) {
         await onUpdate(
           // Over the project as it is now: what others saved meanwhile stays.
-          (current) => applyChanges(current, changes, { trusted: true }),
+          (current) => editCode.applyChanges(current, changes, { trusted: true }),
           "partOf" in changes || "sections" in changes,
         );
         stopEditing();
@@ -2516,7 +2515,7 @@ function ProjectPost({
                   {whole && <>
                   <ProjectIntro project={project} record={record} />
                   {record && <ConsultationNotice project={record} />}
-                  {record?.crossSections?.length || record?.junctions?.length ? <ProjectStreet project={record} /> : null}
+                  {record?.crossSections?.length || record?.mapDrawing ? <ProjectStreet project={record} /> : null}
                   <ProjectRelations project={project} />
                   {/* Members fill in what's missing from here; moderators
                       edit from the menu. */}

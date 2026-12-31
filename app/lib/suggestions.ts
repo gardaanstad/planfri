@@ -1,3 +1,4 @@
+import { cleanDrawing, withSections } from "./map-drawing/model";
 import { sentencesOf } from "./sentences";
 import {
   centroid,
@@ -38,7 +39,7 @@ export const correctionKeys = [
   "budgetEstimates",
   "yearEstimates",
   "crossSections",
-  "junctions",
+  "mapDrawing",
   "website",
   "geometry",
   "geometryType",
@@ -263,8 +264,8 @@ export function applyChanges(
     next.yearEstimates = undefined;
   if ("crossSections" in changes && !changes.crossSections?.length)
     next.crossSections = undefined;
-  if ("junctions" in changes && !changes.junctions?.length)
-    next.junctions = undefined;
+  // Its roads that follow a section do so whichever of the two was changed.
+  if (next.mapDrawing) next.mapDrawing = cleanDrawing(withSections(next.mapDrawing, next.crossSections));
   if ("descriptionSource" in changes)
     next.descriptionSource = changes.descriptionSource || undefined;
   if ("nowAt" in changes) next.nowAt = changes.nowAt || undefined;

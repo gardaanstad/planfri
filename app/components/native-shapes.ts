@@ -43,6 +43,12 @@ export function isAlongExisting(project: Pick<ListProject, "title" | "categories
   return line.is !== "other" && !/(^|\s)fv\b/i.test(project.title) && /(gate|gata|veien|vegen)\b/i.test(project.title);
 }
 
+/** Whether a project's a road or a street that's there, or the tramway in one, outlined on the map: close in it's that street that's outlined, as wide as it is (`tracing` in lib/street-replaced.ts). */
+export const isOnStreet = (project: Pick<ListProject, "title" | "categories" | "status">) => {
+  const line = lineOf(project);
+  return project.status !== "proposed" && (line.is === "road" || (line.is === "rail" && line.mode === "tram")) && isAlongExisting(project);
+};
+
 /** How much firmer an outline is than a finished project's: what's being built is what the map is about. */
 const weight: Record<Status, number> = { proposed: 0.85, planned: 1.15, construction: 1.55, completed: 1 };
 /** Open or under the pointer. */

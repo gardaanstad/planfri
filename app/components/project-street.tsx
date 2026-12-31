@@ -1,34 +1,38 @@
 /**
  * A street project's street on its page, under its description: its
- * cross-sections ("Gatesnitt") and its intersections ("Kryss"), each drawn
- * as today and as planned, one choice between the two for both; the ones to
- * choose between where it has several, where they're from, and "Vis i
- * kartet", which brings the map in close over the one shown. While they
+ * cross-sections ("Gatesnitt"), each drawn as today and as planned, and the
+ * places its map drawing has, from above ("Sett ovenfra"), the same two
+ * ways; the ones to choose between where it has several, where they're
+ * from, and "Vis i kartet", which brings the map in close over the one
+ * shown. While they
  * show, the map lays the street out as chosen here (lib/street-view.ts),
  * and the address says what's chosen.
  */
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowUpRight, Map as MapIcon } from "lucide-react";
 import type { Point, Project } from "../lib/data";
 import { formatDay } from "../lib/consultations";
-import { interchangeReach } from "../lib/interchange-geometry";
 import { hasLevels } from "../lib/street-levels";
+import { type MapDrawing, viewBox } from "../lib/map-drawing/model";
+import { drawingCaption, viewsOf } from "../lib/map-drawing/views";
 import { sourceHost } from "../lib/drift";
-import { type Junction, hasJunctionLayout, junctionSummary } from "../lib/junction";
-import { type CrossSection, hasLayout, layoutCaption, layoutOf, sectionLetter } from "../lib/street";
+import { type CrossSection, hasLayout, layoutCaption, layoutOf, sectionLetter, unbroken } from "../lib/street";
 import { mobileQuery, reducedMotion } from "../lib/media";
 import { type SectionSide, chooseStreet, setOpenStreet, showOnMap, useMarkPressed, useStreetChoice } from "../lib/street-view";
 import { cx } from "../lib/cn";
 import { distinct, groundLine, sectionStretches } from "../lib/street-line";
-import { hostLink, longest, textButton, textRoom } from "../lib/ui";
-import { JunctionView } from "./junction-view";
+import { hostLink, longest, segmentedHeadLine, textButton, textRoom } from "../lib/ui";
 import LongProfile, { lengthText } from "./long-profile";
 import { SegmentedChoice } from "./segmented-choice";
-import { CrossSectionView, sideNames } from "./street-section";
+import { CrossSectionView, SideChoice, sideNames } from "./street-section";
 
-const nothing: { sections: CrossSection[]; junctions: Junction[] } = { sections: [], junctions: [] };
+/** Loaded as it comes near: it draws streets, and lays out plans. */
+const StreetPicture = dynamic(() => import("./street-picture"), { ssr: false });
 
-/** A project's sections or intersections to choose between, by their marks, each named in a tooltip. */
+const nothing: { sections: CrossSection[]; drawing: undefined } = { sections: [], drawing: undefined };
+
+/** A project's sections to choose between, by their marks, each named in a tooltip. */
 export function PartChoice({ label, names, mark, current, onChange }: { label: string; names: readonly (string | undefined)[]; mark: (index: number) => string; current: number; onChange: (index: number) => void }) {
   return (
     <div className="-m-0.5 max-w-3/5 shrink-0 overflow-x-auto p-0.5 [scrollbar-width:none]">
@@ -42,7 +46,6 @@ export function PartChoice({ label, names, mark, current, onChange }: { label: s
     </div>
   );
 }
-const number = (index: number) => String(index + 1);
 
 /** Under a heading: the ones to choose between, and the chosen one's name, or a lone one's with its mark, and how long a stretch it's of. */
 function PartLine({ label, names, mark, current, length, onChange = () => {} }: { label: string; names: readonly (string | undefined)[]; mark: (index: number) => string; current: number; length?: string; onChange?: (index: number) => void }) {
@@ -59,12 +62,18 @@ function PartLine({ label, names, mark, current, length, onChange = () => {} }: 
   );
 }
 
+/** The map comes in over a place; on a phone the sheet steps down to half the screen, and the drawing under its header is what's left to see. */
+function bringOnMap(from: Element, at: Point[]) {
+  if (window.matchMedia(mobileQuery).matches) from.closest("[data-street-part]")?.querySelector("[data-section-drawing], [data-from-above]")?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  showOnMap(at);
+}
+
 /** Where a drawing is from, and a way to it on the map. */
-function PartFoot({ what, osm, nvdb, source, at }: { what: string; osm?: string; /** Today's widths are Statens vegvesen's measurements. */ nvdb?: boolean; source?: string; /** What of the map shows it: a place, or the corners of a big one. */ at?: Point[] }) {
+function PartFoot({ what, osm, nvdb, planned = false, source, at }: { what: string; osm?: string; /** What's read off OpenStreetMap is the plan, not today's. */ planned?: boolean; /** Today's widths are Statens vegvesen's measurements. */ nvdb?: boolean; source?: string; /** What of the map shows it: a place, or the corners of a big one. */ at?: Point[] }) {
   return (
     <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
       <p className="flex flex-wrap items-center gap-x-3 text-xs leading-5 text-muted">
-        {osm && <span>I dag etter OpenStreetMap{nvdb && " og NVDB (Statens vegvesen)"}, {formatDay(osm)}</span>}
+        {osm && <span>{planned ? "Etter" : "I dag etter"} OpenStreetMap{nvdb && " og NVDB (Statens vegvesen)"}, {formatDay(osm)}</span>}
         {source && (
           <a className={hostLink} href={source} target="_blank" rel="noreferrer">
             {what} fra {sourceHost(source)}
@@ -76,11 +85,7 @@ function PartFoot({ what, osm, nvdb, source, at }: { what: string; osm?: string;
         <button
           type="button"
           className={cx(textButton, "-mr-2 ml-auto gap-1.5")}
-          onClick={(event) => {
-            // On a phone the sheet steps down to half the screen: the drawing under its header is what's left to see.
-            if (window.matchMedia(mobileQuery).matches) event.currentTarget.closest("[data-street-part]")?.querySelector("[data-section-drawing], [data-junction-drawing]")?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
-            showOnMap(at);
-          }}
+          onClick={(event) => bringOnMap(event.currentTarget, at)}
           data-show-on-map
         >
           <MapIcon size={16} aria-hidden="true" />
@@ -89,18 +94,6 @@ function PartFoot({ what, osm, nvdb, source, at }: { what: string; osm?: string;
       )}
     </div>
   );
-}
-
-/** An interchange's corners; a street corner's middle alone. */
-export function cornersOf({ at, before, after }: Junction): Point[] {
-  const shown = [before, after].flatMap((layout) => (layout?.form === "interchange" ? [interchangeReach(layout)] : []));
-  if (!shown.length) return [at];
-  const reach = Math.max(...shown);
-  const [north, east] = [reach / 111_320, reach / (111_320 * Math.cos((at[0] * Math.PI) / 180))];
-  return [
-    [at[0] - north, at[1] - east],
-    [at[0] + north, at[1] + east],
-  ];
 }
 
 const Part = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -123,22 +116,82 @@ const PartHeading = ({ name, lone }: { name: string; lone?: SectionSide }) => (
   </>
 );
 
+/** Whether something has come near what's seen of what it scrolls in; it stays so. */
+function useNear(ref: RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || near) return;
+    let root = element.parentElement;
+    while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), { root: root === document.body || root === document.documentElement ? null : root, rootMargin: "400px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, near]);
+  return near;
+}
+
+/** Its map drawing's places from above, one at a time. */
+function FromAbove({ project, drawing, line, sections, side, onSide }: { project: Project; drawing: MapDrawing; line: Point[]; sections: CrossSection[]; side: SectionSide; onSide: (side: SectionSide) => void }) {
+  const views = useMemo(() => viewsOf(drawing), [drawing]);
+  const [chosen, setChosen] = useState(0);
+  const view = views[Math.min(chosen, views.length - 1)];
+  const frame = useRef<HTMLDivElement>(null);
+  const near = useNear(frame);
+  /** The one there was no picture of to be had; another may have come better. */
+  const [none, setNone] = useState<string>();
+  const { title, status } = project;
+  const plan = useMemo(() => ({ title, status, line, sections, drawing }), [title, status, line, sections, drawing]);
+  const at = view && viewBox(view);
+  return (
+    <Part label="Sett ovenfra">
+      <div className={segmentedHeadLine}>
+        <PartHeading name="Sett ovenfra" />
+        <SideChoice side={side} onSide={onSide} />
+      </div>
+      {views.length > 1 ? (
+        <div className="-mx-0.5 mt-2 overflow-x-auto p-0.5 [scrollbar-width:none]" data-view-choice>
+          <SegmentedChoice label="Sted" options={views.map(({ name }, i) => ({ value: i, text: name }))} value={chosen} onChange={setChosen} className="whitespace-nowrap" />
+        </div>
+      ) : (
+        view?.name && <p className="mt-2 text-sm leading-5 text-ink-soft">{view.name}</p>
+      )}
+      <p className="mt-2 text-sm leading-5 text-muted" data-drawing-summary>
+        {unbroken(drawingCaption(drawing))}
+      </p>
+      {view && none !== view.id && (
+        <div ref={frame} className="mt-2.5 aspect-4/3 w-full scroll-mt-4 rounded-xl bg-surface-subtle md:aspect-3/2" data-from-above>
+          {near && (
+            <StreetPicture
+              place={view}
+              name={view.name}
+              after={plan}
+              side={side}
+              label={`${view.name ?? title} sett ovenfra, ${side === "after" ? "som planlagt" : "i dag"}. Vis i kartet`}
+              onPress={() => frame.current && bringOnMap(frame.current, viewBox(view))}
+              onNone={() => setNone(view.id)}
+            />
+          )}
+        </div>
+      )}
+      <PartFoot what="Tegning" osm={drawing.osm} planned source={drawing.source} at={at} />
+    </Part>
+  );
+}
+
 export default function ProjectStreet({ project }: { project: Project }) {
   const sections = useMemo(() => (project.crossSections ?? nothing.sections).filter(hasLayout), [project.crossSections]);
-  const junctions = useMemo(() => (project.junctions ?? nothing.junctions).filter(hasJunctionLayout), [project.junctions]);
+  const drawing = project.mapDrawing;
   const choice = useStreetChoice(project.id);
-  const [atSection, atJunction] = [choice.section ?? 0, choice.junction ?? 0];
+  const atSection = choice.section ?? 0;
   const setAtSection = (index: number) => chooseStreet(project.id, { section: index });
-  const setAtJunction = (index: number) => chooseStreet(project.id, { junction: index });
   const setSide = (next: SectionSide) => chooseStreet(project.id, { side: next === "before" ? next : undefined });
   const section: CrossSection | undefined = sections[Math.min(atSection, sections.length - 1)];
-  const junction: Junction | undefined = junctions[Math.min(atJunction, junctions.length - 1)];
   const layouts = useMemo(() => section && { before: layoutOf(section, "before"), after: layoutOf(section, "after") }, [section]);
   // What each says of itself, for the drawing to stay put as another's chosen.
   const sectionCaptions = useMemo(() => sections.flatMap((one) => (["before", "after"] as const).map((side) => layoutOf(one, side)).map((layout) => layout && layoutCaption(layout))), [sections]);
-  const junctionCaptions = useMemo(() => junctions.flatMap(({ before, after }) => [before, after].map((layout) => layout && junctionSummary(layout))), [junctions]);
   // One choice for the whole street, as the map shows it: planned, unless nothing is.
-  const planned = sections.some((one) => layoutOf(one, "after")) || junctions.some((one) => one.after);
+  const planned = Boolean(drawing) || sections.some((one) => layoutOf(one, "after"));
   const side: SectionSide = planned ? (choice.side ?? "after") : "before";
   const line = useMemo(() => (project.geometryType === "line" ? project.geometry : []), [project.geometryType, project.geometry]);
   const current = section ? sections.indexOf(section) : 0;
@@ -147,18 +200,16 @@ export default function ProjectStreet({ project }: { project: Project }) {
   const stretch = useMemo(() => (profiled ? sectionStretches(groundLine(distinct(line)), sections).find((one) => one.section === section) : undefined), [profiled, line, sections, section]);
 
   // The map follows: the street as planned, or as it is.
-  const shown = junction ? junctions.indexOf(junction) : 0;
-  useEffect(() => setOpenStreet(project.id, { title: project.title, line, sections, current, junctions, junction: shown, side }), [project.id, project.title, line, sections, current, junctions, shown, side]);
+  useEffect(() => setOpenStreet(project.id, { title: project.title, line, sections, current, drawing, side }), [project.id, project.title, line, sections, current, drawing, side]);
   useEffect(() => () => setOpenStreet(project.id, nothing), [project.id]);
 
-  // Pressed on the map, a section or an intersection shows here too.
+  // Pressed on the map, a section shows here too.
   const page = useRef<HTMLDivElement>(null);
   useMarkPressed(project.id, ({ kind, id }) => {
-    const at = (kind === "section" ? sections : kind === "junction" ? junctions : []).findIndex((one) => one.id === id);
+    const at = kind === "section" ? sections.findIndex((one) => one.id === id) : -1;
     if (at < 0) return;
-    if (kind === "section") setAtSection(at);
-    else setAtJunction(at);
-    page.current?.querySelector(`[data-street-part="${kind === "section" ? "Gatesnitt" : "Kryss"}"]`)?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+    setAtSection(at);
+    page.current?.querySelector('[data-street-part="Gatesnitt"]')?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   });
 
   return (
@@ -188,21 +239,7 @@ export default function ProjectStreet({ project }: { project: Project }) {
           <PartFoot what="Snitt" osm={section.osm} nvdb={section.nvdb} source={section.source} at={line.length > 1 && section.at ? [section.at] : undefined} />
         </Part>
       )}
-      {junction && (
-        <Part label="Kryss">
-          <JunctionView
-            id={junction.id}
-            heading={<PartHeading name="Kryss" lone={loneSide(junction.before, junction.after)} />}
-            captions={junctionCaptions}
-            under={<PartLine label="Kryss" names={junctions.map(({ name }) => name)} mark={number} current={shown} onChange={setAtJunction} />}
-            before={junction.before}
-            after={junction.after}
-            side={side}
-            onSide={setSide}
-          />
-          <PartFoot what="Tegning" osm={junction.osm} source={junction.source} at={cornersOf(junction)} />
-        </Part>
-      )}
+      {drawing && <FromAbove project={project} drawing={drawing} line={line} sections={sections} side={side} onSide={setSide} />}
     </div>
   );
 }

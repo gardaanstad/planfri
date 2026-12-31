@@ -6,23 +6,25 @@
  * temporary road round the works does. Streets that only cross it stay, and
  * those it takes go on past its ends. Pure, as street-geometry.ts is.
  */
-import type { Point } from "./data";
-import { roadEdges } from "./interchange-geometry";
-import type { Junction } from "./junction";
-import { type CrossSection, layoutOf } from "./street";
-import { type StreetLine, groundReach, isCrossing, planStretches } from "./street-geometry";
+import type { Point, Status } from "./data";
+import { type DrawnRoad, type MapDrawing, hasElements, isFastRoad, liesOver, placesIn } from "./map-drawing/model";
+import { type LaidStrips, edgesOf } from "./map-drawing/lines";
+import { sharedGround } from "./map-drawing/over-sections";
+import { type Placed, meets } from "./map-drawing/shapes";
+import type { CrossSection, Lane } from "./street";
+import { parts } from "./street-draw";
+import { type StreetLine, holds, isCrossing } from "./street-geometry";
 import { type GoneRoad, hasNumber, onPlan } from "./street-gone";
-import { type GroundLine, type Stretch, distinct, groundLine, lengthOf, metresPerWorld, nearest, placeAt, pointOf, worldOf } from "./street-line";
+import { groundReach } from "./street-joint";
+import { type GroundLine, type Nearest, type Stretch, type W, bridged, distinct, groundLine, lengthOf, nearest, placeAt, pointOf, stretchesWhere } from "./street-line";
 
-/** A planned layout as it's laid: its line, how far to each side of it its ground reaches (none where it's all in a tunnel), whether it has paths of its own, and what of today's it's instead of: the road the project is about, or an interchange's roads. */
-export type Laying = { line: readonly Point[]; reach?: readonly [left: number, right: number]; paths: boolean; road?: RoadName; interchange?: boolean };
+/** A planned layout as it's laid: its line, how far to each side of it its ground reaches (none where it's all in a tunnel), whether it has paths of its own, and what of today's it's instead of: the road the project is about. */
+export type Laying = { line: readonly Point[]; reach?: readonly [left: number, right: number]; paths: boolean; road?: RoadName; /** Today's streets, by their ways, it says are gone. */ gone?: readonly number[]; /** One of a project's drawn roads, to join the streets of its tiles. */ drawn?: { road: DrawnRoad; status?: Status; strips?: LaidStrips }; /** What else of its map drawing lies in the tiles: today's paths and trees give way to its areas. */ elements?: readonly Placed[]; /** How the project stands, whose colour what it draws is outlined in. */ status?: Status; /** Nothing's laid: the project's about the street that's there, which is outlined where it runs along the line. */ traced?: RoadName };
 export type RoadName = { number?: string; title: string };
 
 /** How far off the plan the project's own road is taken, by its number and by its name, in metres. */
 const numbered = 260;
 const named = 60;
-/** How far off a planned interchange's roads today's are. */
-const interchanged = 45;
 /** How far past the plan's edge a sidewalk along it is today's. */
 const beside = 6;
 const step = 4;
@@ -40,70 +42,191 @@ export function isRoad({ tags }: Pick<StreetLine, "tags">, { number, title }: Ro
   return tags.name && title.includes(` ${folded(tags.name)} `) ? "name" : undefined;
 }
 
-/** What a project's plan lays: each section's layout along its stretch, and an interchange's roads. */
+/** What a project's plan lays: each section's layout along its stretch, but where a drawn road takes its place, and what's drawn. */
 export function layings({
   title = "",
+  status,
   line,
+  drawing,
   sections,
-  junctions,
 }: {
   title?: string;
+  status?: Status;
+  drawing?: MapDrawing;
   line: readonly Point[];
   sections: readonly Pick<CrossSection, "at" | "from" | "bearing" | "after" | "afterDecks">[];
-  junctions: readonly Pick<Junction, "at" | "after">[];
 }): Laying[] {
   const road = roadOf(title);
+  const { stretches, roads: drawn, joins, inTiles } = sharedGround(line, sections, drawing);
+  const walked = (lanes: readonly Lane[]) => lanes.some(({ kind }) => kind === "walk" || kind === "cycleway" || kind === "plaza");
+  const roads = [...drawn.map((road) => ({ road })), ...joins];
+  // The road it's about goes from beside where it's drawn: the rest of it is as it is till it's drawn too.
+  const main = roads.some(({ road: { kind } }) => kind === "motorway" || kind === "main") ? /^(motorway|main)$/ : /^(street|access)$/;
   return [
-    ...planStretches(line, sections).map(({ section, line }): Laying => {
-      const layout = layoutOf(section, "after")!;
-      return { line, reach: groundReach(layout), paths: layout.lanes.some(({ kind }) => kind === "walk" || kind === "cycleway" || kind === "plaza"), road };
+    // From corner to corner of what's drawn: those it takes away lie somewhere there.
+    ...(drawing?.gone?.length && (hasElements(drawing) || line.length > 1) ? [{ line: cornersOf(hasElements(drawing) ? placesIn(drawing) : line), paths: false, gone: drawing.gone.map(({ way }) => way) }] : []),
+    ...(inTiles.length ? [{ line: boxOf(inTiles), paths: false, elements: inTiles, ...(status && { status }) }] : []),
+    ...stretches.flatMap(({ layout, line, taken }): Laying[] => {
+      const laid = { reach: groundReach(layout), paths: walked(layout.lanes), road };
+      if (!taken.length) return [{ line, ...laid }];
+      const ground = groundLine(distinct(line));
+      return parts(ground, taken.map(({ from, to }): Stretch => [from, to])).map(({ points }) => ({ line: points.map(pointOf), ...laid }));
     }),
-    ...junctions.flatMap(({ at, after }) =>
-      (after?.form === "interchange" ? (after.roads ?? []) : []).flatMap((one): Laying[] => {
-        if (one.line.length < 2 || !one.lanes.length) return [];
-        const [[x, y], perMetre] = [worldOf(at), 1 / metresPerWorld(at[0])];
-        return [
-          {
-            line: one.line.map(([east, north]) => pointOf([x + east * perMetre, y - north * perMetre])),
-            ...(one.level === 0 && !one.tunnel && { reach: roadEdges(one) }),
-            paths: false,
-            interchange: true,
-          },
-        ];
-      }),
-    ),
+    ...roads.map(({ road: one, strips }: (typeof joins)[number] | { road: DrawnRoad; strips?: undefined }): Laying => ({
+      line: one.line,
+      ...(one.level === 0 && !one.tunnel && { reach: strips ? edgesOf(one.lanes, strips.centre) : edgesOf(one.lanes) }),
+      paths: one.kind === "path" || walked(one.lanes),
+      ...(main.test(one.kind) && { road }),
+      drawn: { road: one, ...(status && { status }), ...(strips && { strips }) },
+    })),
   ];
 }
+/** What a project on a street that's there has on the map, where no plan of it is told: that street outlined, as wide as it is. */
+export const tracing = ({ title, status, line }: { title: string; status: Status; line: readonly Point[] }): Laying => ({ line, paths: false, status, traced: roadOf(title) });
+
+/** From one corner of the ground round some places to the other. */
+function cornersOf(places: readonly Point[]): Point[] {
+  const [lats, lngs] = [places.map(([lat]) => lat), places.map(([, lng]) => lng)];
+  return [[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]];
+}
+const boxOf = (all: readonly Placed[]) => cornersOf(all.flatMap(({ box: [west, north, east, south] }) => [pointOf([west, north]), pointOf([east, south])]));
 /** The roads these plans take the place of, by their numbers. */
 export const goneRoads = (plans: readonly Laying[]): GoneRoad[] =>
-  laid(plans).flatMap(({ road, ground }) => (road?.number ? [{ number: road.number, line: ground.points, from: onPlan * ground.perMetre, to: numbered * ground.perMetre }] : []));
-const big = /^(motorway|trunk)(_link)?$|_link$/;
+  laid(plans.filter(({ road }) => road?.number)).flatMap(({ road, ground }) => (road?.number ? [{ number: road.number, line: ground.points, from: onPlan * ground.perMetre, to: numbered * ground.perMetre }] : []));
 
-type Laid = Laying & { ground: GroundLine; box: [number, number, number, number] };
+type Extent = [west: number, north: number, east: number, south: number];
+/** `box`: all it may take anything from; `tight`: where it lies itself. */
+type Laid = Laying & { ground: GroundLine; box: Extent; tight: Extent };
 /** Layouts ready to be asked about many ways. */
 export const laid = (plans: readonly Laying[]): Laid[] =>
   plans.flatMap((plan) => {
     const points = distinct(plan.line);
     if (points.length < 2) return [];
     const ground = groundLine(points);
-    const pad = numbered * ground.perMetre;
+    // One that takes no road's place by its name reaches no further than it's laid.
+    const own = beside + (plan.traced ? alongTrace.named : Math.max(...(plan.reach ?? [0]).map(Math.abs)));
     const [xs, ys] = [ground.points.map(([x]) => x), ground.points.map(([, y]) => y)];
-    return [{ ...plan, ground, box: [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad] as Laid["box"] }];
+    const extent = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const grown = (metres: number) => extent.map((edge, i) => edge + (i < 2 ? -1 : 1) * metres * ground.perMetre) as Extent;
+    return [{ ...plan, ground, tight: grown(own), box: grown(plan.road || plan.gone ? numbered : own) }];
   });
+
+type PlacedArea = Extract<Placed, { ring: W[] }>;
+/** Whether a drawn area takes the place of a way where it lies in it: a square of the paths there, a house and water of every street on the ground too. */
+const takesPath = (one: Placed, line: StreetLine): one is PlacedArea =>
+  "area" in one && one.level === 0 && line.layer === 0 && !line.tunnel && (one.area.surface === "building" || one.area.surface === "water" || (!line.road && !liesOver(one.area))) && meets(one.box, line.extent);
+/** What takes the place of today's trees where they stand: all but what's green already. */
+export const clears = (one: Placed): one is PlacedArea => "area" in one && one.level === 0 && one.area.surface !== "grass" && one.area.surface !== "planting" && one.area.surface !== "gravel";
+
+/** How much of a house a plan covers for it to go, how many places across it are asked, and how far apart along a road, in metres. */
+const [razedBy, asked, apart] = [0.25, 10, 2];
+/** How far past its edges the grass along a drawn fast road reaches, in metres (street-geometry.ts). */
+const grass = 5;
+/**
+ * Whether today's house goes for a plan: a quarter of it lies under what's
+ * laid or drawn on the ground, or a road's middle runs through it. All of
+ * it, then: no corner of one is left standing by the road. One that's less
+ * in the way stays, as a line drawn a metre or two off takes no row of
+ * houses down, and the ground goes in under its wall as today's does.
+ */
+export function razes(house: { box: Extent; rings: readonly (readonly W[])[] }, plans: readonly Laid[]): boolean {
+  const [outer, ...holes] = house.rings;
+  const inside = (at: W) => holds(outer, at) && !holes.some((hole) => holds(hole, at));
+  const over = plans.flatMap(({ ground, reach, tight, drawn, elements }) => {
+    if (!meets(house.box, tight)) return [];
+    if (elements) return elements.flatMap((one) => ("area" in one && one.level === 0 && meets(one.box, house.box) ? [{ covers: (at: W) => holds(one.ring, at), middle: false }] : []));
+    if (!reach || !ground) return [];
+    const past = drawn && drawn.road.kind !== "path" && isFastRoad(drawn.road) ? grass : 0;
+    const middle = (drawn?.road.kind ?? "street") !== "path" && ground.points.some((point, i) => {
+      if (!i) return false;
+      const last = ground.points[i - 1];
+      if (Math.max(last[0], point[0]) < house.box[0] || Math.min(last[0], point[0]) > house.box[2] || Math.max(last[1], point[1]) < house.box[1] || Math.min(last[1], point[1]) > house.box[3]) return false;
+      const count = Math.ceil((ground.at[i] - ground.at[i - 1]) / apart);
+      return Array.from({ length: count + 1 }, (_, k): W => [last[0] + ((point[0] - last[0]) * k) / count, last[1] + ((point[1] - last[1]) * k) / count]).some(inside);
+    });
+    return [{ covers: (at: W) => { const { offset, beyond } = nearest(ground, at); return !beyond && offset > reach[0] - past && offset < reach[1] + past; }, middle }];
+  });
+  if (!over.length) return false;
+  if (over.some(({ middle }) => middle)) return true;
+  const [west, north, east, south] = house.box;
+  let [all, covered] = [0, 0];
+  for (let i = 0; i < asked; i++)
+    for (let k = 0; k < asked; k++) {
+      const at: W = [west + ((i + 0.5) / asked) * (east - west), north + ((k + 0.5) / asked) * (south - north)];
+      if (!inside(at)) continue;
+      all++;
+      if (over.some(({ covers }) => covers(at))) covered++;
+    }
+  return all > 0 && covered >= all * razedBy;
+}
+
+/** How far off a traced line a street is still the one it's of: any street, one its title names, and how far past the street's edges what runs along it is its sidewalk or cycleway, in metres. The shortest stretch of it. */
+const alongTrace = { any: 9, named: 26, beside: 3.4, least: 12 };
+const widthOf = ({ lanes }: StreetLine) => lanes.reduce((sum, { width }) => sum + width, 0);
+/** How much of one way another runs with it (the cosine between them) to be along it. */
+const alike = 0.92;
+/**
+ * The stretches of today's ways that are the street a project is about
+ * (`tracing`): the streets along its line, and what's walked and cycled on
+ * beside them; roads in tunnels too, which the project may be of instead.
+ */
+export function tracedOn(lines: readonly StreetLine[], { ground, traced, tight }: Laid): Map<StreetLine, Stretch[]> {
+  const out = new Map<StreetLine, Stretch[]>();
+  if (!traced) return out;
+  const near = lines.filter((line) => !line.tags.railway && !isCrossing(line) && line.lanes.length > 0 && meets(line.extent, tight));
+  const where = (line: StreetLine, so: (at: W, dir: W) => boolean) => {
+    const found = bridged(stretchesWhere(lengthOf(line), step, 0.3, (at) => { const spot = placeAt(line, at); return so(spot.at, spot.dir); }), scrap).filter(([from, to]) => to - from > Math.min(alongTrace.least, lengthOf(line) * 0.8));
+    if (found.length) out.set(line, found);
+  };
+  const along = (foot: Nearest, dir: W) => foot.beyond <= 0 && Math.abs(foot.dir[0] * dir[0] + foot.dir[1] * dir[1]) > alike;
+  // One it names is it, however the line's drawn.
+  const isStreet = (line: StreetLine) => (line.road && !line.minor) || line.tags.highway === "pedestrian";
+  const roads = near.filter(isStreet);
+  for (const line of roads) {
+    const most = isRoad(line, traced) ? alongTrace.named : alongTrace.any;
+    where(line, (at, dir) => { const foot = nearest(ground, at); return foot.distance < most && along(foot, dir); });
+  }
+  const streets = [...out.keys()].filter((line) => !line.tunnel);
+  for (const line of near) {
+    if (line.road || isStreet(line) || line.tunnel) continue;
+    const half = widthOf(line) / 2;
+    where(line, (at, dir) =>
+      streets.some((street) => {
+        const foot = nearest(street, at);
+        const past = half + alongTrace.beside;
+        return along(foot, dir) && foot.offset > -street.centre - past && foot.offset < widthOf(street) - street.centre + past && out.get(street)!.some(([from, to]) => foot.along > from - 2 && foot.along < to + 2);
+      }),
+    );
+  }
+  return out;
+}
 
 /** The stretches of a way that plans take the place of. */
 export function replacedOn(line: StreetLine, plans: readonly Laid[]): Stretch[] {
-  if (isCrossing(line) || line.tags.railway) return [];
-  const near = plans.filter(({ box }) => line.points.some(([x, y]) => x > box[0] && x < box[2] && y > box[1] && y < box[3]));
-  if (!near.length) return [];
-  const about = near.map(({ road }) => road && line.road && isRoad(line, road));
+  if (plans.some(({ gone }) => gone?.includes(line.id))) return [[0, lengthOf(line)]];
+  if (line.tags.railway) return [];
+  const areas = plans.flatMap(({ elements, tight }) => (elements && meets(line.extent, tight) ? elements.flatMap((one) => (takesPath(one, line) ? [one] : [])) : []));
+  const inAreas = areas.length ? stretchesWhere(lengthOf(line), 2, 0.1, (at) => areas.some(({ ring }) => holds(ring, placeAt(line, at).at))) : [];
+  if (isCrossing(line)) return inAreas;
+  // A drawing's roads are all about the same one: asked once.
+  const known = new Map<RoadName, ReturnType<typeof isRoad>>();
+  const aboutOf = (road: RoadName) => {
+    if (!known.has(road)) known.set(road, isRoad(line, road));
+    return known.get(road);
+  };
+  const within = ([west, north, east, south]: Extent) => line.extent[0] < east && line.extent[2] > west && line.extent[1] < south && line.extent[3] > north;
+  // Those it could give way to by its name lie some way off; the rest lie on it.
+  const near = plans.flatMap((plan): (Laid & { about: ReturnType<typeof isRoad> })[] => {
+    const about = plan.road && line.road ? aboutOf(plan.road) : undefined;
+    return about ? (within(plan.box) ? [{ ...plan, about }] : []) : plan.reach && line.layer === 0 && within(plan.tight) ? [{ ...plan, about }] : [];
+  });
+  if (!near.length) return inAreas;
   const taken = (at: number) => {
     const spot = placeAt(line, at);
-    return near.some(({ ground, reach, paths, interchange }, i) => {
+    return near.some(({ ground, reach, paths, about }) => {
       const foot = nearest(ground, spot.at);
       if (foot.beyond > 0) return false;
-      if (about[i] && foot.distance < (about[i] === "number" ? numbered : named)) return true;
-      if (interchange && foot.distance < interchanged && big.test(line.tags.highway ?? "")) return true;
+      if (about && foot.distance < (about === "number" ? numbered : named)) return true;
       if (!reach || line.layer !== 0) return false;
       // Along it, not across it.
       if (Math.abs(foot.dir[0] * spot.dir[0] + foot.dir[1] * spot.dir[1]) < 0.88) return false;
@@ -112,37 +235,8 @@ export function replacedOn(line: StreetLine, plans: readonly Laid[]): Stretch[] 
     });
   };
   const length = lengthOf(line);
-  const count = Math.max(1, Math.ceil(length / step));
-  const out: Stretch[] = [];
-  /** Where it changes between two places along it, to a third of a metre. */
-  const turn = (from: number, to: number, first: boolean) => {
-    while (to - from > 0.3) {
-      const middle = (from + to) / 2;
-      if (taken(middle) === first) from = middle;
-      else to = middle;
-    }
-    return (from + to) / 2;
-  };
-  let before = taken(0);
-  let start = 0;
-  for (let k = 1; k <= count; k++) {
-    const [last, at] = [(length * (k - 1)) / count, (length * k) / count];
-    const now = taken(at);
-    if (now !== before) {
-      const where = turn(last, at, before);
-      if (now) start = where;
-      else out.push([start, where]);
-      before = now;
-    }
-  }
-  if (before) out.push([start, length]);
   // A scrap left between two, or between one and where the way ends by it, goes too.
-  const joined: Stretch[] = [];
-  for (const [from, to] of out) {
-    const last = joined.at(-1);
-    if (last && from - last[1] < scrap) last[1] = to;
-    else joined.push([from, to]);
-  }
+  const joined = bridged([...stretchesWhere(length, step, 0.3, taken), ...inAreas], scrap);
   // Today's goes in a little under the plan's end, with no seam between them.
   return joined.filter(([from, to]) => to - from > 1).map(([from, to]) => [from && from + under, to < length ? to - under : to]);
 }

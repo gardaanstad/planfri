@@ -24,6 +24,7 @@ import type { GpuTile, TileSource, TileView } from "./tiles";
 import { repeatedFrom, sameNameGap } from "./vector/labels";
 import { pointOf } from "../map-view";
 import { metresPerWorld } from "../../lib/street-line";
+import { isTunnelName, tunnels } from "../../lib/street-look";
 
 /**
  * Something the base map's labels keep clear of, the map's groups and dots:
@@ -304,9 +305,10 @@ export class LabelLayer {
     const zoom = camera.zoom - 1;
     // Streets' names keep off the zebras drawn over the streets, close in.
     const zebras = zoom >= repeatedFrom ? (streets.drawn?.zebras(camera.zoom) ?? []) : [];
+    const unnamed = streets.drawn?.unnamed(camera.zoom) ?? [];
     const key = [
       ...view.drawn.map((tile) => `${tile.name}${tile.names === "in" ? "+" : ""}@${stepAt(tile.header, zoom)}`).sort(),
-      zebras.length ? `zebras${streets.drawn!.version}` : "",
+      zebras.length || unnamed.length ? `streets${streets.drawn!.version}` : "",
       ...[...view.pending].map(([name, above]) => `${name}<${above?.name ?? ""}`).sort(),
       tone,
       // What decides which layers show, besides the zoom.
@@ -328,7 +330,7 @@ export class LabelLayer {
     const plates = this.plates.ready(tone);
     const deep = view.drawn.filter((tile) => tile.header.placeInView);
     this.placeBaked(view, camera, placing, held, deep.length ? null : plates);
-    if (deep.length) this.placeStreets(deep, zoom, placing, held, plates, streets, zebras);
+    if (deep.length) this.placeStreets(deep, zoom, placing, held, plates, streets, zebras, unnamed);
     this.commit(placing, now, 2 ** camera.zoom);
     if (view.complete) this.shownOnce = true;
   }
@@ -457,7 +459,8 @@ export class LabelLayer {
    * as the step, the tiles or the marks change, not as the map zooms within
    * a step or pans. A street's name repeated along it takes the boxes its
    * letters do, some way from the last of the same, and lies on none of the
-   * `zebras` unless its street would have none for twice as far.
+   * `zebras` unless its street would have none for twice as far. Where a
+   * street has gone for a plan (`unnamed`), its name goes too.
    */
   private placeStreets(
     tiles: GpuTile[],
@@ -467,6 +470,7 @@ export class LabelLayer {
     plates: Plate[],
     { looks, batches }: Streets,
     zebras: ReturnType<StreetPainter["zebras"]>,
+    unnamed: ReturnType<StreetPainter["unnamed"]>,
   ) {
     // Every tile of a zoom has the same steps, but those with their streets' names repeated.
     const stepZoom = Math.max(...tiles.map(({ header }) => header.steps[stepAt(header, zoom)].zoom));
@@ -476,18 +480,30 @@ export class LabelLayer {
     const lines = new BoxGrid();
     boxLines(lines, this.lines, scale, 0, 0, frameOf(tiles, scale, 0, 0));
     for (const { x, y, box } of held.labels) grid.add([x * scale + box[0], y * scale + box[1], x * scale + box[2], y * scale + box[3]]);
-    const crossings = new BoxGrid();
-    for (const line of zebras)
+    /** Boxes as far as `metres` to each side of a line on the ground, about as often along it. */
+    const boxAlong = (grid: BoxGrid, line: readonly (readonly [number, number])[], metres: number) => {
       for (let i = 1; i < line.length; i++) {
         const [a, b] = [line[i - 1], line[i]].map(([x, y]) => [x * scale, y * scale]);
-        // About every other metre along it, half a zebra's breadth to each side.
-        const half = (2 / metresPerWorld(pointOf(line[i])[0])) * scale;
+        const half = (metres / metresPerWorld(pointOf([line[i][0], line[i][1]])[0])) * scale;
         const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / half));
         for (let k = 0; k <= steps; k++) {
           const [x, y] = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
-          crossings.add([x - half, y - half, x + half, y + half]);
+          grid.add([x - half, y - half, x + half, y + half]);
         }
       }
+    };
+    const crossings = new BoxGrid();
+    // Half a zebra's breadth.
+    for (const line of zebras) boxAlong(crossings, line, 2);
+    /** By name, where a street of it is gone. */
+    const without = new Map<string, BoxGrid>();
+    for (const { name, line } of unnamed) {
+      let grid = without.get(name);
+      if (!grid) without.set(name, (grid = new BoxGrid()));
+      // As far off as a dual carriageway's one name is from each of its ways.
+      boxAlong(grid, line, 12);
+    }
+    const open = without.get(tunnels);
     /** Names lying on a zebra, for the streets that would have none otherwise: placed last. */
     const last: (() => void)[] = [];
     /** `layer`: the style's layer it's placed in, from the top (the plates between two); `kept`: up already. */
@@ -513,6 +529,9 @@ export class LabelLayer {
       for (const [label, at] of laidOut(placed)) {
         const { name, layer, x, y, order = 0 } = header.labels[label];
         if (unseen.has(layer) || this.isNamed(name, layer)) continue;
+        const gone = layer.startsWith("highway_name") ? [without.get(name), isTunnelName(name) ? open : undefined] : [];
+        const [atX, atY] = [(key.x * header.extent + x) * unit, (key.y * header.extent + y) * unit];
+        if (gone.some((grid) => grid && !grid.free([atX, atY, atX, atY]))) continue;
         const [kind, reach] = reachOf(layer);
         entries.push({
           layer: Math.floor(order / 1e7),

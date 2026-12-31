@@ -39,8 +39,10 @@ export function useUndo<T>(value: T, put: (value: T) => void) {
   };
   const go = (way: "back" | "on") => {
     const { back, on } = steps.current;
-    const to = (way === "back" ? back : on).at(-1);
-    if (to === undefined) return;
+    const from = way === "back" ? back : on;
+    if (!from.length) return;
+    // Nothing may be what there was.
+    const to = from[from.length - 1];
     last.current = { at: 0 };
     if (way === "back") step(back.slice(0, -1), [...on, now.current]);
     else step([...back, now.current], on.slice(0, -1));

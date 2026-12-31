@@ -14,7 +14,6 @@
  */
 import { sectionLetter } from "./section-letter";
 import type { Point } from "./data";
-import type { JunctionLayout } from "./junction";
 
 export const laneKinds = [
   "walk",
@@ -108,6 +107,8 @@ export type CrossSection = {
   osm?: string;
   /** Its widths Statens vegvesen's measurements (NVDB), where they have them. */
   nvdb?: true;
+  /** The planned one's cut from the project's map drawing, across all that's drawn there (map-drawing/section-cut.ts): it's on the page alone, and what's drawn is on the map. */
+  drawn?: true;
 };
 
 /** The shares a street's width is divided into, in the order they're told. */
@@ -312,6 +313,7 @@ export function cleanSection(section: CrossSection): CrossSection {
     ...(section.from && section.at && { from: cleanPoint(section.from) }),
     ...(source && { source }),
     ...(section.osm && (section.before?.length || beforeDecks.length) && { osm: section.osm, ...(section.nvdb && { nvdb: section.nvdb }) }),
+    ...(section.drawn && (section.after?.length || afterDecks.length) && { drawn: section.drawn }),
   };
 }
 
@@ -448,15 +450,31 @@ export const lanesOff = (decks: readonly Deck[], where: "under" | "over") =>
   decks.filter(({ form }) => (form === "bridge") === (where === "over")).reduce((sum, { tubes }) => sum + tubes.flat().filter(({ kind }) => kindInfo[kind].directed).length, 0);
 
 /** The most traffic lanes side by side one way: how big a road it is, whatever else runs beside it. */
-const abreast = (lanes: readonly Lane[]) => Math.max(...(["forward", "backward"] as const).map((dir) => lanes.filter((lane) => (lane.kind === "car" || lane.kind === "bus") && lane.dir === dir).length));
+function abreast(lanes: readonly Lane[]) {
+  let most = 0;
+  let row: Lane[] = [];
+  for (const lane of lanes) {
+    // What's past a strip that's raised is another road.
+    row = kindInfo[lane.kind].carriageway ? [...row, lane] : [];
+    for (const dir of ["forward", "backward"] as const) most = Math.max(most, row.filter((one) => motor(one) && one.dir === dir).length);
+  }
+  return most;
+}
 /**
  * The level the road itself runs in, which the project's line follows: the
- * one with most lanes abreast, the ground where they're alike.
+ * one with most lanes abreast, the ground where they're alike, unless a
+ * broad road off it has shoulders and what's on it none: a roundabout over
+ * or under the road, or the like.
  */
-export const mainDeck = ({ lanes, decks }: SectionLayout): Deck | undefined =>
-  decks
+export function mainDeck({ lanes, decks }: SectionLayout): Deck | undefined {
+  const shouldered = (all: readonly Lane[]) => all.some(({ kind }) => kind === "shoulder");
+  const [ground, plain] = [abreast(lanes), !shouldered(lanes)];
+  return decks
     .map((deck) => ({ deck, count: Math.max(0, ...deck.tubes.map(abreast)) }))
-    .reduce<{ deck?: Deck; count: number }>((a, b) => (b.count > a.count ? b : a), { count: abreast(lanes) }).deck;
+    .map((one) => (one.count > 1 && one.count === ground && plain && one.deck.tubes.every(shouldered) ? { ...one, count: ground + 0.5 } : one))
+    // With nothing on the ground it's off it, whatever runs there: a tram's tunnel.
+    .reduce<{ deck?: Deck; count: number }>((a, b) => (b.count > a.count ? b : a), { count: lanes.length ? ground : -1 }).deck;
+}
 
 /** A side of a section turned round, as `turned` does its strips. */
 export const turnedLayout = ({ lanes, decks }: SectionLayout): SectionLayout => ({
@@ -521,15 +539,20 @@ export function sectionsChange(before: readonly CrossSection[] | undefined, afte
     .join(" ");
 }
 
-type Streetish = { categories: readonly string[]; geometryType: "area" | "line"; crossSections?: CrossSection[]; junctions?: unknown[] };
+type Streetish = { categories: readonly string[]; geometryType: "area" | "line"; crossSections?: CrossSection[] };
 const isStreet = ({ categories }: Streetish) =>
   (categories.includes("Samferdsel") && !categories.some((c) => ["Jernbane", "T-bane", "Havn", "Luftfart"].includes(c))) ||
   categories.some((c) => ["Vei", "Sykkel og gange", "Sporvei", "Kollektiv"].includes(c));
 /** Whether a project is a street the editor offers sections for: a line in a street's categories, or one that has them. */
 export const takesSections = (project: Streetish) =>
   Boolean(project.crossSections?.length) || (project.geometryType === "line" && (isStreet(project) || project.categories.includes("Byrom og park")));
-/** Whether the editor offers it intersections: such a line, or an area that's one being rebuilt. */
-export const takesJunctions = (project: Streetish) => Boolean(project.junctions?.length) || takesSections(project) || isStreet(project);
+
+/** Whether the editor offers a map drawing: a line or an area in Samferdsel or Byutvikling, or one that has it. */
+export const takesDrawing = ({ categories, mapDrawing }: Streetish & { mapDrawing?: unknown }) => Boolean(mapDrawing) || categories.includes("Samferdsel") || categories.includes("Byutvikling") || categories.includes("Byrom og park");
+
+/** A road, street or cycleway drawn as a line, whose roads OpenStreetMap may have as coming. */
+export const isBuiltAsRoad = ({ categories, geometryType, geometry }: Streetish & { geometry: readonly unknown[] }) =>
+  geometryType === "line" && geometry.length > 1 && (categories.includes("Vei") || categories.includes("Sykkel og gange"));
 
 /** A street or road drawn as a line that shows no section yet. */
 export const lacksSections = (project: Streetish & { programme?: boolean; geometry: readonly unknown[] }) =>
@@ -543,5 +566,6 @@ export type StreetPlans = {
   line: Point[];
   /** Those with a planned layout. */
   sections: { id: string; at?: Point; bearing?: number; from?: Point; after?: Lane[]; afterDecks?: Deck[] }[];
-  junctions: { id: string; at: Point; after: JunctionLayout }[];
+  /** What's drawn on the map besides (map-drawing/model.ts): where it lies, and the version it's asked for by (`/api/gater/planer/<id>?v=`). */
+  drawn?: { box: [south: number, west: number, north: number, east: number]; v: string };
 }[];

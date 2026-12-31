@@ -46,9 +46,32 @@ export const streetPaints = [
   "tunnel",
   "mouth",
   "portal",
+  // What's drawn in projects' map drawings besides (map-drawing/shapes.ts).
+  "water",
+  "shore",
+  "building",
+  "building-edge",
+  "gravel",
+  "sand",
+  "planting",
+  "hedge",
+  "wood",
+  "metal",
+  "glass",
+  "vehicle",
+  "window",
+  "stop-light",
+  "go-light",
   "outline",
+  "plan-proposed",
+  "plan-planned",
+  "plan-construction",
+  "plan-completed",
 ] as const;
 export type StreetPaint = (typeof streetPaints)[number];
+
+/** The outlines, drawn as broad on screen at every zoom: of what's picked or edited, and round the roads projects plan, in each status's colour (`statuses` in data.ts). */
+export const edgePaints: ReadonlySet<StreetPaint> = new Set(["outline", "plan-proposed", "plan-planned", "plan-construction", "plan-completed"]);
 
 /**
  * The order things are drawn in, within a layer (a bridge's over the
@@ -86,8 +109,39 @@ export const vergeOrder = -0.5;
 export const castOrder = (layer: number) => orderOf(layer, "ground") - 0.125;
 /** What fills the ground between the streets: under all that's laid on it, a neighbouring tile's too, which it reaches a little in over. */
 export const fillOrder = orderOf(0, "ground") - 0.0625;
-export const phaseOfOrder = (order: number): StreetPhase =>
-  order < 0 || order % 1 > 0.8 ? "ground" : order % 1 === 0.125 ? "detail" : streetPhases[Math.floor(order) % phaseCount];
+/** Round the roads a project plans, among today's streets: their outline, the edges of its tunnels, then the grass along its roads, which both show only outside of; on all the ground there but under every street's own. */
+export const [plannedEdge, tunnelledEdge, plannedGround] = [orderOf(0, "ground") - 0.18, orderOf(0, "ground") - 0.17, orderOf(0, "ground") - 0.16];
+/** The same outline once more over the base map's houses, which a street in town runs up to; under the asphalt of what comes in on it. */
+export const outlineOver = orderOf(0, "kerb") + 0.859375;
+export function phaseOfOrder(order: number): StreetPhase {
+  const past = order % 1;
+  if (order < 0 || past > 0.8) return "ground";
+  if (past === 0.125) return "detail";
+  return (past >= 0.25 && elementPhases.find(([from]) => past >= from)?.[1]) || streetPhases[Math.floor(order) % phaseCount];
+}
+
+/** OpenStreetMap's squares: over what fills the ground between the streets, under what a project draws there. */
+export const squareOrder = orderOf(0, "ground") - 0.046875;
+/** What a project's map drawing has in a layer (map-drawing/shapes.ts), the lowest first. */
+export type ElementTier = "under" | "building" | "cleared" | "over" | "rim" | "lines" | "standing" | "marks" | "trees";
+/** Where in a layer each lies: a square under the streets' own strips, a building over the base map's houses and under the asphalt, and all the rest over what's painted in the lanes. In whole parts of a power of two, so an order says which phase it shows with. */
+const elementTiers: Record<ElementTier, readonly [over: StreetPhase, past: number]> = {
+  under: ["ground", -0.03125],
+  building: ["kerb", 0.875],
+  // The asphalt under a crossing: over the lanes' own lines, under a tram's rails.
+  cleared: ["lines", 0.375],
+  over: ["marks", 0.25],
+  rim: ["marks", 0.3125],
+  lines: ["marks", 0.375],
+  standing: ["marks", 0.5],
+  marks: ["marks", 0.625],
+  trees: ["trees", 0],
+};
+const elementPhases = [[0.75, "trees"], [0.625, "marks"], [0.5, "detail"], [0.375, "lines"], [0.3125, "kerb"], [0.25, "ground"]] as const;
+export const elementOrder = (layer: number, tier: ElementTier) => orderOf(layer, elementTiers[tier][0]) + elementTiers[tier][1];
+/** The same on a street that's laid out over all others: what stands there is over the street's own outline too. */
+export const elementOrderOnPlan = (level: number, tier: ElementTier) =>
+  tier === "standing" || tier === "trees" ? orderOf(planLayer + level, "outline") + (tier === "trees" ? 0.75 : 0.5) : elementOrder(planLayer + level, tier);
 
 /** The zooms (the app's) streets show from, fading in, and where they cover the base map's roads whole. */
 export const streetZoom = { from: 15.5, whole: 16 };
@@ -126,9 +180,28 @@ export const streetPalette: Record<StreetTone, Record<StreetPaint, string>> = {
     wall: "#8f8a7e",
     guard: "#6d7571",
     tunnel: "#6f7874",
-    mouth: "#1c211f",
+    mouth: "#2a2f2d",
     portal: "#5c6561",
+    water: "#a9cbd8",
+    shore: "#86b0c0",
+    building: "#d8d2c6",
+    "building-edge": "#b9b2a3",
+    gravel: "#dcd3c0",
+    sand: "#ecdcb4",
+    planting: "#a8c48f",
+    hedge: "#6f9459",
+    wood: "#a98a63",
+    metal: "#7b827e",
+    glass: "#dfe5e2",
+    vehicle: "#eef0ee",
+    window: "#7d8a90",
+    "stop-light": "#c9564a",
+    "go-light": "#5fa06f",
     outline: "#1f5a43",
+    "plan-proposed": "#9ca39f",
+    "plan-planned": "#7383ba",
+    "plan-construction": "#d59a42",
+    "plan-completed": "#4f9279",
   },
   dark: {
     walk: "#3d403c",
@@ -163,7 +236,26 @@ export const streetPalette: Record<StreetTone, Record<StreetPaint, string>> = {
     tunnel: "#8b9490",
     mouth: "#000000",
     portal: "#a3aca7",
+    water: "#1d3a47",
+    shore: "#3b6070",
+    building: "#3a3f3c",
+    "building-edge": "#5d605a",
+    gravel: "#45423a",
+    sand: "#4d462f",
+    planting: "#29452a",
+    hedge: "#467038",
+    wood: "#8a7050",
+    metal: "#7f8783",
+    glass: "#262c29",
+    vehicle: "#6c736f",
+    window: "#23292b",
+    "stop-light": "#a8483f",
+    "go-light": "#4c8059",
     outline: "#5fb38c",
+    "plan-proposed": "#9ca39f",
+    "plan-planned": "#7383ba",
+    "plan-construction": "#d59a42",
+    "plan-completed": "#4f9279",
   },
 };
 
@@ -180,5 +272,9 @@ export const sectionPalette = {
 };
 
 /** What the ground shows through: a tree's crown, a road in a tunnel under it, a driveway where it crosses a sidewalk, and each of the few layers a bridge's shadow and the dark in a tunnel's mouth are made of. */
-export const strength: Partial<Record<StreetPaint, number>> = { tree: 0.9, tunnel: 0.16, driveover: 0.45, cast: 0.085, mouth: 0.085 };
+export const strength: Partial<Record<StreetPaint, number>> = { tree: 0.9, tunnel: 0.16, driveover: 0.45, cast: 0.085, mouth: 0.044 };
 
+
+/** Any tunnel's name, or a lid's, where one is gone; and whether a name is one. */
+export const tunnels = "*tunnel";
+export const isTunnelName = (name: string) => /(tunnel(en)?|lokket?)$/i.test(name.trim());

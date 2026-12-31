@@ -77,7 +77,7 @@ export type StationPoint = {
   /** The year its track opened, where that's told. */
   opened?: number;
   /** A project's name rather than a station's: its ink, how much room what it names takes about its place (px), and how soon it's placed among them. */
-  title?: { ink: string; room: number; first: number };
+  title?: { ink: string; room: number; first: number; /** How broad it is where it's drawn to scale, in world pixels. */ across?: number };
   x: number;
   y: number;
 };

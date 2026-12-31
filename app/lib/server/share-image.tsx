@@ -23,6 +23,7 @@ import {
 import { nowIndex, stepLabels } from "../timeline";
 import { shareImageSize, shareImageType, shareStatus, siteName } from "../share";
 import { serverNow } from "./clock";
+import { hasElements } from "../map-drawing/model";
 import { type SectionLayout, comparedSection, largestChanges } from "../street";
 import { streetPictures } from "./share-street";
 import { readUpload } from "./uploads";
@@ -62,22 +63,24 @@ const textBottom = 470;
  * A project's preview: its cover photo, or its outline, under its name and
  * place, a line of facts, and its phases along the bottom as the project
  * page's timeline draws them. X shows the image alone, so it says it all.
- * A programme without a photo shows its sections' outlines together, and a
- * street with a cross-section of today and one planned those two.
+ * A programme without a photo shows its sections' outlines together, a
+ * street with a cross-section of today and one planned those two, and one
+ * with a map drawing the place as it'll be, from above.
  */
 export async function projectImage(
   project: Project,
   headers: HeadersInit,
   sections: Project[] = [],
 ) {
-  const street = comparedSection(project);
+  const above = hasElements(project.mapDrawing) ? await fromAbove(project) : undefined;
+  const street = above ? undefined : comparedSection(project);
   if (street) return streetImage(project, street, headers);
-  const photo = hasPhoto(project) ? await coverPhoto(project.image) : undefined;
+  const photo = !above && hasPhoto(project) ? await coverPhoto(project.image) : undefined;
   const onPhoto = Boolean(photo);
   // One frame for them all, so a programme's sections keep their places.
   const shapes = sections.length ? sections : [project];
   const placed = fit(shapes.flatMap(drawn));
-  const map = photo ? undefined : await basemap(placed);
+  const map = photo ? undefined : (above ?? (await basemap(placed)));
   const title = shownTitle(project);
   const titleSize = title.length <= 30 ? 68 : title.length <= 60 ? 56 : 46;
   const columnWidth = onPhoto ? 960 : 600;
@@ -112,7 +115,7 @@ export async function projectImage(
             />
           </div>
         ) : (
-          <Outline shapes={shapes} map={map} placed={placed} />
+          <Outline shapes={above ? [] : shapes} map={map} placed={placed} />
         )}
         <Mark light={onPhoto} />
         <div
@@ -763,6 +766,19 @@ async function basemap({ s, x0, y0 }: ReturnType<typeof fit>) {
     return `data:image/jpeg;base64,${map.toString("base64")}`;
   } catch (error) {
     console.error("Preview image: couldn't draw the map", error);
+    return undefined;
+  }
+}
+
+/** A drawn project's place in the outline's frame, over the card's right side; none where it can't be drawn. */
+async function fromAbove(project: Project) {
+  try {
+    const { pictureAbove } = await import("./share-above");
+    const centre = [frame.left + frame.width / 2 - mapLeft, frame.top + frame.height / 2] as const;
+    const picture = await pictureAbove(project, { width: width - mapLeft, height, centre, room: frame.height / 2 });
+    return picture && `data:image/jpeg;base64,${picture.toString("base64")}`;
+  } catch (error) {
+    console.error("Preview image: couldn't draw the place from above", project.id, error);
     return undefined;
   }
 }

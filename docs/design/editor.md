@@ -21,7 +21,7 @@
     out under it (a bottom `EdgeBlur`). Status on the left, actions on the right, the primary last.
     Editing, the status is the change count as an accent number; pressed,
     it unfolds a tray above with each change, old struck through over new
-    (a street's sections and intersections in words instead: "Snitt A:
+    (a street's sections in words instead: "Snitt A:
     planlagt gate og kilde."), to revert or go to. "Lagre" saves at once; a member's "Send" opens the
     tray for a note and sends from there. "Forkast" (and ✕ or Escape)
     asks in the dock itself: "Forkaste N endringer?", Behold / Forkast.
@@ -122,30 +122,29 @@
     - **An empty layout is started from a picture** (`StartCard` in a
       `startGrid`, three to a row): each way to start drawn small over its
       name, "Som i dag", the common layouts, "Fra OpenStreetMap" (today's,
-      cut where the section lies; a map icon, spinning while it's read), and
-      last, dashed, "Felt for felt".
+      cut where the section lies; a map icon, spinning while it's read),
+      "Fra karttegningen" where a road is drawn there, and last, dashed,
+      "Felt for felt". A planned one cut from the drawing says it's shown on
+      the page alone, and can be read anew as the drawing changes.
     - Under it, "Sted langs gata" and which way it looks ("Sett mot nord")
       on one `text-xs muted` line over a slider for it
       (`slider.module.css`, Tidsreise's), and its source. The
       map the line is drawn on shows the planned layout under it and marks
       each cut, following as they're edited.
     - **The map comes to what's edited** (`use-drawn-view.ts`): each section
-      or intersection once, as it's chosen, added or first worked on, not
+      once, as it's chosen, added or first worked on, not
       where it's well in view, nor as one tabs through its fields; it pans
       along with the slider, and ⌖ "Vis i kartet" (`ShowTool`) always comes.
       Never under a hand on the map. The line itself is thin and dashed
       meanwhile, its points gone, till the pointer is within 24 px of it, it's
       tapped or a tool is used. A cut is dragged along the line by its letters
-      or its own line, an intersection placed by hand by its number, settling
-      on one OpenStreetMap has within 12 m (`slideAlong`).
+      or its own line (`slideAlong`).
     - **Phones** have the map in a 120 px strip over the slider (`PlaceMap`),
       always about the part, today's lanes round the planned; it only shows,
       and pressed (or ⌖) the drawing map comes up large there.
     - **The line drawn anew takes them along** (`lib/line-redrawn.ts`): what
       lies within 25 m of it goes to the nearest spot on it, the rest keeps
-      its share of the length; undoing the drawing puts them back. An
-      intersection from OpenStreetMap stays, its number muted and "Utenfor
-      traseen" under its name.
+      its share of the length; undoing the drawing puts them back.
     - **Levels** (`LevelsEditor`): "Nytt nivå" beside "Nytt felt" adds a
       bridge, a lid or a tunnel, each a start card. The whole cut then shows
       over the fields, a button over the ground and each tube (`levelSpot`,
@@ -169,88 +168,87 @@
       clear of junctions, and takes over at the corner nearest half way. It
       opens on "Planlagt" while today's is read by itself, "Som i dag"
       pulsing first until it's there.
-  - **Kryss** (a street as above, or an area in a road's, tram's or
-    transit's categories; `JunctionInput`): built as Gatesnitt is, its head,
-    "I dag" / "Planlagt", place slider and source the same
-    (`street-fields.tsx`).
-    - **"Legg til kryss"** opens the intersections the line meets (or the
-      area holds) in OpenStreetMap as start cards, each drawn as it lies
-      today over the streets it meets, in their order along it, twelve
-      before "Vis alle"; pulsing blanks while they're read. The map marks
-      each with a plus (`armKnob`'s size, `accent`), filled as its card is
-      pointed at; card or plus, a press adds it. Last, dashed, "Tegn selv".
-    - **The drawing is what's edited** (`JunctionTools`), each part with a
-      hold that looks it, everything else fixed:
-      - a round knob (`armKnob`, 28 px, reaching 44) on each arm near the
-        edge: pressed, or its arm, it's picked (`ink`, the arm washed);
-        dragged it goes round the middle, its bearing by it, settling on a
-        way the street already runs there (the project's line, the arm
-        today) or straight across from another arm (a dashed `accent` line
-        along it) and never nearer one than 15°;
-      - a dashed one with a plus (`armOpening`) where a street could go on
-        or there's a wide gap: under the pointer its street shows faintly,
-        pressed it's there;
-      - each arm's crossing (`crossingSpot`): pressed it's painted or taken
-        off, a dashed outline of it on the asphalt where there's none;
-      - the corners' radius or the island's as a plan writes it, "R 6" by a
-        leader to an `ink` dot (`measureHandle`), pulled in or out, the
-        value on `ink` meanwhile.
-      A press beside them all lets go of the arm. From the keyboard the
-      arrows go from arm to arm, clockwise, Alt with them turns one by 5°
-      and Delete takes it out; the rest are among the fields.
-    - **It slides** from one layout to the next (380 ms, the sheets' curve;
-      at once in a hand and with reduced motion): strips to their new
-      widths, corners, arms and island to where they're to be, the old
-      marks fading for the new; what can't slide (a roundabout, an arm
-      more) fades over.
-    - **With an arm picked, the drawing is low** (220 px, 180 on phones)
-      and sticks under the panel's header (`closeDrawing`), a window at the
-      same scale on the arm's end, over the arm's fields; the plus knobs and
-      the measure are away meanwhile. Never while a hand holds it.
-    - **Under it, one inset box**: the intersection's own, or the picked
-      arm's in its place, with a ‹ back.
-      - The intersection's: Kryss / Rundkjøring and Høyreregel / Vikeplikt /
-        Lyskryss, each with its sign (`junction-icons.tsx`), as wide as the
-        box; a roundabout gets its refuges, and "Kryss" again gives back
-        what it was made of while its arms are untouched; "Sentraløy" and "Hjørner" (`MetresField`, a strip's width
-        field); "Opphøyd".
-      - The arm's: its street and its trash; `checkChip`s for a crossing, a
-        refuge ("Trafikkøy") and giving way; its strips, edited as a
-        section's are (`LanesEditor`), or taken from one ("Snitt A"); arrows
-        for each lane in, toggles in a `segmentedFrame` from the driver's
-        left; "Retning" with ↺ ↻.
-    - An empty layout is started from a picture too: "Som i dag", "Med
-      snitt A" (the section's strips on its street's arms), "Som
-      rundkjøring"; with nothing to start from, "Kryss", "T-kryss" and
-      "Rundkjøring", and today's "Fra OpenStreetMap".
-    - The place slider is there only where OpenStreetMap doesn't say where
-      it lies. "Tegn selv" puts it at the junction nearest the street's
-      middle, its arms on the streets that run there and named after them, a
-      "T-kryss" to each side.
-    - **An interchange** (`InterchangeEditor`) is found and started the same
-      way ("Ruterkryss", "Med rundkjøringer", "Kløverblad"), and its roads
-      are edited on the drawing. One pressed is picked and shows its points
-      (`roadPoint`), those far enough apart to take hold of: pulled, a point
-      takes the curve about it along, an end turns and stretches the whole
-      road, never tighter than 25 m; an end let go near another road meets
-      it there, and roads that end in one place move together. A fainter point between
-      two makes a new one. From the keyboard the arrows go from point to
-      point, Alt with them moves one a metre (Shift ten), Delete takes it
-      out. Under it, the road's name, which way it runs, its trash, the
-      plane it's in (Under / Bakken / Over / Øverst), "Rampe", "I tunnel",
-      and its strips; with none picked, "Ny rampe" and "Ny vei". The roads
-      are gone between with the arrows too, Enter picks one.
-      - **"Ny rampe" is two presses**: the road it leaves, then the one it
-        goes to, each washed in `accent` under the pointer (`roadHitJoin`),
-        the ramp dashed between them before the second; it runs off the one
-        and onto the other the way they're driven. The chip says which is
-        next, and puts it off again.
-      - **It comes closer**, up to four times (`InterchangeRoads`): two
-        fingers, Ctrl and the wheel, a double press beside the roads, + and
-        −; a drag moves it, "Vis hele" shows all of it. One finger scrolls
-        the page past it. A road picked fits the drawing by itself. ⤢ in its
-        corner gives it the whole screen, without the strips, where one
-        finger and the wheel are its own; "Ferdig" or Escape brings it back.
+  - **Karttegning** (anything in Samferdsel or Byutvikling, a line or an
+    area; `MapDrawingInput`): what's drawn of the project on the map itself
+    (docs/map-drawing.md), nowhere else (`element-tools.ts`).
+    - **Started from a picture** as the others are, by what the project has. A street
+      with sections is on the map already, and says so: its cards are what
+      comes besides ("Plass", "Trerekke", "Gangfelt", "Rundkjøring"), and
+      drawing the road itself anew ("Fra OpenStreetMap", "Fra gatesnittene")
+      is a quiet line under them. An area has the same with "Bygning"; a line
+      without sections "Fra OpenStreetMap" (what it has under construction
+      or proposed along it). Last, dashed, "Tegn selv". What runs along
+      another project there isn't read; "Ikke hentet" names whose it is, each
+      a press from being taken in.
+    - **The map is the drawing's while this is what's edited**: from a press
+      anywhere in the field till another field is used or "Ferdig". It's the
+      overview then, not OpenStreetMap's own map; the project's line and its
+      points are gone.
+    - **The tools** over it (`ElementTools`): "Velg", then "Vei", "Rampe", "Flate",
+      "Linje", "Ting", "Sett inn" and "Underlag", the names of those not in hand gone where
+      the map is narrow. Under them what the one in hand draws
+      (`ElementKinds`: `kindTile`, `stampTile`), each a picture of it as the
+      map draws it, the one chosen ringed in `ink` and taken again next time.
+    - **One way to draw them all**: a road, an area and a line press by press,
+      dotted, till Enter, a press on the last point or, round an area, the
+      first; Backspace or Escape takes the last back, Escape again puts the
+      tool down. What a press lays whole is shown under the pointer first: a
+      thing, which goes on being put down (Backspace takes the last back); an area as a
+      rectangle, square to the nearest street, or a circle, by two spots (the way it's
+      laid before the surfaces, as the outline's "Tegnemåte"); a crossing or a
+      stop line, straight over the street it's pressed on; a ready-made one
+      ("Sett inn"), set to the junction or the kerb there, its arms the
+      streets that meet, an interchange bending as its road does. A car, an arrow and a bench take the way of the
+      street. "Rampe" is two presses: the road it leaves, then the one it goes to.
+    - **"Underlag" lays a plan under it all**, to be drawn over: a PDF or a
+      picture chosen, dropped or pasted, a PDF's page picked by its picture.
+      Its paper is let through and its ink lies on the map (light on the dark
+      one). One that prints its coordinates lies by them; else a press on it is
+      a pin (`tracePin`), pulled from a spot known on the plan to where that is:
+      the first moves it, the second turns and sizes it, more even out what's
+      off, which the bar tells in metres. "Styrke" is how strongly it shows, and the
+      eye beside the drawing's steps hides it for a look at the map. It's
+      never saved with the project, and says so.
+    - **What a point falls on**: a road's, another road's middle; the rest,
+      the edges of streets and others' corners and sides, ringed; else in line
+      with its own sides, dashed, as the project's outline does. Shift goes in
+      steps of 15°, Alt frees it. How long or large it is stands by the pointer.
+    - **A press picks what's on top**, a second what's under it; Shift adds
+      more. Each element's middle or outline is a thin line (`--map-draw`),
+      broader further out; under the pointer it's washed whole and named as it
+      rests there, picked a firmer wash with its points (`elementPoint`,
+      `elementBetween`). The map stays where it is for a press on it, and
+      comes to one gone to from the form.
+    - **Pulled**: a point; a new one from the faint one between two; a picked
+      area, line or thing by its inside (else a drag moves the map, and where
+      an area fills the view); an area, a line, what faces a way, and several at once, by a
+      ring outside it (`elementTurn`), its degrees by the pointer. A road's
+      bend is made round as it's let go, roads that meet go on meeting, and the
+      end of a long one takes the last 160 m along. What's laid ready-made is
+      picked together till it's let go, to be moved and turned, and is then
+      elements like any others.
+    - **The picked one's box** (`ElementFields`), the same for all of them in
+      this order: its name (roads and areas), ‹ 14/78 ›, a copy, its trash;
+      what it is, with its picture; its measures; its plane; what lies over
+      what ("Over veien"), "Rampe", "I tunnel", "Under lokk". A road then has
+      its strips, "Egne felt" or a section's ("Følger Snitt B"), which are
+      only shown, to be changed there, till "Løsne fra snittet". One along the
+      project's line has "Lag gatesnitt her", across all that's drawn there,
+      which is then the way to it ("Vis snitt B"). With a
+      road's point picked, "Del veien her" and "Slå sammen". Several are
+      counted.
+    - **One of today's streets pressed** can only be taken away ("Ta bort");
+      those gone are listed under the drawing, each to be brought back.
+    - **"Nytt utsnitt av kartet"** names what the map shows now for a picture
+      of its own on the project's page; each has ⌖ to see it and its trash.
+    - Past what there's room for nothing changes, and the hint and the field
+      say so in `warning`.
+    - From the keyboard: the arrows go from point to point, Alt with them moves
+      the point, or all that's picked, a metre (Shift ten), ⌘/Ctrl+D makes
+      one more, Delete takes out the point, or what's picked.
+    - **Phones**: ⌖, a start card or "Tegn videre" brings the map up large, the tools
+      a row of icons over it under the name of the one in hand, the picked
+      one's box under it without a road's strips, which are in the form.
   - ⌘/Ctrl+Enter saves a new project from anywhere in it; Enter alone, in a
     field of one line, never does.
   - **Leaving with edits unsaved** (Back, another project pressed on the

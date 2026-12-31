@@ -47,11 +47,12 @@ export type StreetLayerOptions = {
 };
 /**
  * A project whose street it is, with how far to each side of its line that
- * reaches (world pixels), all of it the project's to press; or one whose
+ * reaches (world pixels), all of it the project's to press, or whether a
+ * place lies on its roads where they're drawn; or one whose
  * line runs along the open one's (`beside`), which still shows while it's
  * hovered or open.
  */
-export type LaidOut = ReadonlyMap<string, number | "beside">;
+export type LaidOut = ReadonlyMap<string, number | ((at: XY) => boolean) | "beside">;
 
 /** The streets on a map: what they're drawn with (none till it's there: nothing happens until then), and what the page says of them. */
 export type StreetsOn = StreetLayerOptions & {
@@ -163,7 +164,7 @@ export function useStreetsOn(on: StreetsOn): ReactElement | null {
     };
   }, [sink, lanes]);
 
-  const wanted = Boolean(streets.open || streets.plans.length || streets.picked || (there && streets.onPress));
+  const wanted = Boolean(streets.open || streets.edited || streets.plans.length || streets.picked || (there && (streets.onPress || streets.traced?.length)));
   const [asked, setAsked] = useState(false);
   if (wanted && !asked) setAsked(true);
   return asked ? createElement(Parts, on) : null;

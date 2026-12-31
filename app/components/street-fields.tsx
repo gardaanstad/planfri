@@ -1,5 +1,5 @@
 /**
- * What the editors of a street's sections and of its intersections share:
+ * What the editors of a street's sections and of its map drawing share:
  * the row that names one, where along the street it is, and its source.
  */
 import { type CSSProperties, type ReactNode, useId, useMemo, useState } from "react";

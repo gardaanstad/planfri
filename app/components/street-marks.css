@@ -1,9 +1,7 @@
 /*
  * The streets layer's marks over the map (street-layer.ts): where a
  * section is cut, a thin dash-dot line across the street with an arrow at
- * each end and its letter in a chip; the one shown in ink, others muted; an
- * intersection's number in a square one beside it, and a plus where one can
- * be added.
+ * each end and its letter in a chip; the one shown in ink, others muted.
  */
 .street-cut {
   position: absolute;
@@ -61,7 +59,7 @@
   line-height: 1;
 }
 
-/* Dragged along the line where the street's edited: by its letters or its number, or by the cut's own line. */
+/* Dragged along the line where the street's edited: by its letters, or by the cut's own line. */
 .street-cut-grip {
   fill: none;
   stroke: transparent;

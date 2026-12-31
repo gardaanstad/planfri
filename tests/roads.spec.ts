@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import type { Project } from "../app/lib/data";
-import { interchange } from "../app/lib/interchange-edit";
 import { oneWay } from "../app/lib/street-levels";
 import { seedProjects } from "../scripts/seed-data";
 import { apart, createProject, expect, member, mutation, newModerator, origin, phased, projectAction, seedPath, signIn, test, uniqueName } from "./support";
@@ -57,7 +56,7 @@ test("a road in several levels is drawn as one cut and chosen along its profile"
   await context.close();
 });
 
-test("a moderator puts a road under a lid, moves where it goes under, and draws an interchange", async ({ browser, request }) => {
+test("a moderator puts a road under a lid, moves where it goes under, and drags a cut on the map", async ({ browser, request }) => {
   const moderator = await newModerator();
   const project = await publish(request, moderator, {
     crossSections: [{ id: "x-1a1b2c3d", at: place(0, -200), bearing: 0, before: [...oneWay("backward", 2), ...oneWay("forward", 2)] }, { id: "x-2a1b2c3d", at: place(0, 700), bearing: 0, after: [green] }],
@@ -101,50 +100,33 @@ test("a moderator puts a road under a lid, moves where it goes under, and draws 
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
   await expect(edge).not.toHaveAttribute("aria-valuetext", before!);
 
-  // The interchange its line passes, as today, then with a ramp pulled aside.
-  const kryss = page.locator('[data-field="junctions"]');
-  await kryss.locator("[data-add-junction]").click();
-  await expect(kryss.locator("[data-found-junction]")).toHaveText(["Tverrveien"]);
-  await kryss.locator("[data-found-junction]").click();
-  await expect(kryss.locator("[data-junction-starts] button")).toHaveText(["Som i dag", "Ruterkryss", "Med rundkjøringer", "Kløverblad"]);
-  await kryss.getByRole("button", { name: "Som i dag" }).click();
-  await expect(kryss.locator('[data-road="ramp"]')).toHaveCount(4);
-  // One more, from one road to another, pressed in turn; undone.
-  await kryss.locator("[data-add-road=ramp]").click();
-  await kryss.locator('[data-road="road"]').first().dispatchEvent("click");
-  await expect(kryss.getByText("Trykk på veien den går til")).toBeVisible();
-  await kryss.locator('[data-road="road"]').last().dispatchEvent("click");
-  await expect(kryss.locator('[data-road="ramp"]')).toHaveCount(5);
-  await kryss.getByRole("button", { name: "Angre" }).click();
-  await expect(kryss.locator('[data-road="ramp"]')).toHaveCount(4);
-  await kryss.locator('[data-road="ramp"]').first().dispatchEvent("click");
-  const points = kryss.locator("[data-road-point]");
-  await expect(points).toHaveCount(3);
-  const middle = (await points.nth(1).boundingBox())!;
-  await page.mouse.move(middle.x + 6, middle.y + 6);
+  // The map comes to the section worked on, its cut dragged along the line there, and back by undoing.
+  const along = field.getByRole("slider", { name: "Sted langs gata" });
+  const was = await along.inputValue();
+  await field.getByRole("button", { name: "Vis i kartet" }).click();
+  await expect(page.locator("[data-draw-surface-map] .is-line-quiet")).toHaveCount(1);
+  const cut = (await page.locator("[data-draw-surface-map] [data-street-cut] .street-hold").first().boundingBox())!;
+  const [x, y] = [cut.x + cut.width / 2, cut.y + cut.height / 2];
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(middle.x + 26, middle.y + 6, { steps: 5 });
+  await page.mouse.move(x + 5, y - 60, { steps: 6 });
   await page.mouse.up();
-  await kryss.getByLabel("Veiens navn").fill("Rampe nord");
-  await kryss.getByRole("radio", { name: "Over", exact: true }).click();
+  await expect(along).not.toHaveValue(was);
+  await field.getByRole("button", { name: "Angre" }).click();
+  await expect(along).toHaveValue(was);
+
   await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
-  await expect(page.getByText("2 endringer er lagret")).toBeVisible();
+  await expect(page.getByText("Endringen er lagret")).toBeVisible();
 
   const saved = (await (await request.get(`/api/projects/${project.id}`)).json()) as Project;
   const [first, second] = saved.crossSections!;
   expect(first.afterDecks!.map(({ form, level, tubes }) => [form, level, tubes.length])).toEqual([["box", 9, 2], ["bore", 21, 3]]);
   expect(first.afterDecks![0].name).toBe("Prøvelokket");
   expect(second.from).toBeDefined();
-  const [{ before: today, after: planned }] = saved.junctions!;
-  expect(today!.form).toBe("interchange");
-  const named = planned!.roads!.find(({ name }) => name === "Rampe nord")!;
-  expect(named.level).toBe(1);
-  expect(planned!.roads).toHaveLength(today!.roads!.length);
-  await expect(page.locator('[data-street-part="Kryss"] [data-junction-caption]')).toHaveText("Toplanskryss · 4 ramper · 2 bruer");
   await context.close();
 });
 
-test("levels and interchanges that can't be are refused", async ({ request }) => {
+test("levels that can't be are refused, and what a page opened before a deploy still sends is dropped", async ({ request }) => {
   const moderator = await newModerator();
   const send = (patch: object) =>
     mutation(request, "/api/community", { action: "project", create: true, project: apart(seedProjects[0], { id: `test-project-${randomUUID()}`, title: uniqueName("E99"), ...phased({ status: "planned", year: "2030" }), ...patch } as Partial<Project>) }, moderator);
@@ -153,9 +135,12 @@ test("levels and interchanges that can't be are refused", async ({ request }) =>
   expect((await send(section({ afterDecks: [deck({ tubes: [] })] }))).status()).toBe(400);
   expect((await send(section({ afterDecks: [deck(), deck()] }))).status()).toBe(400);
   expect((await send(section({ afterDecks: [deck({ level: 200 })] }))).status()).toBe(400);
-  const junction = (after: object) => ({ junctions: [{ id: "k-1", at: place(0, 0), after }] });
-  const made = interchange("diamond", 0);
-  expect((await send(junction(made))).status()).toBe(200);
-  expect((await send(junction({ ...made, roads: undefined }))).status()).toBe(400);
-  expect((await send(junction({ ...made, form: "cross" }))).status()).toBe(400);
+  // Intersections, as projects had them before map drawings: not refused, not kept.
+  const junctions = [{ id: "k-1", at: place(0, 0), after: { form: "cross" } }];
+  const id = `test-project-${randomUUID()}`;
+  expect((await send({ id, junctions, ...section({ after: [green] }) })).status()).toBe(200);
+  expect(await (await request.get(`/api/projects/${id}`)).json()).not.toHaveProperty("junctions");
+  const person = await member({ username: uniqueName() });
+  const suggest = (changes: object) => mutation(request, "/api/suggestions", { action: "submit", suggestion: { kind: "correction", projectId: id, changes, note: "" } }, person);
+  expect((await suggest({ junctions, title: uniqueName("E99 ny") })).status()).toBe(201);
 });

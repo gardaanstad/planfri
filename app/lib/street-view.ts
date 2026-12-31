@@ -1,14 +1,14 @@
 /**
  * What of a street the map shows beside the page, kept outside React so the
  * project's page and the explorer's map share it without threading props
- * through both: the open project's sections and intersections, and whether
- * they show today's layout or the planned, which the map lays along the
- * project's line; what of it was chosen to show, which its address keeps;
+ * through both: the open project's sections, its roads where they're
+ * drawn, and whether they show today's layout or the planned,
+ * which the map lays along the project's line; what of it was chosen to show, which its address keeps;
  * and asks to bring a place on it into view.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import type { Point } from "./data";
-import type { Junction } from "./junction";
+import type { Point, Status } from "./data";
+import type { MapDrawing } from "./map-drawing/model";
 import { sectionLetter } from "./section-letter";
 import type { CrossSection } from "./street";
 
@@ -18,35 +18,33 @@ export type OpenStreet = {
   projectId: string;
   /** Its title, that says which road it's about. */
   title?: string;
+  /** Where its project stands, as it's edited: the colour it's outlined in. Else as the map has it. */
+  status?: Status;
   /** The project's line, `[lat, lng]`; a planned layout is laid along it. */
   line: Point[];
   sections: CrossSection[];
   /** The section shown on the page. */
   current: number;
-  junctions: Junction[];
-  /** The intersection shown on the page. */
-  junction: number;
+  /** Its roads as they'll lie, where they're drawn: they show as planned in place of its sections. */
+  drawing?: MapDrawing;
   side: SectionSide;
-  /** Where one could be added, while the editor asks which, and the one pointed at there. */
-  offers: readonly { id: string; at: Point }[];
-  offered?: string;
 };
 
 /** The streets open, the last opened last: a project's page, and over it the editor of a new one. */
 let open: readonly OpenStreet[] = [];
 const listeners = new Set<() => void>();
-const nothing: Omit<OpenStreet, "projectId"> = { line: [], sections: [], current: 0, junctions: [], junction: 0, side: "after", offers: [] };
+const nothing: Omit<OpenStreet, "projectId"> = { line: [], sections: [], current: 0, side: "after" };
 
 /**
  * What of a project's street its page or an editor of a part of it has now,
- * over what was there; with neither sections nor intersections left, nor
- * any offered, none of it, and the one it was opened over shows again.
+ * over what was there; with neither sections nor roads left, none of it, and
+ * the one it was opened over shows again.
  */
 export function setOpenStreet(projectId: string, part: Partial<Omit<OpenStreet, "projectId">>) {
   const at = open.findIndex((one) => one.projectId === projectId);
   const was = open[at] ?? { projectId, ...nothing };
   const now = { ...was, ...part };
-  const gone = !now.sections.length && !now.junctions.length && !now.offers.length;
+  const gone = !now.sections.length && !now.drawing;
   if (at < 0 ? gone : !gone && (Object.keys(now) as (keyof OpenStreet)[]).every((key) => now[key] === was[key])) return;
   if (gone) open = open.filter((_, i) => i !== at);
   else open = at < 0 ? [...open, now] : open.map((one, i) => (i === at ? now : one));
@@ -64,10 +62,10 @@ export function useOpenStreet(projectId?: string) {
 }
 
 /**
- * What of a project's street its reader chose to show: a section, an
- * intersection, today's layout. Nothing chosen, its first and the planned.
+ * What of a project's street its reader chose to show: a section, today's
+ * layout. Nothing chosen, its first and the planned.
  */
-export type StreetChoice = { section?: number; junction?: number; side?: "before" };
+export type StreetChoice = { section?: number; side?: "before" };
 const choices = new Map<string, StreetChoice>();
 const choosers = new Set<() => void>();
 const noChoice: StreetChoice = {};
@@ -76,7 +74,7 @@ export const streetChoice = (projectId: string) => choices.get(projectId) ?? noC
 export function chooseStreet(projectId: string, choice?: StreetChoice) {
   const was = streetChoice(projectId);
   const now = choice ? { ...was, ...choice } : noChoice;
-  if (now.section === was.section && now.junction === was.junction && now.side === was.side) return;
+  if (now.section === was.section && now.side === was.side) return;
   choices.set(projectId, now);
   for (const listener of choosers) listener();
 }
@@ -91,23 +89,20 @@ export const useStreetChoice = (projectId: string) =>
     () => noChoice,
   );
 
-/** The same in an address: `snitt=b`, `kryss=2`, `vis=idag`. */
+/** The same in an address: `snitt=b`, `vis=idag`. */
 export function streetChoiceIn(params: Pick<URLSearchParams, "get">): StreetChoice {
   const letter = params.get("snitt")?.toLowerCase() ?? "";
-  const number = params.get("kryss") ?? "";
   return {
     section: /^[a-z]$/.test(letter) ? letter.charCodeAt(0) - 97 : undefined,
-    junction: /^[1-9]\d?$/.test(number) ? Number(number) - 1 : undefined,
     side: params.get("vis") === "idag" ? "before" : undefined,
   };
 }
-export const streetChoiceParams = ({ section, junction, side }: StreetChoice): [name: string, value: string][] => [
+export const streetChoiceParams = ({ section, side }: StreetChoice): [name: string, value: string][] => [
   ...(section ? [["snitt", sectionLetter(section).toLowerCase()] as [string, string]] : []),
-  ...(junction ? [["kryss", String(junction + 1)] as [string, string]] : []),
   ...(side ? [["vis", "idag"] as [string, string]] : []),
 ];
 
-/** Asks for a place on a street, where a section's cut or an intersection's middle: the map comes in close over it, or an interchange's corners, all of it in view. */
+/** Asks for a place on a street, where a section's cut: the map comes in close over it, or over the corners of all that's asked for. */
 const requests = new Set<(places: Point[]) => void>();
 export function showOnMap(places: Point[]) {
   for (const listener of requests) listener(places);
@@ -132,8 +127,8 @@ export function onShowOnDrawing(listener: (part: DrawnPart) => void) {
   return () => void shown.delete(listener);
 }
 
-/** A mark of a street's pressed on the map: a section's letter, where it takes over from the one before, an intersection's number, or where one is offered. */
-export type StreetMark = { projectId: string; kind: "section" | "takeover" | "junction" | "offer"; id: string };
+/** A mark of a street's pressed on the map: a section's letter, or where it takes over from the one before. */
+export type StreetMark = { projectId: string; kind: "section" | "takeover"; id: string };
 const presses = new Set<(mark: StreetMark) => void>();
 export function pressMark(mark: StreetMark) {
   for (const listener of presses) listener(mark);
