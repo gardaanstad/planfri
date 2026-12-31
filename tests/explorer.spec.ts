@@ -345,6 +345,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    // Tall enough for the map to show over the search and a keyboard.
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await settled(page);
     const dock = page.locator("[data-dock-search]");
@@ -368,8 +370,23 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const first = await page.evaluate(() => (window as unknown as { first: number[] }).first);
     expect(Math.round(first[0])).toBe(Math.round(from.x));
     expect(first[1]).toBeLessThanOrEqual(from.y + 1);
-    // At its top once up, where no keyboard covers it.
-    await expect.poll(async () => (await search.boundingBox())!.y).toBeLessThan(60);
+    // Up where no keyboard covers it, and no higher: the map in sight above it.
+    await expect(page.locator("[data-search-drawer][data-settled]")).toBeVisible();
+    const sheetTop = async () => (await page.locator("[data-search-drawer]").boundingBox())!.y;
+    const screen = page.viewportSize()!.height;
+    expect(await sheetTop()).toBeCloseTo(screen - 336 - 288, 0);
+    // By the keyboard's own height once it's up, and there still as it goes down.
+    const keyboard = (height: number) =>
+      page.evaluate((height) => {
+        const view = window.visualViewport!;
+        Object.defineProperty(view, "height", { configurable: true, value: window.innerHeight - height });
+        view.dispatchEvent(new Event("resize"));
+      }, height);
+    await keyboard(280);
+    await expect.poll(sheetTop).toBeCloseTo(screen - 280 - 288, 0);
+    await keyboard(0);
+    await page.waitForTimeout(600);
+    expect(await sheetTop()).toBeCloseTo(screen - 280 - 288, 0);
     // Its caret, which iOS draws apart from the page, waits for it to rest.
     const none = "rgba(0, 0, 0, 0)";
     await expect(page.locator("html")).toHaveAttribute("data-caret-first", none);
@@ -381,6 +398,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(search).toHaveCount(0);
     await expectDrawerHeight(page, 0.58);
     await expect(dock).toBeVisible();
+    // Opened again it goes there at once, and a tap above it closes it, opening nothing.
+    await dock.tap();
+    await expect(page.locator("[data-search-drawer][data-settled]")).toBeVisible();
+    expect(await sheetTop()).toBeCloseTo(screen - 280 - 288, 0);
+    await page.touchscreen.tap(195, 60);
+    await expect(page.locator("[data-search-drawer]")).toHaveCount(0);
+    await expect(page.locator("[data-panel-drawer]")).toHaveCount(0);
+    await expectDrawerHeight(page, 0.58);
   });
 
   test("the list's sheet glides between its heights, and moves at once under reduced motion", async ({

@@ -4,7 +4,7 @@
  * Phones' drawers: the explorer's own and each panel's (`PanelDrawer`).
  * Only phones draw them, so only phones load this, through drawer-part.tsx.
  */
-import { memo, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { underHeader } from "../lib/ui";
 import { useReading } from "./reading-mode";
@@ -427,12 +427,68 @@ const Kept = memo(
   (_, next) => !next.live,
 );
 
+/** What of the search's sheet shows over the keyboard: its field and some four rows. */
+const searchShows = 288;
+/** An iPhone's keyboard with its bars, until this phone's own has been seen. */
+const usualKeyboard = 336;
+const keyboardKey = "planfri-keyboard";
+
+/** The keyboard's height on this phone as last seen, for the sheet to rise to its place at once. */
+function lastKeyboard() {
+  try {
+    return Number(localStorage.getItem(keyboardKey)) || usualKeyboard;
+  } catch {
+    return usualKeyboard;
+  }
+}
+
+/**
+ * The keyboard's height as the search opens, and once it is up, if it's
+ * another. It holds as the keyboard goes down again, or changes its height
+ * for a row of suggestions: the sheet stands still meanwhile.
+ */
+function useKeyboardHeight(open: boolean) {
+  const [height, setHeight] = useState(usualKeyboard);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setHeight(lastKeyboard());
+  }
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!open || !view) return;
+    let timer = 0;
+    // Once it stands still: some browsers tell of it as it rises.
+    const look = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const covered = Math.round(window.innerHeight - view.height - Math.max(0, view.offsetTop));
+        // Less is the browser's bars; zoomed in, it can't be told.
+        if (view.scale !== 1 || covered < 120) return;
+        view.removeEventListener("resize", look);
+        setHeight(covered);
+        try {
+          localStorage.setItem(keyboardKey, String(covered));
+        } catch {}
+      }, 80);
+    };
+    view.addEventListener("resize", look);
+    look();
+    return () => {
+      window.clearTimeout(timer);
+      view.removeEventListener("resize", look);
+    };
+  }, [open]);
+  return height;
+}
+
 /**
  * Phones: the search, a sheet of its own over the list's. It rises from the
  * dock: as it sets off, its field lies exactly where the dock's does (74px
  * show, as of the folded list; both 16px in from the screen's sides and the
  * field 56px up from its foot), so the field pressed is the one that lifts
- * off. Its field stands at its top, where no keyboard covers it. Closed, or
+ * off. It rises only as far as its field and some rows show over the
+ * keyboard, the map in sight above it, where a tap closes it. Closed, or
  * swiped down, it goes off the screen as the other sheets do, the dock there
  * as it passes.
  */
@@ -453,6 +509,7 @@ export function SearchDrawer({
   // At rest at its top. Until then its field hides the caret, which iOS draws
   // over the page itself, off the field while that moves (`sheetCaret`).
   const [settled, setSettled] = useState(false);
+  const keyboard = useKeyboardHeight(open);
   return (
     <Drawer
       open={open}
@@ -464,9 +521,23 @@ export function SearchDrawer({
         onClose();
       }}
     >
+      {/* The map and the list over it: a tap there closes the search, and does nothing else. */}
+      {open && !reading && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-auto fixed inset-0 z-50 touch-none"
+          data-search-outside=""
+          onClick={onClose}
+        />
+      )}
       <DrawerVirtualKeyboardProvider>
         <DrawerContent
           data-search-drawer=""
+          style={
+            reading
+              ? undefined
+              : ({ "--drawer-content-height": `${keyboard + searchShows}px` } as CSSProperties)
+          }
           data-settled={(open && settled) || undefined}
           className={cx(
             "z-[800]",

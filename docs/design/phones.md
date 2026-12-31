@@ -19,11 +19,16 @@
   out as they come down onto the dock, by where the sheet is alone
   (`FoldAway`). A tap beside the controls unfolds it a step.
 - The **search** lifts off the dock: a sheet of its own (`SearchDrawer`)
-  rises with the dock's field at its top, clear of any keyboard, growing
-  over what the buttons leave, "Avbryt" beside it; closed, it goes
+  rises with the dock's field at its top, growing
+  over what the buttons leave, "Avbryt" beside it. It goes only as high as
+  it takes for the field and some four rows to show over the keyboard
+  (288px; the keyboard's height is remembered from last time), so the map
+  stays in sight above it, and stands still as the keyboard goes down. On a
+  short screen it stops where panels do; in Lesemodus it fills the screen.
+  Closed, it goes
   down off the screen, the dock in its place under it. The list stays where it was under it. Empty, it
-  offers Nær meg and the main cities. ✕ empties the field; Avbryt, a swipe
-  down or Escape in an empty field closes it; scrolling puts the keyboard
+  offers Nær meg and the main cities. ✕ empties the field; Avbryt, a tap
+  above the sheet, a swipe down or Escape in an empty field closes it; scrolling puts the keyboard
   away. Enter shows every hit, raising the list to the middle height; the
   dock then shows what was searched for, with a ✕ of its own. A project
   opens over the map.
