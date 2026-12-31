@@ -221,6 +221,8 @@ type Props = {
   initialCommentId?: string;
   /** Opens scrolled to this tab, as from a card's comment or update count. */
   initialSection?: "discussion" | "updates";
+  /** Opens as far down as it was left, come back to. */
+  initialScroll?: number;
   /** Opens in edit mode, as from Ettersyn's "Rediger". */
   initialEdit?: boolean;
   /**
@@ -1643,11 +1645,40 @@ function removals(changes: Partial<Project>, original: Project) {
   );
 }
 
+/** How long a project come back to waits for what it holds to reach down to where it was. */
+const comeBackWithin = 2000;
+
+/**
+ * Scrolls `scroller` down to where it was left, and again as what it holds
+ * comes in until it reaches that far, unless it's scrolled by hand first.
+ */
+function comeBackTo(scroller: HTMLElement | null, top: number) {
+  if (!scroller || !top) return;
+  const reached = () => {
+    scroller.scrollTop = top;
+    return Math.abs(scroller.scrollTop - top) < 2;
+  };
+  if (reached()) return;
+  const until = performance.now() + comeBackWithin;
+  const grown = new ResizeObserver(() => {
+    if (performance.now() > until || reached()) stop();
+  });
+  const hands = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+  const stop = () => {
+    grown.disconnect();
+    for (const type of hands) scroller.removeEventListener(type, stop);
+  };
+  for (const child of scroller.children) grown.observe(child);
+  for (const type of hands) scroller.addEventListener(type, stop, { passive: true });
+  return stop;
+}
+
 function ProjectPost({
   project: listed,
   initialUpdateId,
   initialCommentId,
   initialSection,
+  initialScroll = 0,
   initialEdit = false,
   initialResearch,
   closeOnEscape = false,
@@ -1666,6 +1697,12 @@ function ProjectPost({
   // Loaded as the project opens, unless the page was rendered with them.
   const comments = useComments(projectComments(project.id));
   const contentRef = useRef<HTMLDivElement>(null);
+  /**
+   * What it holds, by its id: in Lesemodus the project it was opened from
+   * lies under it, with some of the same ids.
+   */
+  const own = (id: string) =>
+    contentRef.current?.closest("[data-project-post]")?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
   const tabScroll = useRef<Record<string, number>>({});
   const { user, canModerate, requireLogin } = useAuth();
   const { editProject, mutate, suggest, projects } = useCommunity();
@@ -1993,6 +2030,9 @@ function ProjectPost({
       icon: MessageCircle,
     },
   ];
+  const ownNow = useEffectEvent(own);
+  const comeBack = useEffectEvent(() => comeBackTo(contentRef.current, initialScroll));
+  useLayoutEffect(() => comeBack(), []);
   useEffect(() => {
     // In the frame it first draws in, so the style it asks for is the
     // frame's own rather than one more on the way; unless focus has moved on
@@ -2002,21 +2042,15 @@ function ProjectPost({
     const frame = requestAnimationFrame(() => {
       const now = document.activeElement;
       if (now && now !== before && now !== document.body) return;
-      document
-        .getElementById("project-card-title")
-        ?.focus({ preventScroll: true });
+      ownNow("project-card-title")?.focus({ preventScroll: true });
     });
     if (initialUpdateId)
       requestAnimationFrame(() =>
-        document
-          .getElementById(`update-${initialUpdateId}`)
-          ?.scrollIntoView({ block: "start" }),
+        ownNow(`update-${initialUpdateId}`)?.scrollIntoView({ block: "start" }),
       );
     else if (initialSection)
       requestAnimationFrame(() =>
-        document
-          .getElementById("project-sections")
-          ?.scrollIntoView({ block: "start" }),
+        ownNow("project-sections")?.scrollIntoView({ block: "start" }),
       );
     return () => cancelAnimationFrame(frame);
   }, [project.id, initialUpdateId, initialSection]);
@@ -2041,7 +2075,7 @@ function ProjectPost({
    */
   function selectTab(next: string) {
     const root = contentRef.current;
-    const tabs = document.getElementById("project-sections");
+    const tabs = own("project-sections");
     if (!root || !tabs || next === tab) return setTab(next);
     // Pinned under the header floating over the scroll.
     const pinAt =
@@ -2058,11 +2092,7 @@ function ProjectPost({
   function readUpdate(id: string) {
     setTab("updates");
     setHighlightId(id);
-    requestAnimationFrame(() =>
-      document
-        .getElementById(`update-${id}`)
-        ?.scrollIntoView({ block: "start" }),
-    );
+    requestAnimationFrame(() => own(`update-${id}`)?.scrollIntoView({ block: "start" }));
   }
   // The discussion says how many are talking under the newest update.
   const notice = newest && newestCount > 0 && (
@@ -2271,8 +2301,11 @@ function ProjectPost({
   }
   // Pressed, a project shows its photo and title at once, and what's under
   // them a frame or two later: drawn in one go, a phone's sheet stood still
-  // for as long as all of it took.
-  const whole = useAfterPaint(Boolean(initialEdit || initialUpdateId || initialCommentId || initialSection));
+  // for as long as all of it took. All of it at once where it's come back to,
+  // so it's scrolled to where it was in its first frame.
+  const whole = useAfterPaint(
+    Boolean(initialEdit || initialUpdateId || initialCommentId || initialSection || initialScroll),
+  );
   const photos = projectPhotos(project);
   const gallery = photos.length > 0 && (
     <ImageGallery
@@ -2324,7 +2357,7 @@ function ProjectPost({
         // The header floats over the scroll below (`underHeader`).
         className="relative flex h-full min-h-0 flex-col"
         hidden={told}
-        data-project-post=""
+        data-project-post={project.id}
       >
         <ProjectPostHeader
           project={project}
@@ -2481,7 +2514,7 @@ function ProjectPost({
                 className="min-w-0"
                 hidden={Boolean(draft)}
                 now={Boolean(
-                  initialUpdateId || initialCommentId || initialSection,
+                  initialUpdateId || initialCommentId || initialSection || initialScroll,
                 )}
               >
                 {() => {

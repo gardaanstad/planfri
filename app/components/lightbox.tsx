@@ -9,7 +9,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
 import { cx } from "../lib/cn";
-import { reducedMotion } from "../lib/media";
+import { goesOn, markLetGo, reducedMotion } from "../lib/media";
 import { fingerSpeed, springTiming } from "../lib/sheet-spring";
 import { animatePanelOut } from "./sidebar-panel";
 import { noSelect, Pending, slide, slots, track, useLoaded, useSlides } from "./image-gallery";
@@ -121,7 +121,9 @@ export default function Lightbox({
     const element = column.current;
     const shade = dialog.current;
     if (!element || !shade) return;
-    const settling = velocity !== undefined && !reducedMotion();
+    const settling = velocity !== undefined && goesOn();
+    markLetGo(element, settling);
+    markLetGo(shade, settling);
     if (settling) {
       const away = by - (pull.current?.by ?? 0);
       const { duration, easing } = springTiming(
@@ -178,7 +180,7 @@ export default function Lightbox({
       if (state?.axis !== "y") return;
       const velocity = speed.at(event.timeStamp);
       if (velocity > -0.5 && (state.by > 110 || (state.by > 30 && velocity > 0.5))) {
-        if (reducedMotion()) return onClose(index);
+        if (!goesOn()) return onClose(index);
         closing.current = true;
         place(state.by + window.innerHeight * 0.35, velocity);
         if (column.current) column.current.style.opacity = "0";

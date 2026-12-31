@@ -95,9 +95,10 @@ export function ScrollFade({
 const panelDrawerHeight =
   "[--drawer-content-max-height:calc(100dvh_-_22px_-_env(safe-area-inset-top))]!";
 
-// Lesemodus: a page under the search's bar (which stays), flat, not a sheet.
+// Lesemodus: a page under the search's bar (which stays), flat, not a sheet:
+// a hairline at its top, which a pull down parts it from the one under it by.
 const readingDrawer =
-  "rounded-t-none! [--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!";
+  "rounded-t-none! shadow-none! [--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!";
 
 /** A panel drawer's content. */
 const panelDrawerInnerClasses =

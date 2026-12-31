@@ -63,10 +63,18 @@ const SheetLayerContext = React.createContext(false);
  * nothing is drawn twice. Render it outside the explorer's root, whose
  * reduced-motion classes would stop the sheets' own motion.
  */
-function SheetLayer({ children }: { children: React.ReactNode }) {
+function SheetLayer({
+  reading = false,
+  children,
+}: {
+  /** Lesemodus, for the sheets' look from the server's HTML on (globals.css). */
+  reading?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div
       data-sheet-layer=""
+      data-reading={reading ? "" : undefined}
       className="pointer-events-none fixed inset-0 z-50"
     >
       <SheetLayerContext.Provider value>{children}</SheetLayerContext.Provider>
@@ -684,6 +692,8 @@ type DrawerProps = {
   open: boolean;
   /** Heights it rests at: fractions of the screen's height, or pixels ("66px"). */
   snapPoints?: DrawerSnapPoint[];
+  /** It stays where it is under a finger, what it holds scrolling: a page, not a sheet. */
+  fixed?: boolean;
   /** The one it rests at; its first unless given. */
   snapPoint?: DrawerSnapPoint | null;
   /** Dragged to a point, or past the lowest (null) to close. */
@@ -931,6 +941,7 @@ function DrawerContent({
       popup: () => popup.current,
       viewport: () => viewport.current,
       open: () => latest.current.open,
+      fixed: () => !!latest.current.fixed,
       snapPoints: () => latest.current.snapPoints,
       snapPoint,
       points,
@@ -1118,8 +1129,8 @@ function DrawerContent({
           // Where it rests, and a drag's movement. Before it is measured,
           // at the offset its first snap point puts it at (`useMeasured`).
           "transform-[translate3d(0,calc(var(--drawer-initial-offset,var(--drawer-snap-point-offset,0px))+var(--drawer-swipe-movement-y,0px)),0)]",
-          // In and out from below the screen; swiped away, as fast as it went.
-          "[--closed-transform:translate3d(0,calc(100%+2px),0)] data-starting-style:transform-(--closed-transform) data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*400ms)] data-swiping:duration-0",
+          // In and out from below the screen; swiped away, as fast as it went (`startRelease` in drawer-swipe.ts).
+          "[--closed-transform:translate3d(0,calc(100%+2px),0)] data-starting-style:transform-(--closed-transform) data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:duration-400 data-swiping:duration-0",
           inLayer && sheetShadowClasses,
           // Its surface runs on below its bottom edge, for a drag up past
           // full height.

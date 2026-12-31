@@ -21,6 +21,19 @@ export const reducedMotion = () =>
 /** Whether phones' sheets move between heights: unless the system asks for reduced motion. */
 export const sheetMotion = () => !reducedMotion();
 
+/**
+ * Whether what a finger lets go of goes on from there, away or back to
+ * where it was. In Lesemodus too: what's pressed is there at once, but a
+ * page following the finger and then gone, or back, in one frame is a
+ * jump. Only a system asking for reduced motion stops it.
+ */
+export const goesOn = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Marks what a finger let go of while it goes on: Lesemodus lets its transition run (globals.css). */
+export function markLetGo(element: Element, on: boolean) {
+  if (element.hasAttribute("data-let-go") !== on) element.toggleAttribute("data-let-go", on);
+}
+
 /** Whether `query` matches, following changes; `serverValue` before hydration. */
 export function useMediaQuery(query: string, serverValue = false) {
   const subscribe = useCallback(

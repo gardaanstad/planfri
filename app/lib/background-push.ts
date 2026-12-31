@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useLayoutEffect, useRef } from "react";
+import { markLetGo } from "./media";
 
 /*
  * Phones: while a modal bottom sheet is open (a menu, the filters, a choice,
@@ -70,6 +71,7 @@ export function useBackgroundPush(active: boolean) {
  */
 export function followPush(progress: number | null, transition = "none") {
   const body = document.body;
+  markLetGo(body, pushes === 1 && progress !== null && transition !== "none");
   if (pushes !== 1 || progress === null) {
     body.style.removeProperty("--push-progress");
     body.style.removeProperty("transition");

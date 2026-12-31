@@ -379,6 +379,8 @@ function ToastItem({
       data-starting-style={starting && !toast.ending ? "" : undefined}
       data-ending-style={toast.ending ? "" : undefined}
       data-swipe-direction={toast.swiped}
+      // Lesemodus lets it go on out (globals.css).
+      data-let-go={toast.swiped ? "" : undefined}
       data-swiping={swiping ? "" : undefined}
       style={
         {

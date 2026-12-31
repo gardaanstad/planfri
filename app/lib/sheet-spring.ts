@@ -1,7 +1,8 @@
 /*
  * How a phone's sheet answers the finger as it is let go: the speed it had,
- * and the way it settles from there. The drawers (drawer-swipe.ts) and the
- * modal sheets (use-swipe-dismiss.ts) share both.
+ * whether it goes away, and the way it leaves or settles from there. The
+ * drawers (drawer-swipe.ts) and the modal sheets (use-swipe-dismiss.ts)
+ * share it all.
  */
 
 /**
@@ -110,4 +111,41 @@ export function springTiming(distance: number, toward: number, duration: number)
     duration: Math.round(length),
     easing: springCurve(Math.min(springStiffness, Math.max(0, start))),
   };
+}
+
+/** Dragged past half its height, a sheet goes away as it's let go… */
+const closeFraction = 0.5;
+/** …or flung down at this speed, in px/ms. */
+const closeVelocity = 0.5;
+/** Its speed over the whole drag counts at least this long. */
+const minDragMs = 50;
+/** Dragged no further than this, it hasn't been. */
+const minDrag = 10;
+
+/**
+ * Whether a sheet `height` px tall, dragged `moved` px of the `offset` it is
+ * down in `time` ms, goes away as it's let go at `velocity` px/ms (down
+ * positive): flung, or more than half gone, and not on its way back up.
+ */
+export function letGoAway(
+  { offset, moved, height, time, velocity }: { offset: number; moved: number; height: number; time: number; velocity: number },
+) {
+  return (
+    velocity >= closeVelocity ||
+    (moved / Math.max(time, minDragMs) >= closeVelocity && velocity >= 0) ||
+    (offset > Math.max(height * closeFraction, minDrag) && velocity > -closeVelocity)
+  );
+}
+
+/** Let go to leave, it is gone in no more than this and no less. */
+const maxLeaveMs = 300;
+const minLeaveMs = 90;
+
+/** How a sheet `remaining` px from gone leaves, let go at `velocity`: on at that speed, easing out. */
+export function leaveTiming(remaining: number, velocity: number) {
+  const duration = Math.round(
+    Math.min(maxLeaveMs, Math.max(minLeaveMs, (remaining / Math.max(velocity, 0.01)) * 1.3)),
+  );
+  const start = Math.min(3, Math.max(0, (velocity * duration) / Math.max(remaining, 1)));
+  return { duration, easing: `cubic-bezier(0.3,${+(0.3 * start).toFixed(3)},0.7,0.95)` };
 }

@@ -1,37 +1,23 @@
 "use client";
 import { followPush } from "../lib/background-push";
-import { sheetMotion } from "../lib/media";
-import { fingerSpeed, springTiming } from "../lib/sheet-spring";
+import { goesOn, markLetGo } from "../lib/media";
+import { fingerSpeed, leaveTiming, letGoAway, springTiming } from "../lib/sheet-spring";
 
 import { useEffect, useEffectEvent, type RefObject } from "react";
 
 /*
- * The drawers' swipe rules (drawer-swipe.ts), for the modal sheets that
- * aren't drawers, so they close the same way:
+ * The drawers' swipe rules (drawer-swipe.ts, lib/sheet-spring.ts), for the
+ * modal sheets that aren't drawers, so they close the same way:
  */
 /** Movement before a press becomes a drag, rather than a tap. */
 const startDistance = 10;
-/** Dragged past half its height, a sheet closes on release… */
-const closeFraction = 0.5;
-/** …or flung down at this speed, in pixels per millisecond. */
-const closeVelocity = 0.5;
-/** Velocity over the whole drag counts at least this long. */
+/** Its speed over the whole drag counts at least this long. */
 const minVelocityMs = 50;
-/** Let go to close, it leaves at the finger's speed, in no more than this and no less. */
-const maxLeaveMs = 300;
-const minLeaveMs = 90;
 /** Springing back takes as long as a drawer let go does. */
 const settleMs = 340;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
-
-/** How a sheet `remaining` px from gone leaves, let go at `velocity`: on at that speed, easing out. */
-function leaveTiming(remaining: number, velocity: number) {
-  const duration = Math.round(clamp((remaining / Math.max(velocity, 0.01)) * 1.3, minLeaveMs, maxLeaveMs));
-  const start = clamp((velocity * duration) / Math.max(remaining, 1), 0, 3);
-  return { duration, easing: `cubic-bezier(0.3,${+(0.3 * start).toFixed(3)},0.7,0.95)` };
-}
 
 /**
  * Drags a bottom sheet down by touch, from anywhere on it. Inside its list a
@@ -86,6 +72,7 @@ export function useSwipeDismiss({
       offset = value;
       const transition = timing && `${timing.duration}ms ${timing.easing}`;
       panel.style.transition = transition ? `translate ${transition}` : "none";
+      markLetGo(panel, !!timing);
       panel.style.translate = value || timing ? `0 ${value}px` : "";
       // The page behind comes forward as the sheet goes.
       followPush(progress(value), transition);
@@ -106,11 +93,12 @@ export function useSwipeDismiss({
       fade = undefined;
       panel.style.removeProperty("translate");
       panel.style.removeProperty("transition");
+      markLetGo(panel, false);
       scrim?.style.removeProperty("--sheet-progress");
       followPush(null);
     };
     const springBack = (velocity: number) => {
-      const timing = sheetMotion() && offset > 0 ? springTiming(offset, Math.max(0, -velocity), settleMs) : undefined;
+      const timing = goesOn() && offset > 0 ? springTiming(offset, Math.max(0, -velocity), settleMs) : undefined;
       place(0, timing);
       window.clearTimeout(settling);
       settling = window.setTimeout(reset, (timing?.duration ?? 0) + 50);
@@ -185,13 +173,9 @@ export function useSwipeDismiss({
       if (offset <= 0) return;
       const velocity = speed.at(event.timeStamp);
       if (!began) return springBack(velocity);
-      const overall = (offset - began.from) / Math.max(event.timeStamp - began.t, minVelocityMs);
-      // Flung, or let go more than half gone, but not on its way back up.
-      const closes =
-        velocity >= closeVelocity ||
-        (overall >= closeVelocity && velocity >= 0) ||
-        (offset > Math.max(height * closeFraction, startDistance) && velocity > -closeVelocity);
-      if (!closes) return springBack(velocity);
+      const moved = offset - began.from;
+      const time = event.timeStamp - began.t;
+      if (!letGoAway({ offset, moved, height, time, velocity })) return springBack(velocity);
       leaving = true;
       const finish = () => {
         leaving = false;
@@ -200,7 +184,8 @@ export function useSwipeDismiss({
         // The sheet is gone by the next frame; it opens again from rest.
         requestAnimationFrame(reset);
       };
-      if (!sheetMotion()) return finish();
+      if (!goesOn()) return finish();
+      const overall = moved / Math.max(time, minVelocityMs);
       const timing = leaveTiming(Math.max(0, height - offset), Math.max(velocity, overall * 0.5));
       place(height, timing);
       window.setTimeout(finish, timing.duration);

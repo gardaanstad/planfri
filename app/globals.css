@@ -488,12 +488,6 @@
   inherits: false;
   initial-value: 0px;
 }
-/* A swipe's release speed, 0.1 to 1: how fast a swiped-away drawer leaves. */
-@property --drawer-swipe-strength {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
 /* How far a phone's option sheet is dragged closed, for its scrim. */
 @property --sheet-progress {
   syntax: "<number>";
@@ -1068,11 +1062,25 @@
 :is([data-reading], :root[data-instant]) [data-edge-blur] {
   display: none !important;
 }
-:is([data-reading], :root[data-instant]) :is([data-panel-header], [data-project-header]) {
+:is([data-reading], :root[data-instant]) :is([data-panel-header], [data-project-header], [data-list-header]) {
   background-color: var(--color-surface);
 }
+/* Over a photo that leads a project (phones), whole to its top: none until
+   the photo has gone from under it. */
+:is([data-reading], :root[data-instant]) [data-project-header][data-solid="false"] {
+  background-color: transparent;
+}
+/* A page's corners are square, its photo's too. */
+:is([data-reading], :root[data-instant]) [data-project-scroll] {
+  border-radius: 0;
+}
 /* What passes under a header, with no blur to say so: a hairline under it. */
-:is([data-reading], :root[data-instant]) :is([data-panel-header], [data-project-header])[data-scrolled] {
+:is([data-reading], :root[data-instant]) :is(
+    [data-panel-header][data-scrolled],
+    [data-project-header][data-scrolled],
+    [data-project-header][data-solid="true"],
+    [data-list-header][data-scrolled]
+  ) {
   box-shadow: 0 1px 0 var(--color-border);
 }
 
@@ -1081,10 +1089,11 @@
  * slides, pops, fades or eases between. Animations end where they would
  * (so what waits on them still finishes), transitions don't run. Code
  * asks `reducedMotion()`, which says so too (lib/media.ts). `data-reading`
- * holds from the server's render, `data-instant` (on the page) reaches the
- * phone's sheets.
+ * holds from the server's render, on the phones' sheets too, `data-instant`
+ * (on the page) reaches what lies beside both. What a finger lets go of goes
+ * on, away or back (`data-let-go`): it moved already.
  */
-:is([data-reading], :root[data-instant]) :is(*, *::before, *::after) {
+:is([data-reading], :root[data-instant]) :is(*:not([data-let-go]), *::before, *::after) {
   animation-duration: 0s !important;
   animation-delay: 0s !important;
   transition-duration: 0s !important;

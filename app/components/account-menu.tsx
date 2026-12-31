@@ -348,15 +348,18 @@ export function SettingsMenu<V extends string>({
             <Menu.Separator className={separator} />
           </>
         )}
-        <Menu.CheckboxItem
-          className={item}
-          checked={legend}
-          onCheckedChange={storeLegend}
-        >
-          <ListIcon size={16} aria-hidden="true" />
-          <span className="mr-3 flex-1">Tegnforklaring</span>
-          <SwitchTrack on={legend} />
-        </Menu.CheckboxItem>
+        {/* The map's; Lesemodus has none. */}
+        {!readingMode?.reading && (
+          <Menu.CheckboxItem
+            className={item}
+            checked={legend}
+            onCheckedChange={storeLegend}
+          >
+            <ListIcon size={16} aria-hidden="true" />
+            <span className="mr-3 flex-1">Tegnforklaring</span>
+            <SwitchTrack on={legend} />
+          </Menu.CheckboxItem>
+        )}
         <Menu.CheckboxItem
           className={item}
           checked={dark}

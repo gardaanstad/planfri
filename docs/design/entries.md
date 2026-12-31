@@ -16,7 +16,7 @@ category, developer and plans, an entry's shares and foot. An entry on
 top has Søk in its header ("/" too): the search on a sheet of its own
 over the panels, back to the entry by its arrow or Escape, a pick
 opening in the entry's place. Back to an entry brings its scroll and
-order back; opened, focus goes to its heading. The panel paints first
+order back, and to a project its scroll; opened, focus goes to its heading. The panel paints first
 and the map follows (its marks a deferred value, its fit after the
 frame). Over the project it was opened from, it comes back to that project
 as it closes; a project opened from it lies over it, and closing that
@@ -59,9 +59,13 @@ globals.css); the map
 is put away and comes back framed on what's open. It is instant: no
 panel pops in or out, no sheet slides, nothing fades or eases
 (`data-instant`, and `reducedMotion()` says so, `lib/media.ts`), the
-panels' code loads as the page has. The same addresses, panels and
+panels' code loads as the page has. Only what a finger lets go of goes on
+from there, away or back (`goesOn()`, `data-let-go`): a page pulled down,
+a modal sheet, a photo. The same addresses, panels and
 history. A panel is closed by going back: an arrow before its title in
-place of the ✕. A header gets a hairline under it once anything has
+place of the ✕. The keys that scroll a page scroll what's on top wherever
+focus is, and so does a wheel over the bar and the headers. A header gets
+a hairline under it once anything has
 passed under it (`data-scrolled`, there being no blur to say so). An
 entry has its trail over its lead ("Oversikt › Steder › Akershus"). The list is the projects' rows with timelines
 (`ProjectTimelines`; its heading, filters, chips and axis staying at the
@@ -72,9 +76,16 @@ them all under each, Tall below; "Sted" filters the list. Rows
 fold onto one line and figures sit three across where the column has
 room (container queries, `@2xl`). The choice holds in the browser (a
 cookie), so the server renders it so and the map isn't loaded until
-asked for. On phones, the search's bar stays over everything, with "Vis
-kartet" (`Map`) in it, and the panels are flat pages under it: no grip,
-no rounded top. Logging in,
+asked for. "Nær meg", with no map to go to, narrows the list to the place
+one is in, or from the search opens it; the settings leave out the list's
+views and the legend. On phones, the search's bar stays over everything, with "Vis
+kartet" (`Map`) in it, its results closed by a tap beside them, and the
+panels are flat pages under it: no grip,
+no rounded top, no shadow, the photo that leads a project whole under its
+arrow and ⋯. The list scrolls and stays where it is (`fixed`). A page
+pulled down from its top goes back, and what it parts from is the page it
+goes back to, scrolled as it was: the list, or the entry or project it was
+opened from, kept under it (`useTrail`). Logging in,
 `/konto`, Personvern and Åpne data stay on a card (`AuthShell`).
 
 ## Components

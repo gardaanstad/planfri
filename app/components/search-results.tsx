@@ -88,12 +88,15 @@ export function SearchCard({
   children,
   below = 0,
   over = false,
+  onLeave,
 }: {
   children: ReactNode;
   /** What the folded list takes of the screen's bottom, in px. */
   below?: number;
   /** Over panels too (Lesemodus, where the bar stays over them). */
   over?: boolean;
+  /** A tap or a drag on the page around it, which goes no further. */
+  onLeave?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -133,7 +136,23 @@ export function SearchCard({
     </div>
   );
   // Over the sheets, which lie beside the page (`SheetLayer`), so must it.
-  return over ? createPortal(card, document.body) : card;
+  if (!over) return card;
+  return createPortal(
+    <>
+      {onLeave && (
+        // The page under it, from the bar down. Left open, a tap opened what
+        // was there, under the results.
+        <div
+          className="fixed inset-x-0 top-[calc(60px+env(safe-area-inset-top))] bottom-0 z-[849]"
+          onClick={onLeave}
+          onTouchMove={onLeave}
+          data-search-leave=""
+        />
+      )}
+      {card}
+    </>,
+    document.body,
+  );
 }
 
 /** `text` with the query's words in it set in bold. */

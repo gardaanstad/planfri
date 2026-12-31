@@ -201,9 +201,12 @@ import {
 import { placeHref } from "../lib/landing";
 import {
   ReadingContext,
+  readingDrawn,
   readingLabel,
   readingRows,
   readingStored,
+  scrollPageByKey,
+  scrollPageByWheel,
   storeReading,
 } from "./reading-mode";
 import { lazyPart } from "./lazy-part";
@@ -212,6 +215,7 @@ import { cx } from "../lib/cn";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
+import { useTrail, type From } from "./use-trail";
 import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
 import MapStill from "./map-still";
@@ -390,8 +394,6 @@ const vehicleSnapPoint = "123px";
 const vehicleSnapPoints: DrawerSnapPoint[] = [compactSnapPoint, vehicleSnapPoint];
 /** The map it covers. */
 const vehicleMapInset = Number.parseInt(vehicleSnapPoint) + 8;
-/** Lesemodus on phones: the list at full height alone. */
-const readingSnapPoints: DrawerSnapPoint[] = [1];
 /** Folded, a project's snap point is its height in pixels. */
 const isFolded = (point: DrawerSnapPoint | null) => typeof point === "string";
 /** The place menu's first option: the place the map is in. */
@@ -711,6 +713,8 @@ const inlineChoiceClasses = cx(
 const explorerDrawerClasses = cx(
   mobileDrawerClasses,
   "[--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!",
+);
+const explorerSheetClasses = cx(
   "data-panel-open:brightness-95",
   // As the page opens, at the middle height (`middleSnapPoint`): its
   // height, 60px short of the screen's, less the 58% that shows. The
@@ -724,10 +728,11 @@ const explorerDrawerClasses = cx(
 const mobileDrawerInnerClasses = [
   "min-h-[57px] flex-none overflow-hidden",
   "h-[calc(100%_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
-  // As the page opens, for the offset it opens at.
-  "in-data-unmeasured:[--drawer-rest-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]",
   "pb-[env(safe-area-inset-bottom)]",
 ].join(" ");
+/** As the page opens, for the offset it opens at. */
+const mobileDrawerOpensAt =
+  "in-data-unmeasured:[--drawer-rest-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]";
 
 // Panels closed at first paint load apart, after the page is up (see
 // `usePreloadPanels`), or at once when the URL opens one: server-rendered,
@@ -795,7 +800,7 @@ const WikiIndex = entryParts.component((parts) => parts.WikiIndex);
 const ProjectTimelines = entryParts.component((parts) => parts.ProjectTimelines);
 if (
   typeof window !== "undefined" &&
-  (entryOfPath(window.location.pathname) || readingStored())
+  (entryOfPath(window.location.pathname) || readingStored() || readingDrawn())
 )
   await entryParts.load().catch(() => {});
 // Phones' drawers, drawn by the server for a phone (see drawer-part.tsx).
@@ -1209,7 +1214,9 @@ export default memo(function Explorer({
   );
   // Whether the view shows less than all of that place: then "Sted" offers
   // to zoom back out to it, at its top.
-  const [placeZoomedIn, setPlaceZoomedIn] = useState(false);
+  const [viewZoomedIn, setPlaceZoomedIn] = useState(false);
+  // Lesemodus shows no view: the place is all of it.
+  const placeZoomedIn = viewZoomedIn && !reading;
   // A picked place holds while the map flies there.
   const placeHold = useRef<{ name: string; until: number } | null>(null);
   const lastZoom = useRef<number | null>(null);
@@ -1227,6 +1234,12 @@ export default memo(function Explorer({
   // ("pop"), for its panel to take focus and its scroll back; none for the
   // page's own.
   const [entryArrival, setEntryArrival] = useState<"push" | "pop" | null>(null);
+  // The entry the one on top was opened from, and the project the open one
+  // was, as their steps in the history have it (see `useTrail`); and how far
+  // down the open project was as its step was left, for back to bring back.
+  const [entryFrom, setEntryFrom] = useState<From | null>(null);
+  const [postFrom, setPostFrom] = useState<From | null>(null);
+  const [postScroll, setPostScroll] = useState(0);
   // An entry asked to be framed, once its panel is drawn (`openEntry`).
   const frameAsked = useRef<string | null>(null);
   // Phones: an entry's drawer rests at the middle height or the full one;
@@ -1724,6 +1737,8 @@ export default memo(function Explorer({
       syncUrl();
       after?.();
     });
+    // Lesemodus's results lie over what was open: a step leaves them too.
+    if (reading && searchOpen) cancelSearch("stay");
     const path = window.location.pathname;
     const state = window.history.state ?? {};
     // A header page (Lagret, Forslag) is a step of its own, and stays open
@@ -1758,8 +1773,27 @@ export default memo(function Explorer({
     if (entryHere && !entryPath)
       setEntrySnap(over ? projectHeight(over) : middleSnapPoint);
     setEntryPath(nextEntry);
+    setEntryFrom(entryHere ? (state.entryFrom ?? null) : null);
     setEntryOverPost(over !== null);
     setPostId(next);
+    // Closed by the browser's Back, a project gives focus back to what
+    // opened it, as by its own; or, one lying ready under it (Lesemodus on
+    // phones), to that one's title. One drawn anew takes focus itself.
+    if (postId && next !== postId) {
+      const trigger = projectTriggers.current.get(postId);
+      projectTriggers.current.delete(postId);
+      const under = next && next === postTrail.under?.id ? next : null;
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && !active.closest("[inert]")) return;
+        const back = trigger?.isConnected
+          ? trigger
+          : under && document.querySelector<HTMLElement>(`[data-project-post="${CSS.escape(under)}"] #project-card-title`);
+        if (back) back.focus({ preventScroll: true });
+      });
+    }
+    setPostFrom(entryHere ? null : (state.postFrom ?? null));
+    setPostScroll(entryHere ? 0 : (state.postScroll ?? 0));
     // An entry on top shows its projects, none of them picked out.
     setSelectedId(entryHere ? null : next);
     if (entryMoved) {
@@ -1946,6 +1980,21 @@ export default memo(function Explorer({
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
   if (postId && postId !== panelPostId) setPanelPostId(postId);
+  // Lesemodus on phones: the page each was opened from, under it. By what's
+  // open, which the panels' own follow a render on: where it came from is
+  // the open one's.
+  const trailing = reading && isMobile;
+  const entryTrail = useTrail(trailing, entryPath ?? panelEntryPath, entryFrom);
+  const postTrail = useTrail(trailing, postId ?? panelPostId, postFrom);
+  const [entryUnder, entryLeaving] = [entryTrail.under?.id, entryTrail.leaving];
+  const trailEntries = useMemo(
+    () =>
+      [entryUnder, entryLeaving].flatMap((path) => {
+        const ref = path ? entryOfPath(path) : undefined;
+        return (ref && readEntry(ref, projects)) ?? [];
+      }),
+    [entryUnder, entryLeaving, projects],
+  );
   const [panelProfileName, setPanelProfileName] = useState(profileName);
   if (profileName && profileName !== panelProfileName)
     setPanelProfileName(profileName);
@@ -2152,6 +2201,17 @@ export default memo(function Explorer({
     const { place, zoomedIn } = placeLatest.current;
     if (zoomedIn) pickPlaceLatest.current(place);
   }, []);
+  /**
+   * Lesemodus has no map to go to a point on: the place it lies in, its city
+   * or its county, narrows the list, or, from the search (`open`), opens as
+   * a place picked there does.
+   */
+  function showPlaceOf(point: Point, open: boolean) {
+    const name = placesAt(point).find((name) => placesWithProjects.has(name));
+    if (!name) return notify("Ingen prosjekter i nærheten.", { info: true });
+    goToPlace(name);
+    if (open) openEntry(placeHref(name), false);
+  }
   // "Nær meg": the map about 10 km round where one is, the place no
   // filter (Norge) until the view names one.
   const [locating, setLocating] = useState(false);
@@ -2191,7 +2251,7 @@ export default memo(function Explorer({
       );
     });
   }
-  function locate(from = snapPoint) {
+  function locate(from = snapPoint, searched = false) {
     const failed = () => {
       setLocating(false);
       notify("Fikk ikke tilgang til posisjonen din.", { error: true });
@@ -2201,6 +2261,7 @@ export default memo(function Explorer({
     navigator.geolocation.getCurrentPosition(
       ({ coords: { latitude, longitude } }) => {
         setLocating(false);
+        if (readingRef.current) return showPlaceOf([latitude, longitude], searched);
         // A dot where one is, so what's near reads against it.
         frameAround([latitude, longitude], nearMeReach, from, true);
       },
@@ -2394,10 +2455,12 @@ export default memo(function Explorer({
     // opened from was over.
     const over =
       topLayer === "project" ? postId : entryPath && entryOverPost ? postId : null;
-    keepEntryPlace();
+    const scroll = keepPlace();
     if (topLayer !== "entry") rememberTrigger("entry");
+    openUnderAnew(ref.path);
+    const from = topLayer === "entry" && entryPath ? { id: entryPath, scroll } : null;
     window.history.pushState(
-      { entryOverlay: true, entryOver: over, sectionBelow },
+      { entryOverlay: true, entryOver: over, entryFrom: from, sectionBelow },
       "",
       withSearch(ref.path),
     );
@@ -2407,6 +2470,7 @@ export default memo(function Explorer({
     // what it was opened from.
     if (topLayer !== "entry") setEntrySnap(openingHeight());
     setEntryPath(ref.path);
+    setEntryFrom(from);
     setEntryArrival("push");
     setEntryOverPost(over !== null);
     if (!over && postId) setPostId(null);
@@ -2425,14 +2489,42 @@ export default memo(function Explorer({
     frameOpened(entry);
   }, [entry]);
   /**
-   * The entry on top's scroll, kept in its step of the history before a
-   * step on, for back to bring it back (see `EntryPanel`).
+   * The scroll of the entry or project on top, kept in its step of the
+   * history before a step on, for back to bring it back (see `EntryPanel`
+   * and `ProjectPost`).
    */
-  function keepEntryPlace() {
-    if (!entryPath || topLayer !== "entry") return;
-    const scroller = document.querySelector(`[data-entry-path="${CSS.escape(entryPath)}"] [data-entry-scroll]`);
-    if (scroller)
-      window.history.replaceState({ ...window.history.state, entryScroll: scroller.scrollTop }, "");
+  function keepPlace() {
+    const scroller =
+      topLayer === "entry" && entryPath
+        ? document.querySelector(`[data-entry-path="${CSS.escape(entryPath)}"] [data-entry-scroll]`)
+        : topLayer === "project" && postId
+          ? document.querySelector(`[data-project-post="${CSS.escape(postId)}"] [data-project-scroll]`)
+          : null;
+    if (!scroller) return 0;
+    const name = topLayer === "entry" ? "entryScroll" : "postScroll";
+    window.history.replaceState({ ...window.history.state, [name]: scroller.scrollTop }, "");
+    return scroller.scrollTop;
+  }
+  /**
+   * Lesemodus on phones: a link to the page the one on top was opened from
+   * opens that anew, from its top, rather than as it lies under it.
+   */
+  function openUnderAnew(id: string) {
+    if (id !== postTrail.under?.id && id !== entryTrail.under?.id) return;
+    scrollPage(id, 0);
+    // An entry takes focus itself (`arrival`).
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-project-post="${CSS.escape(id)}"] #project-card-title`)
+        ?.focus({ preventScroll: true }),
+    );
+  }
+  /** Scrolls an open project's or entry's page, by its id or path. */
+  function scrollPage(id: string, top: number) {
+    const page = CSS.escape(id);
+    document
+      .querySelector(`:is([data-project-post="${page}"], [data-entry-path="${page}"]) [data-drawer-scroll]`)
+      ?.scrollTo({ top, behavior: "instant" });
   }
   /** Frames an entry's projects (a place: the place) clear of its panel. */
   function frameEntry(path: string, known?: Entry) {
@@ -2473,7 +2565,8 @@ export default memo(function Explorer({
     const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
     if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download")) return;
     if (link.target && link.target !== "_self") return;
-    if (!rootRef.current?.contains(link) && !link.closest("[data-panel-drawer]")) return;
+    // Phones: the list's sheet and the panels' lie beside the root.
+    if (!rootRef.current?.contains(link) && !link.closest("[data-sheet-layer]")) return;
     const url = new URL(link.href);
     if (url.origin !== window.location.origin) return;
     // The overview (an entry's trail in Lesemodus): what's open closes.
@@ -2502,7 +2595,7 @@ export default memo(function Explorer({
 
   function showProfile(username: string) {
     if (username === profileName) return;
-    keepEntryPlace();
+    keepPlace();
     if (!profileName) rememberTrigger("profile");
     window.history[profileName ? "replaceState" : "pushState"](
       {
@@ -2731,6 +2824,8 @@ export default memo(function Explorer({
     // On desktop the panel it was opened from stays under it.
     if (isMobile) setModal(null);
     setPostId(id);
+    setPostFrom(null);
+    setPostScroll(0);
     setSelectedId(id);
     highlight(null);
     if (profileName) {
@@ -2747,10 +2842,13 @@ export default memo(function Explorer({
     if (overMap && postId && topLayer === "project")
       replaceUrl(withSearch(pathOf(id)));
     else {
-      keepEntryPlace();
+      const scroll = keepPlace();
+      openUnderAnew(id);
+      const from = topLayer === "project" && postId ? { id: postId, scroll } : null;
+      setPostFrom(from);
       // A project just made takes its editor's place too.
       window.history[window.history.state?.editor ? "replaceState" : "pushState"](
-        { projectOverlay: true, entryBelow, sectionBelow },
+        { projectOverlay: true, postFrom: from, entryBelow, sectionBelow },
         "",
         withSearch(pathOf(id)),
       );
@@ -2762,10 +2860,16 @@ export default memo(function Explorer({
    * `after` runs once the URL is back on the list.
    */
   function closePost(
-    focusTrigger = !isMobile || snapPoint !== compactSnapPoint,
+    focusTrigger = !isMobile || reading || snapPoint !== compactSnapPoint,
     after?: () => void,
   ) {
     const state = window.history.state ?? {};
+    // Lesemodus on phones: the project it was opened from lies under it,
+    // and is the open one once the step back is taken (see `onPopState`).
+    if (postTrail.under && state.projectOverlay) {
+      afterPop.current = after ?? null;
+      return stepBack();
+    }
     setPostId(null);
     setSelectedId(null);
     const closed = postId;
@@ -2814,6 +2918,28 @@ export default memo(function Explorer({
     if (next && !entryParts.loaded) void entryParts.load().then(toggle, () => {});
     else toggle();
   }, []);
+  // The choice as it is now, not as it was when this page was made: one gone
+  // back to is the browser's copy, and a tab beside it may have changed it.
+  useEffect(() => {
+    const follow = () => {
+      if (readingStored() !== readingRef.current) toggleReading();
+    };
+    follow();
+    const shown = (event: PageTransitionEvent) => {
+      if (event.persisted) follow();
+    };
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, [toggleReading]);
+  // Lesemodus: the keys that scroll a page scroll it, wherever focus is.
+  useEffect(() => {
+    if (!reading) return;
+    const keys = (event: KeyboardEvent) => {
+      if (!document.querySelector(overlaysOpen)) scrollPageByKey(event);
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [reading]);
   const readingMode = useMemo(
     () => ({ reading, toggle: toggleReading }),
     [reading, toggleReading],
@@ -2907,7 +3033,7 @@ export default memo(function Explorer({
 
   /** Closes what's open over the list and its header pages, the history left to whoever asks. */
   function clearPanels() {
-    keepEntryPlace();
+    keepPlace();
     leavePostView();
     setPostId(null);
     setSelectedId(null);
@@ -3252,8 +3378,9 @@ export default memo(function Explorer({
     if (vehicleOverMap) transit.close();
     setSearchOpen(true);
     setSearchActive(-1);
-    // Phones: the list folds down out of the results' way.
-    if (isMobile) {
+    // Phones: the list folds down out of the results' way (Lesemodus: a
+    // page, which they lie over).
+    if (isMobile && !reading) {
       searchSnap.current = snapPoint;
       setSnapPoint(compactSnapPoint);
     }
@@ -3344,8 +3471,9 @@ export default memo(function Explorer({
       const from = searchSnap.current ?? snapPoint;
       clearSearch();
       closeSearch("stay");
-      if (option.value === nearMeValue) return locate(from);
-      if (option.at) return frameAround(option.at.center, option.at.reach, from);
+      if (option.value === nearMeValue) return locate(from, true);
+      if (option.at)
+        return reading ? showPlaceOf(option.at.center, true) : frameAround(option.at.center, option.at.reach, from);
       goToPlace(option.value, from);
       if (option.value && option.count) openEntry(placeHref(option.value), false);
       return;
@@ -4125,6 +4253,11 @@ export default memo(function Explorer({
     if (!scroller) return;
     const below =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    // Lesemodus (phones) has no blurs: a hairline under the head instead.
+    const head = listTopFade.current?.parentElement;
+    if (head && head.hasAttribute("data-scrolled") !== scroller.scrollTop > 0)
+      head.toggleAttribute("data-scrolled", scroller.scrollTop > 0);
+    if (reading) return;
     setEdgeIn(listTopFade.current, scroller.scrollTop / edgeReach);
     setOverBlur(listTopFade.current, scroller);
     setEdgeIn(listBottomFade.current, below / edgeReach);
@@ -4137,7 +4270,7 @@ export default memo(function Explorer({
     if (listRef.current) observer.observe(listRef.current);
     if (listContentRef.current) observer.observe(listContentRef.current);
     return () => observer.disconnect();
-  }, [isMobile]);
+  }, [isMobile, reading]);
   // Desktop: the quick filters lead the list.
   const listChips = !isMobile && !nothingHere;
   // Lesemodus (desktop): the list's heading, its filters and its place at
@@ -4327,7 +4460,8 @@ export default memo(function Explorer({
     </section>
   );
 
-  const projectPost = post && (
+  /** A project's page: the open one, or, not `live`, one under it or on its way out. */
+  const projectPage = (post: ListProject, live = true) => (
     // Opened before its code has loaded (it loads ahead while the page is
     // idle): its sheet, waiting.
     <Suspense
@@ -4340,13 +4474,14 @@ export default memo(function Explorer({
       <ProjectPost
         key={post.id}
         project={post}
-        initialUpdateId={postTarget.updateId}
-        initialCommentId={postTarget.commentId}
-        initialSection={postTarget.section}
-        initialEdit={postTarget.edit}
-        initialResearch={postTarget.research}
-        closeOnEscape={!panelClosing && topLayer === "project" && !searchOver}
-        closeRef={editsClose}
+        initialUpdateId={live ? postTarget.updateId : undefined}
+        initialCommentId={live ? postTarget.commentId : undefined}
+        initialSection={live ? postTarget.section : undefined}
+        initialEdit={live ? postTarget.edit : undefined}
+        initialResearch={live ? postTarget.research : undefined}
+        initialScroll={live ? postScroll : postTrail.under?.scroll}
+        closeOnEscape={live && !panelClosing && topLayer === "project" && !searchOver}
+        closeRef={live ? editsClose : undefined}
         onClose={closeOpenPost}
         mobile={isMobile}
         saved={savedIds.has(post.id)}
@@ -4617,16 +4752,21 @@ export default memo(function Explorer({
         <ActionSheet
           label="Innstillinger"
           actions={[
-            ...densityRows(density),
-            {
-              id: "legend",
-              label: "Tegnforklaring",
-              icon: <ListIcon size={20} />,
-              checked: legendShown,
-              onSelect: () => storeLegend(!legendShown),
-              keepsOpen: true,
-              divided: true,
-            },
+            // Lesemodus has one list, and no map to explain.
+            ...(reading
+              ? []
+              : [
+                  ...densityRows(density),
+                  {
+                    id: "legend",
+                    label: "Tegnforklaring",
+                    icon: <ListIcon size={20} />,
+                    checked: legendShown,
+                    onSelect: () => storeLegend(!legendShown),
+                    keepsOpen: true,
+                    divided: true,
+                  },
+                ]),
             {
               id: "theme",
               label: "Mørk modus",
@@ -4766,7 +4906,8 @@ export default memo(function Explorer({
           </span>
         }
         // The list's view, here rather than over the list.
-        views={{ value: density, options: densityOptions, onChange: storeDensity }}
+        // Lesemodus has one of its own.
+        views={reading ? undefined : { value: density, options: densityOptions, onChange: storeDensity }}
         onSettings={user ? () => openProfile("settings") : undefined}
       />
     </div>
@@ -4807,7 +4948,7 @@ export default memo(function Explorer({
    * desktop, a drawer on phones.
    */
   function layerContent(layer: Layer) {
-    if (layer === "project") return projectPost || missingProject;
+    if (layer === "project") return post ? projectPage(post) : missingProject;
     const frame = {
       mobile: isMobile,
       name: layer,
@@ -5061,89 +5202,142 @@ export default memo(function Explorer({
       folded: isFolded(postSnap.point),
     };
   }
+  /** Lesemodus: the page under a layer's, or the one on its way out over it (`useTrail`). */
+  function trailDrawer(layer: "project" | "entry", id: string, leaving: boolean, index: number) {
+    const trail = layer === "project" ? postTrail : entryTrail;
+    const project = layer === "project" ? projects.find((item) => item.id === id) : undefined;
+    const found = layer === "entry" ? trailEntries.find((item) => item.path === id) : undefined;
+    if (!project && !found) return null;
+    return (
+      <PanelDrawer
+        key={`${layer}-${id}`}
+        name={layer}
+        title={project?.title ?? (found ? entryHeadline(found) : "")}
+        photoLed={!!project && projectPhotos(project).length > 0}
+        index={index}
+        // All closed at once, the one under goes with the one over it.
+        open={!leaving && (liveLayers.includes(layer) || held.includes(layer))}
+        active={false}
+        onDismiss={() => {}}
+        onClosed={() => {
+          if (!leaving) return;
+          trail.left();
+          // Gone back from to the page opened from it, it lies under that
+          // one now, as it was left then.
+          const from = layer === "project" ? postFrom : entryFrom;
+          if (from?.id === id) requestAnimationFrame(() => scrollPage(id, from.scroll));
+        }}
+      >
+        {project
+          ? projectPage(project, false)
+          : found && (
+              <Panel mobile name="entry" active={false} onClose={() => {}}>
+                <EntryPanel key={id} entry={found} all={projects} startScroll={trail.under?.scroll} />
+              </Panel>
+            )}
+      </PanelDrawer>
+    );
+  }
+  const layerDrawer = (layer: Layer, index: number) => (
+    <PanelDrawer
+      key={
+        layer === "project"
+          ? `project-${panelPostId}`
+          : layer === "entry"
+            ? `entry-${panelEntryPath}`
+            : layer
+      }
+      name={layer}
+      title={layerTitles[layer]}
+      photoLed={layer === "project" && !!post && projectPhotos(post).length > 0}
+      index={index}
+      open={liveLayers.includes(layer) || held.includes(layer)}
+      active={layer === topLayer}
+      onDismiss={() => {
+        if (liveLayers.includes(layer)) closeLayer(layer);
+      }}
+      onOpened={() => {
+        if (layer === topLayer && held.length) setHeld([]);
+        if (layer !== "project") return;
+        startTransition(() => setPostSnap((current) => current && { ...current, fold: foldHeight() }));
+        if (!raiseBehindPost.current) return;
+        raiseBehindPost.current = false;
+        setSnapInstantly(true);
+        setSnapPoint(middleSnapPoint);
+      }}
+      onClosed={() => exited(layer)}
+      onEnter={
+        layer === "project"
+          ? () => {
+              if (!meetPost.current) return;
+              meetPost.current = false;
+              // A frame on, the two start moving together.
+              requestAnimationFrame(() => {
+                if (!meetPending.current) return;
+                meetPending.current = false;
+                setMeetQuickly(true);
+                setSnapPoint(middleSnapPoint);
+              });
+              meetPending.current = true;
+            }
+          : undefined
+      }
+      // Resting over the map, a project or a station carries the map
+      // controls.
+      edge={
+        layer === "project" && postSnap?.id === panelPostId ? (
+          <div
+            ref={postControlsSlotNode}
+            data-map-controls-slot=""
+            className={controlsSlotClasses}
+          />
+        ) : layer === "transit" || layer === "street" ? (
+          <div
+            ref={stationControlsSlotNode}
+            data-map-controls-slot=""
+            className={controlsSlotClasses}
+          />
+        ) : layer === "entry" ? (
+          <div
+            ref={entryControlsSlotNode}
+            data-map-controls-slot=""
+            className={controlsSlotClasses}
+          />
+        ) : undefined
+      }
+      onMotion={
+        layer === "project" && postSnap?.id === panelPostId
+          ? followPostDrawer
+          : layer === "transit" || layer === "street"
+            ? followStationDrawer
+            : layer === "entry"
+              ? followEntryDrawer
+              : undefined
+      }
+      snap={layerSnap(layer)}
+    >
+      {layerContent(layer)}
+    </PanelDrawer>
+  );
   const panelDrawers =
     isMobile &&
-    mobileLayers.map((layer, index) => (
-      <PanelDrawer
-        key={
-          layer === "project"
-            ? `project-${panelPostId}`
-            : layer === "entry"
-              ? `entry-${panelEntryPath}`
-              : layer
-        }
-        name={layer}
-        title={layerTitles[layer]}
-        photoLed={layer === "project" && !!post && projectPhotos(post).length > 0}
-        index={index}
-        open={liveLayers.includes(layer) || held.includes(layer)}
-        active={layer === topLayer}
-        onDismiss={() => {
-          if (liveLayers.includes(layer)) closeLayer(layer);
-        }}
-        onOpened={() => {
-          if (layer === topLayer && held.length) setHeld([]);
-          if (layer !== "project") return;
-          startTransition(() => setPostSnap((current) => current && { ...current, fold: foldHeight() }));
-          if (!raiseBehindPost.current) return;
-          raiseBehindPost.current = false;
-          setSnapInstantly(true);
-          setSnapPoint(middleSnapPoint);
-        }}
-        onClosed={() => exited(layer)}
-        onEnter={
-          layer === "project"
-            ? () => {
-                if (!meetPost.current) return;
-                meetPost.current = false;
-                // A frame on, the two start moving together.
-                requestAnimationFrame(() => {
-                  if (!meetPending.current) return;
-                  meetPending.current = false;
-                  setMeetQuickly(true);
-                  setSnapPoint(middleSnapPoint);
-                });
-                meetPending.current = true;
-              }
-            : undefined
-        }
-        // Resting over the map, a project or a station carries the map
-        // controls.
-        edge={
-          layer === "project" && postSnap?.id === panelPostId ? (
-            <div
-              ref={postControlsSlotNode}
-              data-map-controls-slot=""
-              className={controlsSlotClasses}
-            />
-          ) : layer === "transit" || layer === "street" ? (
-            <div
-              ref={stationControlsSlotNode}
-              data-map-controls-slot=""
-              className={controlsSlotClasses}
-            />
-          ) : layer === "entry" ? (
-            <div
-              ref={entryControlsSlotNode}
-              data-map-controls-slot=""
-              className={controlsSlotClasses}
-            />
-          ) : undefined
-        }
-        onMotion={
-          layer === "project" && postSnap?.id === panelPostId
-            ? followPostDrawer
-            : layer === "transit" || layer === "street"
-              ? followStationDrawer
-              : layer === "entry"
-                ? followEntryDrawer
-                : undefined
-        }
-        snap={layerSnap(layer)}
-      >
-        {layerContent(layer)}
-      </PanelDrawer>
-    ));
+    mobileLayers
+      .flatMap((layer) => {
+        const live = { layer, id: "", leaving: false };
+        if (layer !== "project" && layer !== "entry") return [live];
+        const { under, leaving } = layer === "project" ? postTrail : entryTrail;
+        return [
+          ...(under ? [{ layer, id: under.id, leaving: false }] : []),
+          live,
+          ...(leaving ? [{ layer, id: leaving, leaving: true }] : []),
+        ];
+      })
+      // Bottom to top, each over the one before it.
+      .map(({ layer, id, leaving }, index) =>
+        id && (layer === "project" || layer === "entry")
+          ? trailDrawer(layer, id, leaving, index)
+          : layerDrawer(layer, index),
+      );
 
   // Lesemodus (desktop): one plain bar across the top, lined up with the
   // column under it: the mark and name, the search, then the way back to
@@ -5209,6 +5403,15 @@ export default memo(function Explorer({
             }
             aria-label="Prosjekter"
             data-sidebar-mode={sidebarMode}
+            // Lesemodus: over its bar and headers too. (A menu's own is
+            // elsewhere on the page.)
+            onWheel={
+              reading
+                ? (event) => {
+                    if (event.currentTarget.contains(event.target as Node)) scrollPageByWheel(event.nativeEvent);
+                  }
+                : undefined
+            }
           >
             {sidebarMode === "collapsed" && (
               // Collapsed, the toggle and the logo stand on a card in the
@@ -5310,6 +5513,7 @@ export default memo(function Explorer({
                 <div
                   className="pointer-events-auto absolute inset-0 z-[80] overflow-y-auto overscroll-contain bg-surface scroller"
                   data-search-ui=""
+                  data-reading-results=""
                 >
                   {searchResults}
                 </div>
@@ -5538,7 +5742,11 @@ export default memo(function Explorer({
             )}
             {isMobile && resultsShown && (
               // Down to the folded list; Lesemodus has none.
-              <SearchCard over={reading} below={reading ? 0 : compactMapInset}>
+              <SearchCard
+                over={reading}
+                below={reading ? 0 : compactMapInset}
+                onLeave={reading ? () => cancelSearch("stay") : undefined}
+              >
                 {searchResults}
               </SearchCard>
             )}
@@ -5635,17 +5843,15 @@ export default memo(function Explorer({
       {/* Phones: the list's drawer and the panels', beside the root (see
           `SheetLayer`). */}
       {isMobile && (
-        <SheetLayer>
+        <SheetLayer reading={reading}>
           <Drawer
             open
-            // Lesemodus: the list stands at full height, the map put away.
-            snapPoints={reading ? readingSnapPoints : drawerSnapPoints}
-            snapPoint={reading ? 1 : snapPoint}
+            // Lesemodus: a page at full height, which scrolls and stays
+            // where it is, the map put away.
+            fixed={reading}
+            snapPoints={reading ? undefined : drawerSnapPoints}
+            snapPoint={reading ? undefined : snapPoint}
             onSnapPointChange={(point, details) => {
-              if (reading) {
-                if (point !== 1) details.cancel();
-                return;
-              }
               // Swiped past its lowest point, it stays open:
               // The navigation drawer always settles at its compact height.
               if (point === null) {
@@ -5674,13 +5880,13 @@ export default memo(function Explorer({
               // Escape with the search's results open closes them.
               if (details.reason === "escape-key" && searchOpen)
                 return cancelSearch();
-              minimizeDrawer();
+              if (!reading) minimizeDrawer();
             }}
           >
             <DrawerVirtualKeyboardProvider>
               <DrawerContent
                 restOffset
-                floating={!reading && snapPoint !== 1}
+                floating={reading ? undefined : snapPoint !== 1}
                 onMotion={followDrawer}
                 edge={
                   <>
@@ -5736,7 +5942,7 @@ export default memo(function Explorer({
                   // edge as the sheet moves under it. It stays while a panel
                   // is over it, so it is already there as a closing panel
                   // leaves. Folding, it slides away under the head.
-                  <ScrollFade held shown={snapPoint !== 1} head="[data-list-header]" />
+                  !reading && <ScrollFade held shown={snapPoint !== 1} head="[data-list-header]" />
                 }
                 data-explorer-drawer=""
                 data-panel-open={liveLayers.length > 0 || undefined}
@@ -5745,15 +5951,17 @@ export default memo(function Explorer({
                 className={cx(
                   explorerDrawerClasses,
                   // Lesemodus: a page under the bar, not a sheet.
-                  reading && "rounded-t-none!",
+                  reading ? "rounded-t-none! shadow-none!" : explorerSheetClasses,
                   // Let a swipe move the drawer before its content starts scrolling,
                   // unless the content is scrolled already (`useScrolledMark`).
-                  snapPoint !== 1 &&
+                  !reading &&
+                    snapPoint !== 1 &&
                     "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
                 )}
-                contentClassName={cx(mobileDrawerInnerClasses, unselectable)}
+                contentClassName={cx(mobileDrawerInnerClasses, !reading && mobileDrawerOpensAt, unselectable)}
                 onWheel={(event) => {
                   if (
+                    reading ||
                     snapPoint === 1 ||
                     event.ctrlKey ||
                     event.deltaY <= 4 ||
@@ -5768,7 +5976,7 @@ export default memo(function Explorer({
                   setSnapPoint(isFolded(snapPoint) ? middleSnapPoint : 1);
                 }}
                 handle={
-                  <div className={gripStrip}>
+                  !reading && <div className={gripStrip}>
                     <button
                       ref={drawerHandleRef}
                       className={cx(
@@ -5800,8 +6008,9 @@ export default memo(function Explorer({
               >
                 <DrawerTitle>Utforsk prosjekter</DrawerTitle>
                 <DrawerDescription className="sr-only">
-                  Dra eller trykk på håndtaket for å endre høyden. Utforsk
-                  kart, prosjekter og dem du har lagret.
+                  {reading
+                    ? "Prosjektene, med steder, kategorier, utviklere og planer."
+                    : "Dra eller trykk på håndtaket for å endre høyden. Utforsk kart, prosjekter og dem du har lagret."}
                 </DrawerDescription>
                 {drawerBody}
               </DrawerContent>

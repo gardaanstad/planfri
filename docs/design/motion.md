@@ -52,5 +52,10 @@
 - A container doesn't ask what it holds with `:has()` in what a phone shows:
   each focus or press in it restyles all of it. What it holds says so instead
   (`markPhoto`).
+- **Reads come before writes as a sheet is let go.** A measurement between
+  the one that takes it away and the one that gives its slide a length drew
+  it gone at once. Its parent hears that it left a frame on, once the slide
+  is under way, and has a quarter of a second to close it (a step back in
+  the history takes some frames) before it comes back as refused.
 - Code that waits on an animation must still finish when there is none
   (`finished` of an animation that never ran, no `transitionend`).

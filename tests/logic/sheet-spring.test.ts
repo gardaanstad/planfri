@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fingerSpeed, springTiming } from "../../app/lib/sheet-spring";
+import { fingerSpeed, leaveTiming, letGoAway, springTiming } from "../../app/lib/sheet-spring";
 
 /** The speed let go at after `moves`, each [ms, px]. */
 function flick(moves: [number, number][], end = moves.at(-1)![0]) {
@@ -56,5 +56,28 @@ test("a sheet let go sets off at the finger's speed, on a curve Safari's composi
     expect(duration).toBeGreaterThanOrEqual(170);
     // Its first moments' speed, in px/ms.
     if (y1 < 1) expect((y1 / x1) * (distance / duration)).toBeCloseTo(toward, 0);
+  }
+});
+
+test("a sheet goes away flung or more than half gone, and not on its way back up", () => {
+  const letGo = (offset: number, velocity: number, time = 1000) =>
+    letGoAway({ offset, moved: offset, height: 780, time, velocity });
+  expect(letGo(60, 0.8)).toBe(true);
+  expect(letGo(200, 0, 200)).toBe(true);
+  expect(letGo(200, 0)).toBe(false);
+  expect(letGo(420, 0)).toBe(true);
+  // Pulled far down, then flicked back.
+  expect(letGo(420, -0.8)).toBe(false);
+  expect(letGo(200, -0.1, 200)).toBe(false);
+});
+
+test("a sheet leaves at the finger's speed, and is soon gone", () => {
+  for (const [remaining, velocity] of [[500, 0], [500, 1], [500, 2.5], [300, 6], [0, 1]]) {
+    const { duration, easing } = leaveTiming(remaining, velocity);
+    const [x1, y1] = /\((.*)\)/.exec(easing)![1].split(",").map(Number);
+    expect(duration).toBeGreaterThanOrEqual(90);
+    expect(duration).toBeLessThanOrEqual(300);
+    expect(y1).toBeLessThanOrEqual(1);
+    if (remaining && y1 < 0.9) expect((y1 / x1) * (remaining / duration)).toBeCloseTo(velocity, 1);
   }
 });

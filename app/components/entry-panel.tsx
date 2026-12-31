@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownUp,
   ArrowUpRight,
@@ -245,6 +245,7 @@ export default memo(function EntryPanel({
   entry,
   all,
   arrival,
+  startScroll = 0,
   onSearch,
 }: {
   entry: Entry;
@@ -252,6 +253,8 @@ export default memo(function EntryPanel({
   all: ListProject[];
   /** How it was reached: a step on, back or forward, or (none) the page's own load. */
   arrival?: "push" | "pop" | null;
+  /** How far down it stands from the start, lying under the page opened from it (Lesemodus). */
+  startScroll?: number;
   /** Opens the search over it (beside the map, where the entry covers the sidebar's). */
   onSearch?: () => void;
 }) {
@@ -273,6 +276,10 @@ export default memo(function EntryPanel({
     if (kept && scroller.current) scroller.current.scrollTop = kept;
     heading.current?.focus({ preventScroll: true });
   }, [arrival]);
+  const start = useEffectEvent(() => {
+    if (startScroll && scroller.current) scroller.current.scrollTop = startScroll;
+  });
+  useLayoutEffect(() => start(), []);
 
   /** An order chosen, kept in this entry's step of the history, for back to bring it back. */
   function keepSort<T extends string>(set: (value: T) => void, value: T) {
