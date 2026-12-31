@@ -9,6 +9,7 @@
  * and fills of before (maplibre-projects.ts).
  */
 import { type Status, statuses } from "../lib/data";
+import { isLongDone } from "../lib/time-travel";
 import type { TransitLadder } from "../lib/transit";
 import type { Rgba } from "./gl-map/gl";
 import type { ProjectDot, ProjectStroke } from "./gl-map/shapes";
@@ -53,10 +54,10 @@ export function rgbaOf(css: string): Rgba {
   return rgba;
 }
 
-/** The strokes and fills a project's shape is drawn with as it stands, lowest first, each by the layer it's in. */
-export function strokesOf(entry: PaintEntry, ink: Ink): Draw<Stroke>[] {
+/** The strokes and fills a project's shape is drawn with as it stands, lowest first, each by the layer it's in. `year`: the one shown, null today. */
+export function strokesOf(entry: PaintEntry, ink: Ink, year: number | null = null): Draw<Stroke>[] {
   const { drawn, shape } = entry;
-  if (!drawn.kind || shape.tier === Tier.Hidden) return [];
+  if (!drawn.kind || shape.tier === Tier.Hidden || isUnmarked(entry, year)) return [];
   return layersOf(entry)
     .filter(({ holds }) => holds(entry))
     .map(({ id: layer, look, clear }) => {
@@ -96,6 +97,10 @@ function kindOf(drawn: Drawn) {
   }
   return kind;
 }
+
+/** Long done and at rest, what's outlined is the map's own, with nothing drawn; it answers the pointer as before. */
+const isUnmarked = ({ drawn, shape }: PaintEntry, year: number | null) =>
+  drawn.kind === "line" && shape.tier === Tier.Base && !shape.focused && kindOf(drawn).outlined && isLongDone(drawn.project, year);
 
 /** One layer of the projects' shapes: those it draws, and how. */
 type Layer = {

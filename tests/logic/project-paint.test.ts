@@ -36,12 +36,15 @@ const drawsOf = (project: ListProject, shape: Partial<ShapeState> = {}) =>
 const layersOf = (project: ListProject, shape: Partial<ShapeState> = {}) => drawsOf(project, shape).map(({ layer }) => layer);
 
 test("a finished road is the map's own, and all that's the project's is its outline, hollow", () => {
-  const strokes = drawsOf(line("old", "Vei", "completed", now - 6));
+  const strokes = drawsOf(line("new", "Vei", "completed", now - 1));
   expect(strokes.map(({ layer }) => layer)).toEqual(["p-decided-outline"]);
   const [{ draw }] = strokes;
   expect(draw.color).toEqual(rgbaOf(statuses.completed.color));
   for (const zoom of [9, 12, 15, 17]) expect(sizeAt(draw.inner!, zoom)).toBeLessThan(sizeAt(draw.width, zoom));
-  // As new as this year's, it's drawn alike.
+  // Long done, nothing marks it till it's open, pointed at or focused.
+  expect(layersOf(line("old", "Vei", "completed", now - 6))).toEqual([]);
+  expect(layersOf(line("old", "Jernbane", "completed", now - 6))).toEqual([]);
+  expect(layersOf(line("old", "Vei", "completed", now - 6), { focused: true })).toEqual(["p-decided-lit", "p-decided-outline"]);
   expect(layersOf(line("new", "Vei", "completed", now))).toEqual(["p-decided-outline"]);
   // Open or under the pointer, it fills with its status.
   expect(layersOf(line("old", "Vei", "completed", now - 6), { tier: Tier.Top, emphasized: true })).toEqual(["p-up-lit", "p-up-outline"]);

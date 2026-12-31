@@ -105,6 +105,7 @@ export default function PlanfriMap(props: Props) {
   const baseTone: BaseTone = theme === "dark" && layer === "standard" ? "dark" : "light";
   const [opened] = useState(() => openedOn(props));
   const drawing = opened.drawing !== null;
+  const year = transit?.year ?? null;
   // Whether a project is open, or a station or a line of the network: the others step back.
   const selecting = Boolean(selectedId || selectedGroup?.length || transit?.selectedId);
   // Its own first view is in: the network at rest, no part of what the map
@@ -136,6 +137,7 @@ export default function PlanfriMap(props: Props) {
   const { layer: projectLayer, highlight, layOut, absorb } = useProjectLayer(map && !standby && !drawing ? map.surface : null, props, () => {
     const made = glProjectSink(map!, inkOf(baseTone, container.current));
     made.setSelecting(selecting);
+    made.setYear(year);
     sink.current = made;
     return {
       sink: made,
@@ -350,6 +352,9 @@ export default function PlanfriMap(props: Props) {
 
   // With the project itself (map-overlays.ts).
   useEffect(() => afterPaint(() => sink.current?.setSelecting(selecting)), [selecting]);
+  useEffect(() => {
+    sink.current?.setYear(year);
+  }, [year]);
   useEffect(() => {
     map?.setTone(baseTone);
     const ink = inkOf(baseTone, container.current);

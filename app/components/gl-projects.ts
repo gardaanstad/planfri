@@ -58,6 +58,8 @@ function geometriesOf(shapes: { key: string; drawn: Drawn }[]): Geometry[] {
 export type GlProjectSink = ProjectSink & {
   /** A project is open: the others step back. */
   setSelecting: (on: boolean) => void;
+  /** The year shown, null today: what was long done by then has no outline. */
+  setYear: (year: number | null) => void;
   /** The base map's tone or the accent changed. */
   setInk: (ink: Ink) => void;
   /** What each layer draws of a project in sight now, as the specs read it. */
@@ -71,6 +73,7 @@ export type GlProjectSink = ProjectSink & {
 export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
   let ink = initialInk;
   let selecting = false;
+  let year: number | null = null;
   let frozen = false;
   let order: Drawn[] = [];
   const entries = new Map<string, Entry>();
@@ -87,7 +90,7 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
   /** The shapes given to the renderer, by key: each as it's first drawn, as far out hardly one is. */
   const given = new Map<string, Geometry>();
   /** What a project's drawn with, worked out as it changes. */
-  const strokesNow = (entry: Entry) => (entry.strokes ??= strokesOf(entry, ink).map(({ draw, ...rest }) => ({ ...rest, draw: { key: keyOf(entry.drawn), ...draw } })));
+  const strokesNow = (entry: Entry) => (entry.strokes ??= strokesOf(entry, ink, year).map(({ draw, ...rest }) => ({ ...rest, draw: { key: keyOf(entry.drawn), ...draw } })));
   const dotNow = (entry: Entry) => (entry.dots ??= dotOf(entry, ink));
 
   // Changes come in runs (a regrouping sets hundreds of states): drawn once
@@ -151,6 +154,12 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
     setSelecting(on) {
       selecting = on;
       map.setStepBack(on);
+    },
+    setYear(next) {
+      if (next === year) return;
+      year = next;
+      for (const entry of entries.values()) entry.strokes = undefined;
+      redraw();
     },
     setInk(next) {
       ink = next;

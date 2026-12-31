@@ -32,7 +32,7 @@ picture, not layers to choose between. Hold every addition to these:
 | Foreslått | thin broken line | the same | the same | tint 20%, broken hairline | 3.5px |
 | Planlegges | a line | a road | outlined | tint 36% | 4.25px |
 | Under bygging | dashed track, outlined | a road | outlined | tint 48% | 5px |
-| Ferdigstilt | – | – | thinly outlined | tint 30% | 3.75px |
+| Ferdigstilt | – | – | thinly outlined for two years, then nothing | tint 30% | 3.75px |
 
 - **As wide as the map's own.** A railway has its mode's line; a road is as
   wide as one of its class on the base map (`road-widths.ts`), its class read
@@ -41,7 +41,9 @@ picture, not layers to choose between. Hold every addition to these:
 - **On what's there** (`isAlongExisting`) is everything finished, a street
   (they're done up, seldom laid), and what its title says is upgraded or
   names by its street. The outline is hollow, so the street or track shows
-  through it. Track being laid is outlined on new ground too: how far it's
+  through it. More than two years after it's finished (`isLongDone`), a line
+  is the map's own, with no outline until it's open, pointed at or focused; it
+  answers the pointer as before. Track being laid is outlined on new ground too: how far it's
   come is what's in it.
 - **An area is tinted**, what's there showing through, with a hairline to its
   shape as the map's buildings have.
@@ -224,12 +226,13 @@ goes: its rails are in the street. It's read once the map has its own first
 view in: far out the railways alone, from a file of 14 kB (`farOf`), and all
 of it from zoom 7.5.
 
-**Track a finished project made is outlined** at rest: a line in
+**Track a project finished in the last two years made is outlined** at rest: a line in
 Ferdigstilt's green on each side, 0.7 to 1.7px wide and a little off the lines
 (`outlineGap`), the map's tone between. It says there's something to read
 there, and where one project ends and the next begins. It's of the projects
 the map shows, so it goes with a filter that leaves them out, and in another
-year it's of those done by then. Those being planned or built have lines of
+year it's of those done in the two years up to it. Older track, Grorudbanen's
+say, has none, and is still found under the pointer. Those being planned or built have lines of
 their own, drawn alike. Brought forward it goes: there the lines' own colours
 are what's read.
 

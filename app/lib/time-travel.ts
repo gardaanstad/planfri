@@ -173,6 +173,23 @@ export const isOpening = (project: ListProject) => opening.has(project);
 /** Not done today, though it is in the year shown: the base map doesn't have it. */
 export const isYetToCome = (project: ListProject) => toCome.has(project);
 
+/** How many years a finished project is outlined on the map; after that it's the map's own. */
+export const outlinedYears = 2;
+/**
+ * Done more than `outlinedYears` before `year`'s end, or before today with
+ * none given: nothing marks it on the map until it's open or pointed at. A
+ * date that's only a year counts as its end, and one with no date is as old
+ * as can be. What isn't done today is never so: the map hasn't got it.
+ */
+export function isLongDone(project: ListProject, year: number | null = null) {
+  if (project.status !== "completed" || isYetToCome(project)) return false;
+  const now = new Date();
+  const [at, month] = year === null ? [now.getFullYear(), now.getMonth() + 1] : [year, 12];
+  const since = `${at - outlinedYears}-${String(month).padStart(2, "0")}`;
+  const date = project.timeline.findLast(({ phase }) => phase === "completed")?.date ?? "";
+  return date < since.slice(0, date.length || undefined);
+}
+
 function asOf(
   project: ListProject,
   { status, shelved = false, certain, opens }: YearStatus,

@@ -10,7 +10,7 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type Status, statuses } from "../lib/data";
 import type { ListProject, Point } from "../lib/data";
-import { isUncertain, isYetToCome } from "../lib/time-travel";
+import { isLongDone, isUncertain, isYetToCome } from "../lib/time-travel";
 import type { TransitTone } from "../lib/transit-look";
 import { loadSections } from "../lib/transit-sections";
 import type { GlMap } from "./gl-map/gl-map";
@@ -40,7 +40,7 @@ type Props = {
   shown: readonly ListProject[];
   /** Whether the network's read and drawn (the root's `data-transit-network`), or null once the layer's gone. */
   onNetwork: (state: "loading" | "loaded" | null) => void;
-  /** The finished projects whose track it draws and outlines, which so need no line of their own. */
+  /** The finished projects whose track it draws, outlined while they're new, which so need no line of their own. */
   onAbsorb: (ids: ReadonlySet<string>) => void;
   /** The project whose name is under the pointer, to bring out on the map, or none. */
   onTitle: (id: string | null) => void;
@@ -63,9 +63,9 @@ const trackOf = (tracks: TransitLayer["tracks"], id: string | null) => {
 /** Whether a project is still to come in the year shown. */
 const isAhead = (shown: readonly ListProject[], id: string) => shown.some((project) => project.id === id && isYetToCome(project));
 
-/** The track the finished projects on the map made, for the renderer to outline; not of one that's drawn out over it, nor still to come. */
-const madeOf = (tracks: TransitLayer["tracks"], shown: readonly ListProject[]) => {
-  const own = tracks ? shown.filter((project) => project.status === "completed" && !isYetToCome(project) && tracks.pieces(project.id)) : [];
+/** The track the finished projects on the map made, for the renderer to outline; not of one that's drawn out over it, long done by the year shown, nor still to come. */
+const madeOf = (tracks: TransitLayer["tracks"], shown: readonly ListProject[], year: number | null) => {
+  const own = tracks ? shown.filter((project) => project.status === "completed" && !isYetToCome(project) && !isLongDone(project, year) && tracks.pieces(project.id)) : [];
   return own.length ? { of: own.map(({ id }) => id).join(), pieces: own.flatMap(({ id }) => tracks!.pieces(id)!), color: statuses.completed.color } : null;
 };
 
@@ -169,7 +169,7 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
     onAbsorb(new Set(drawn && tracks ? projects?.filter((project) => project.status === "completed" && tracks.pieces(project.id) && (project.id !== openId || tracks.isWhole(openId))).map(({ id }) => id) : []));
   }, [drawn, tracks, projects, openId, onAbsorb]);
   useEffect(() => () => onAbsorb(new Set()), [onAbsorb]);
-  const outlined = useMemo(() => madeOf(tracks, shown), [tracks, shown]);
+  const outlined = useMemo(() => madeOf(tracks, shown, year), [tracks, shown, year]);
   const nameOnly = opened ?? openId;
   const titles = useMemo(() => (near ? titlesOf(shown, tone) : null), [near, shown, tone]);
   const picked = useRef<Point | null>(null);

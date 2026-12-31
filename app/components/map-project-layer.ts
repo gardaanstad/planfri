@@ -124,7 +124,7 @@ export type ProjectLayer = {
    */
   layOut: (ids: LaidOut) => void;
   /**
-   * Finished railways whose track the map's network draws and outlines (gl-transit-layer.tsx):
+   * Finished railways whose track the map's network draws (gl-transit-layer.tsx):
    * they have no line of their own but while one's open, hovered or focused,
    * and leave the pointer to the network, which says who made it.
    */

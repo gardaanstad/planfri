@@ -4,6 +4,7 @@ import { type LegacyTimeline, upgradeProject } from "../../app/lib/timeline";
 import {
   doneByYear,
   firstYear,
+  isLongDone,
   isOpening,
   isUncertain,
   isYetToCome,
@@ -279,4 +280,18 @@ test("a project rebuilt is done, then planned and built again", () => {
   expect(at(subject, 1990)).toMatchObject({ status: "completed", opens: true });
   expect(at(subject, 2022)?.status).toBe("planned");
   expect(at(subject, 2029)).toMatchObject({ status: "completed", opens: true });
+});
+
+test("a project is long done more than two years after its date, or by the year shown", () => {
+  const today = new Date();
+  const monthsAgo = (months: number) => new Date(Date.UTC(today.getFullYear(), today.getMonth() - months, 1)).toISOString().slice(0, 7);
+  const done = (date?: string): Project => ({ ...project({ status: "completed", phaseDates: {} }), timeline: [{ id: "a", phase: "completed", now: true, ...(date && { date }) }] });
+  expect(isLongDone(done(monthsAgo(25)))).toBe(true);
+  expect(isLongDone(done(monthsAgo(24)))).toBe(false);
+  expect(isLongDone(done(`${today.getFullYear() - 2}`))).toBe(false);
+  expect(isLongDone(done(`${today.getFullYear() - 3}`))).toBe(true);
+  expect(isLongDone(done())).toBe(true);
+  expect(isLongDone(done("2010"), 2012)).toBe(false);
+  expect(isLongDone(done("2010"), 2013)).toBe(true);
+  expect(isLongDone(project({ status: "construction", phaseDates: {}, year: "2010" }))).toBe(false);
 });
