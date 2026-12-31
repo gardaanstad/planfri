@@ -119,6 +119,15 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   live (`toCome` in community-provider.tsx says it's on its way). A page
   that filters or gathers them (a search, a place, an entry, Lesemodus)
   still waits for them all.
+- **Pressed first, fetched ahead**: menus, sheets, the search's results, a
+  project's page and its photos (`pressedFirst` in server/production.ts) are
+  named at the page's end, and fetched together once the map has drawn its
+  first view (`fetchCode` in explorer.tsx), compiled as they come in
+  (`compileHints`); one at a time, each waited for a round trip of its own.
+  Sooner, they held up what the map draws from by half a second. They're
+  then run while the page is idle, with the rest of the panels' code.
+  Loaded, `dynamic()` and `lazyPart` render them in place: `React.lazy`
+  suspends once even so, and what it waited for then shows 0.3 s late.
 - **Fetched early, not preloaded**: the data such a page hydrates with (the
   projects' list) and what the map opens on (the baked overview's manifest
   and letters) are fetched by a script in the head (`app/lib/early.ts`),

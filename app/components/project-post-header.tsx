@@ -37,7 +37,7 @@ import { FoldedSurface, headerControl, markPhoto } from "./panel";
 import { useProjectEdit } from "./project-edit-context";
 import { useTitleFit } from "./use-title-fit";
 
-const EmbedCode = dynamic(() => import("./embed-code"));
+const EmbedCode = dynamic(() => import("./embed-code"), { ahead: true });
 // Only in edit mode (see project-post.tsx's ProjectFields).
 const TitleField = dynamic(() => import("./project-fields").then((m) => m.TitleField));
 

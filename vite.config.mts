@@ -10,6 +10,7 @@ import { defineConfig, type Plugin, type Rolldown } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { bakedAt, bakedBuild, bakeOut } from "./scripts/bake/build";
+import { firstLoad } from "./scripts/first-load.mjs";
 
 const root = import.meta.dirname;
 /** Where builds go: `dist`, or the specs' own (`BUILD_DIR`), so a test build leaves yours alone. */
@@ -279,6 +280,12 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
  */
 const firstChunks = new Set(["entry-client", "react", "core", "shared", "explore", "phone-drawers", "explorer-bars", "bars", "menus", "post", "post-entries", "project-post", "map-shell", "planfri-map", "map"]);
 /**
+ * And those pressed first (`ahead` in server/production.ts), fetched before
+ * they're asked for: compiled as they come in, not under the press.
+ */
+const pressedFirst = ["choice-menu", "place-picture", "action-sheet", "filter-sheet", "menu-popup", "login-prompt", "account-rules", "google-sign-in", "search-results", "lightbox", "transit-bar", "toast-view", "entry-parts", "map-context-menu", "project-history", "embed-code"];
+for (const name of pressedFirst) firstChunks.add(name);
+/**
  * Tells V8 that what's in them runs as the page loads (Chrome's explicit
  * compile hints): each function is then compiled as its file comes in, off
  * the main thread, rather than on it as it's first called. Hydrating calls
@@ -337,8 +344,28 @@ function workerParts(): Plugin {
   };
 }
 
+/**
+ * React Compiler (Oxc's, oxc-transform-react), for what a page loads once
+ * it's live; what it waits for is told to be left as written
+ * (scripts/first-load.mjs). The server's components run once, so all of
+ * them are.
+ */
+function reactCompiler(): Plugin[] {
+  const asWritten = firstLoad(root);
+  return [
+    {
+      name: "first-load-as-written",
+      enforce: "pre",
+      applyToEnvironment: (environment) => environment.name === "client",
+      // On the first line, so the source map holds.
+      transform: (code, id) => (asWritten.has(id.split("?")[0]) ? { code: `"use no memo";${code}`, map: null } : null),
+    },
+    ...react({ compiler: true }),
+  ];
+}
+
 export default defineConfig(({ command }) => ({
-  plugins: [planfri(), bakedBuild(root), lucideIcons(), react(), tailwindcss(), compileHints()],
+  plugins: [planfri(), bakedBuild(root), lucideIcons(), reactCompiler(), tailwindcss(), compileHints()],
   resolve: {
     alias: [
       // The `next/*` modules app/ still imports, until the sweep after
@@ -375,6 +402,8 @@ export default defineConfig(({ command }) => ({
       // Tailwind's generated stylesheet has no source map to break.
       onLog(level, log, handler) {
         if (log.code === "SOURCEMAP_BROKEN" && log.plugin?.startsWith("@tailwindcss/vite")) return;
+        // Read by the compiler, before anything is bundled.
+        if (log.code === "MODULE_LEVEL_DIRECTIVE" && log.message.includes('"use no memo"')) return;
         handler(level, log);
       },
     },

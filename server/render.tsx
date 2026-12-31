@@ -37,6 +37,8 @@ export type Assets = {
   modules: (page: PageName, context: PageContext) => string[];
   /** Code the page loads once it runs (the map): its scripts and stylesheets, fetched early, and what it reads first (`fetches`, app/lib/early.ts; from another site, `preloads`). */
   later: (page: PageName, context: PageContext) => { scripts: string[]; styles: string[]; fetches?: string[]; preloads?: string[] };
+  /** Code for what's pressed first, which the page asks for a turn at a time once its map is up (`fetchCode` in explorer.tsx). */
+  ahead?: (page: PageName, context: PageContext) => string[][];
 };
 
 /**
@@ -187,6 +189,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     ...(result.next && { next: result.next }),
   };
   const later = assets.later(result.page, context);
+  const ahead = assets.ahead?.(result.page, context);
   let failed: unknown;
   const stream = await renderToReadableStream(
     <Document
@@ -225,6 +228,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
       ? ""
       : `<script type="application/ld+json">${jsonLdText(result.structuredData)}</script>`) +
     `<script type="application/json" id="page-data">${serializeData(data)}</script>` +
+    (ahead?.some((turn) => turn.length) ? `<script type="application/json" id="page-ahead">${JSON.stringify(ahead)}</script>` : "") +
     assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
   const body = stream.pipeThrough(beforeTail(new TextEncoder().encode(scripts)));
   const [now, after] = [Object.values(external ?? {}), later.fetches ?? []];

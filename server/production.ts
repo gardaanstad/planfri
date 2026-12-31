@@ -48,6 +48,14 @@ const phoneDrawers = "app/components/phone-drawers.tsx";
 /** A desktop's bars and menus, and a member's. */
 const explorerBars = "app/components/explorer-bars.ts";
 
+/** What's pressed first, in the turns it's fetched in: the menus and sheets, all of them 20 kB; a project's page; its photos and the search; the map's modes, and the rest. */
+const pressedFirst = [
+  ["choice-menu.tsx", "place-picture.tsx", "action-sheet.tsx", "filter-sheet.tsx", "menu-popup.tsx", "login-prompt.tsx"],
+  ["project-post.tsx"],
+  ["search-results.tsx", "lightbox.tsx"],
+  ["transit-bar.tsx", "explorer-bars.ts", "toast-view.tsx", "entry-parts.ts"],
+];
+
 const urls = (files: Iterable<string>) => [...new Set(files)].map((file) => `/${file}`);
 function keysOf(page: PageName, { project, entries, phone, bars }: PageContext) {
   const keys = new Set([...closure(entry), ...closure(`web/pages/${page}.tsx`)]);
@@ -89,6 +97,16 @@ export const assets: Assets = {
       ...(draws(page) && mapFetches),
     };
   },
+};
+
+assets.ahead = (page, context) => {
+  if (page !== "explore") return [];
+  const had = new Set([...keysOf(page, context), ...laterKeys(page)]);
+  return pressedFirst.map((names) => {
+    const before = new Set(had);
+    for (const name of names) closure(`app/components/${name}`, had);
+    return urls([...had].filter((key) => !before.has(key)).map((key) => chunks[key].file));
+  });
 };
 
 export function createProductionApp(options: Omit<AppOptions, "assets" | "production"> = {}) {

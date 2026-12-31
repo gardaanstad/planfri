@@ -95,8 +95,11 @@ export function figureHistory<T>(
       recorded: true,
     })),
   ];
-  // ISO dates sort as text: `2022` < `2022-03` < `2022-03-05T…`.
-  all.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+  // ISO dates sort as text: `2022` < `2022-03` < `2022-03-05T…`. Not by
+  // `localeCompare`, whose first call reads in the browser's rules for every
+  // language: a slow phone's page waited 0.05 s for them.
+  const dated = ({ date = "" }: Figure<T>) => date;
+  all.sort((a, b) => (dated(a) < dated(b) ? -1 : dated(a) > dated(b) ? 1 : 0));
   const figures: Figure<T>[] = [];
   for (const figure of all)
     if (!figures.length || !same(figures.at(-1)!.value, figure.value))

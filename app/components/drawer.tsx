@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 
 import { cx } from "@/app/lib/cn";
 import { mapFlying } from "@/app/lib/map-flight";
+import { afterMap } from "@/app/lib/page-data";
 import { whenSheetRests } from "@/app/lib/sheet-rest";
 import {
   drawerMotion,
@@ -377,6 +378,10 @@ function useFoldAway(
 const readyDelay = 500;
 const readyLatest = 4800;
 
+/** The map has its first view: measured just as that came in, a sheet held it up by a tenth of a second on a slow phone. */
+let mapIn = false;
+if (typeof window !== "undefined") void afterMap().then(() => (mapIn = true));
+
 /** Fingers on the screen: a gesture under way isn't held up by measuring. */
 let fingers = 0;
 if (typeof window !== "undefined")
@@ -512,6 +517,7 @@ function useFloatingShape(
       const root = document.documentElement;
       if (
         fingers ||
+        !mapIn ||
         mapFlying() ||
         slideOf(popup) ||
         // Scaled back behind a menu.

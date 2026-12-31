@@ -3,8 +3,8 @@
  * React Compiler's own checks, off for this file: until Dec 31 2026 its lint
  * crashed on the explorer and told nothing ("Unexpected hoisted function").
  * What it tells since is of how the whole is written (functions called above
- * where they're declared, refs that handlers write), to be gone through when
- * the compiler is taken into use, not piece by piece.
+ * where they're declared, refs that handlers write), which the compiler asks
+ * for; it leaves this file as it is (scripts/first-load.mjs).
  */
 /* eslint-disable react-hooks/immutability, react-hooks/preserve-manual-memoization, react-hooks/refs */
 
@@ -16,7 +16,6 @@ import {
   Fragment,
   type ReactNode,
   type RefObject,
-  lazy,
   memo,
   startTransition,
   Suspense,
@@ -101,7 +100,7 @@ import {
   type ListDensity,
   type MapView,
 } from "../lib/explore-state";
-import { dataIn } from "../lib/page-data";
+import { afterMap, dataIn } from "../lib/page-data";
 import { askAhead } from "./gl-map/ahead";
 import type { MapApi, MapContextMenuAt, MapViewChange, TransitPick } from "./map-api";
 import {
@@ -134,7 +133,7 @@ import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { isTransitProject } from "../lib/transit-routes";
 import { useTransit } from "./use-transit";
 import { useProjectTracks } from "./use-project-tracks";
-import { useStreets, useStreetsWith } from "./use-streets";
+import { type StreetPick, useStreets, useStreetsWith } from "./use-streets";
 import { metresApart } from "../lib/mercator";
 import { chooseStreet, onStreetChosen, streetChoice, streetChoiceIn, streetChoiceParams, useOpenStreet } from "../lib/street-view";
 import ProjectCard, { type CardTarget } from "./project-card";
@@ -222,10 +221,11 @@ import {
   scrollPageByWheel,
   storeReading,
 } from "./reading-mode";
-import { lazyPart } from "./lazy-part";
+import { lazyPart, loadsAhead } from "./lazy-part";
 import { transitPart, vehiclesPart } from "./map-parts";
 import { cx } from "../lib/cn";
 import { focusInPlace } from "../lib/focus-in-place";
+import { steady } from "./steady";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
@@ -292,7 +292,7 @@ type PostTarget = {
   /** Opens in edit mode, as from Ettersyn's "Rediger". */
   edit?: boolean;
   /** Edit mode filled with an agent's research, from Forslag. */
-  research?: ComponentProps<PostModule["default"]>["initialResearch"];
+  research?: ComponentProps<typeof import("./project-post")["default"]>["initialResearch"];
   updateId?: string;
   commentId?: string;
   section?: "discussion" | "updates";
@@ -678,6 +678,30 @@ function accountLabel(alerts: number) {
 
 const noProjects: ListProject[] = [];
 
+/** The settings' mark, on the button of its menu. */
+const settingsMark = (
+  <span className={cellWash}>
+    <Settings size={18} aria-hidden="true" />
+  </span>
+);
+
+/** Beside the map, the way into the entries, at the list's end. */
+const ExploreLinks = memo(function ExploreLinks({ lists }: { lists: readonly { label: string; path: string }[] }) {
+  return (
+    <nav aria-label="Utforsk" className="pb-1.5 text-xs leading-5 text-muted" data-list-explore="">
+      Utforsk:{" "}
+      {lists.map((list, index) => (
+        <Fragment key={list.path}>
+          {index > 0 && <span aria-hidden="true"> · </span>}
+          <Link href={list.path} className={cx("text-ink-soft", textLink)}>
+            {list.label.replace(/^Alle (.)/, (_, first: string) => first.toLocaleUpperCase("nb"))}
+          </Link>
+        </Fragment>
+      ))}
+    </nav>
+  );
+});
+
 /**
  * Desktop: the sidebar's sheet, and each panel laid over it: a floating
  * panel over the map (the sidebar's look, positioned by its caller). Only
@@ -776,7 +800,7 @@ const UserList = dynamic(() => import("./user-list"));
 // The map's own menu: ahead while the page is idle, or at its first right
 // click.
 const mapMenuPart = lazyPart(() => import("./map-context-menu"));
-const MapContextMenu = mapMenuPart.component((menu) => menu.default);
+const MapContextMenu = steady(mapMenuPart.component((menu) => menu.default));
 // Moderators' OSM mode, only while it is on.
 const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
 // A transit station's departures, or a stretch of line's frequencies, once
@@ -789,28 +813,17 @@ const StreetPanel = dynamic(() => import("./street-panel"));
 // editor's state) loads ahead while the page is idle (`panelModules`), or
 // with the page when the URL opens one: the server preloads it, and this
 // module waits for it, so the page hydrates the project the server
-// rendered in place. Rendered by React.lazy only until it has loaded:
-// a lazy component suspends on its first render even then, and an update
-// reaching the server's HTML before it resumed would render it anew.
-type PostModule = typeof import("./project-post");
-let postCode: Promise<PostModule> | null = null;
-let postModule: PostModule | null = null;
-const loadPost = () =>
-  (postCode ??= import("./project-post").then(
-    (loaded) => (postModule = loaded),
-    // Failed, it's asked for again next time (see lazyPart).
-    (error: unknown) => {
-      postCode = null;
-      throw error;
-    },
-  ));
-const LazyPost = lazy(loadPost);
+// rendered in place.
+const postPart = lazyPart(() => import("./project-post"));
 if (typeof window !== "undefined" && window.location.pathname.startsWith("/prosjekt/"))
-  await loadPost().catch(() => {});
-function ProjectPost(props: ComponentProps<PostModule["default"]>) {
-  const Loaded = postModule?.default;
-  return Loaded ? <Loaded {...props} /> : <LazyPost {...props} />;
-}
+  await postPart.load().catch(() => {});
+/** Opened before its code has loaded: its sheet, waiting. */
+const postLoading = (
+  <div className="flex min-h-0 flex-1 flex-col">
+    <LoadingState className="flex-1 py-10">Henter prosjektet …</LoadingState>
+  </div>
+);
+const ProjectPost = postPart.component((post) => post.default, postLoading);
 // Entries and Lesemodus: loaded with the page on an entry's address or in
 // Lesemodus, as the server draws them there (and preloads them), ahead
 // while the page is idle otherwise, or as one opens.
@@ -833,49 +846,77 @@ if (typeof window !== "undefined" && barsAtOnce())
 // What the search finds, never there at first paint: loaded as the search
 // opens, if not ahead while the page is idle.
 const searchPart = lazyPart(() => import("./search-results"));
-const SearchResults = searchPart.component((search) => search.default);
+const SearchResults = steady(searchPart.component((search) => search.default));
 const placePicturePart = lazyPart(() => import("./place-picture"));
 const PlacePicture = placePicturePart.component((picture) => picture.default);
-const panelModules = [
+const panelModules: (() => Promise<unknown>)[] = [
   placePicturePart.load,
   choiceMenuPart.load,
-  () => import("./action-sheet"),
+  ActionSheet.load,
   () => import("./menu").then(({ popupPart }) => popupPart.load()),
   filterPart.load,
-  loadPost,
+  postPart.load,
   searchPart.load,
   entryParts.load,
-  // A project's photos full size: a mouse loads it pointing at one, a
-  // touch has nothing to load it on before the tap.
-  () => import("./lightbox"),
-  () => import("./project-fields"),
-  () => import("./saved-projects"),
-  () => import("./alert-list"),
-  () => import("./profile-overlay"),
-  () => import("./account-panel"),
-  () => import("./account-settings"),
-  () => import("./settings-dialog"),
-  () => import("./sign-out-prompt"),
-  () => import("./project-editor"),
-  () => import("./suggestion-list"),
-  () => import("./login-prompt"),
+  TransitBar.load,
+  // On phones, the time rail's.
+  barsPart.load,
   mapMenuPart.load,
-  () => import("./transit-bar"),
+  () => import("./project-fields"),
+  SavedProjects.load,
+  AlertList.load,
+  ProfileOverlay.load,
+  AccountPanel.load,
+  () => import("./account-settings"),
+  SettingsDialog.load,
+  SignOutPrompt.load,
+  ProjectEditor.load,
+  SuggestionList.load,
+  DataDownload.load,
   transitPart.load,
   vehiclesPart.load,
 ];
 /** What the search reads, for the projects there are: made after the panels' code. */
 let searchAhead: (() => unknown)[] = [];
 let panelsPreloaded = false;
-// Settled once the map is up (`onMapReady`), so the panels' code doesn't
-// compete with the map's for the network and the main thread.
-let mapUp: () => void = () => {};
-const mapIsUp = new Promise<void>((resolve) => (mapUp = resolve));
 /**
- * Loads the panels' and popups' code one at a time when the browser is
- * idle, from the first input or a while after the page and the map have
- * loaded, so opening one later doesn't wait on the network and the first
- * paint doesn't wait on them. Not with Data Saver on.
+ * Has the browser fetch the everyday panels' code, and compile it off the
+ * page's thread (`ahead` in server/production.ts): run one at a time as the
+ * page is idle, below, each otherwise waited for a round trip of its own.
+ * In a few turns, and none for a second after a press: what that asks for
+ * shares the line with one turn at most. Asked for all at once, a menu
+ * pressed meanwhile came up on a phone as the last of them was in.
+ */
+async function fetchCode() {
+  const turns: string[][] = JSON.parse(document.getElementById("page-ahead")?.textContent ?? "[]");
+  let pressedAt = -Infinity;
+  const press = () => void (pressedAt = performance.now());
+  window.addEventListener("pointerdown", press, { passive: true, capture: true });
+  for (const files of turns) {
+    for (let rest; (rest = pressedAt + 1000 - performance.now()) > 0; ) await new Promise((resolve) => setTimeout(resolve, rest));
+    await Promise.all(
+      files.map((href) => {
+        const link = document.createElement("link");
+        // Not at low priority: a press on what it's for couldn't raise it,
+        // and waited behind all the map goes on to read.
+        link.rel = "modulepreload";
+        link.href = href;
+        return new Promise<void>((resolve) => {
+          link.onload = link.onerror = () => resolve();
+          // A browser that doesn't know them says neither.
+          setTimeout(resolve, 5000);
+          document.head.append(link);
+        });
+      }),
+    );
+  }
+  window.removeEventListener("pointerdown", press, { capture: true });
+}
+/**
+ * Loads the panels' and popups' code: fetched together once the map is up,
+ * then run one at a time when the browser is idle, so opening one later
+ * doesn't wait on it and the first paint doesn't wait on them; or one at a
+ * time from the first input. Not with Data Saver on.
  */
 function usePreloadPanels() {
   useEffect(() => {
@@ -888,7 +929,8 @@ function usePreloadPanels() {
       "requestIdleCallback" in window
         ? requestIdleCallback(run, { timeout: 2000 })
         : setTimeout(run, 50);
-    const queue: (() => Promise<unknown>)[] = [...panelModules, async () => searchAhead[0]?.(), async () => searchAhead[1]?.()];
+    // Those of the parts that say so themselves come once they're in.
+    const queue: (() => Promise<unknown>)[] = [...panelModules, async () => searchAhead[0]?.(), async () => searchAhead[1]?.(), async () => queue.push(...loadsAhead)];
     // Not while the map is in hand, nor as it slides to a stop, nor while
     // anything scrolls or zooms: a file read between two frames of a drag
     // held the next one up.
@@ -907,6 +949,8 @@ function usePreloadPanels() {
     const next = () => {
       if (!queue.length) {
         for (const type of hands) window.removeEventListener(type, onHand, { capture: true });
+        // The specs' sign that all of it is in.
+        document.documentElement.setAttribute("data-code-ahead", "");
         return;
       }
       idle(() => {
@@ -927,7 +971,7 @@ function usePreloadPanels() {
       for (const type of intents) window.removeEventListener(type, begin);
       next();
     };
-    const start = () => (timer = setTimeout(begin, 4000));
+    const start = () => void fetchCode().then(() => (timer = setTimeout(begin, 500)));
     for (const type of intents)
       window.addEventListener(type, begin, { passive: true });
     const loaded =
@@ -942,20 +986,15 @@ function usePreloadPanels() {
       void loaded.then(begin);
       return;
     }
-    // A map that never comes up holds them back a while at most.
-    const mapOrLate = Promise.race([
-      mapIsUp,
-      loaded.then(() => new Promise((resolve) => setTimeout(resolve, 10000))),
-    ]);
-    void Promise.all([loaded, mapOrLate]).then(() => {
-      if (!started) start();
-    });
+    // Asked for as the map was made, before it had drawn, they had a slow
+    // phone's come up 0.5 s later.
+    void Promise.all([loaded, afterMap()]).then(start);
   }, []);
 }
 // The map only renders once the page has hydrated; its code is fetched
 // meanwhile, as soon as this module runs in the browser, so it's ready then.
-let mapCode: Promise<typeof import("./map-shell")> | null = null;
-const loadMap = () => (mapCode ??= import("./map-shell"));
+const ProjectMap = dynamic(() => import("./map-shell"), { ssr: false, loading: MapLoading });
+const loadMap = () => void ProjectMap.load().catch(() => {});
 // Not in Lesemodus, which doesn't show it: it loads once the map is asked
 // for. Lesemodus is instant from its first render (see `setInstantMotion`).
 if (typeof window !== "undefined") {
@@ -964,7 +1003,7 @@ if (typeof window !== "undefined") {
     // On phones the page's head has asked for its code, which runs once the
     // page is live: before, it stood in its way.
     if (drawersAtOnce()) void dataIn.then(loadMap);
-    else void loadMap();
+    else loadMap();
     // What the map draws with, once the page's own data is in.
     void dataIn.then(askAhead);
   }
@@ -981,14 +1020,12 @@ function MapLoading() {
     </div>
   );
 }
-const ProjectMap = dynamic(() => loadMap(), { ssr: false, loading: MapLoading });
-
 /**
  * The map, its controls in a drawer's slot on phones. They stand in an element
  * of their own that's moved from slot to slot: rendered into each slot, they
  * were taken down and made anew as every sheet came and went.
  */
-function MapInSlot({ slot, ...props }: Omit<ComponentProps<typeof ProjectMap>, "controlsContainer"> & { slot: ControlsSlot | undefined }) {
+const MapInSlot = steady(function MapInSlot({ slot, ...props }: Omit<ComponentProps<typeof ProjectMap>, "controlsContainer"> & { slot: ControlsSlot | undefined }) {
   const [held] = useState(() => {
     if (typeof document === "undefined") return null;
     const element = document.createElement("div");
@@ -1004,7 +1041,7 @@ function MapInSlot({ slot, ...props }: Omit<ComponentProps<typeof ProjectMap>, "
     return slot.subscribe(place);
   }, [slot, held]);
   return <ProjectMap {...props} controlsContainer={slot ? held : undefined} />;
-}
+});
 
 /**
  * Memoized: its props only change when the route does, so the layout's own
@@ -1437,7 +1474,7 @@ export default memo(function Explorer({
   }, [pickShown]);
   // Its panel's code, once the network shows, so a station opens at once.
   useEffect(() => {
-    if (transit.near) void import("./transit-panel");
+    if (transit.near) void Promise.all([TransitPanel.load(), SectionTrains.load()]).catch(() => {});
   }, [transit.near]);
 
   // The map's streets, close in: one pressed opens as a panel in a
@@ -1450,7 +1487,7 @@ export default memo(function Explorer({
   const streets = useStreets({
     // Phones: nor under what lies over a street's sheet, lowered.
     pressable: !postId && !(isMobile && (entryPath || profileName || editorOpen)),
-    onPick: ({ on }) => streetPicked.current(on.foot),
+    onPick: useCallback(({ on }: StreetPick) => streetPicked.current(on.foot), []),
     onShow: useCallback((places: Point[]) => showOnStreet.current(places), []),
   });
   useEffect(() => {
@@ -1519,13 +1556,15 @@ export default memo(function Explorer({
   // Brought forward, the network's colours, views and vehicles come up over
   // the same map, its projects those of its own kind; the list stays, but on
   // phones folds down, out of the map's way.
+  const { on: transitOn, toggle: switchTransit } = transit;
+  const { today } = timeTravel;
   const toggleTransit = useCallback(() => {
-    if (!transit.on) {
-      timeTravel.today();
+    if (!transitOn) {
+      today();
       if (isMobile) setSnapPoint(compactSnapPoint);
     }
-    transit.toggle();
-  }, [transit, timeTravel, isMobile]);
+    switchTransit();
+  }, [transitOn, switchTransit, today, isMobile]);
   const toggleProjects = useCallback(() => {
     storeProjectsHidden(!projectsHidden);
   }, [projectsHidden]);
@@ -1851,7 +1890,7 @@ export default memo(function Explorer({
       const under = next && next === postTrail.under?.id ? next : null;
       requestAnimationFrame(() => {
         const active = document.activeElement;
-        if (active && active !== document.body && !active.closest("[inert]")) return;
+        if (active && active !== document.body && !active.closest("[inert], [data-exiting], [data-leaving]")) return;
         const back = trigger?.isConnected
           ? trigger
           : under && document.querySelector<HTMLElement>(`[data-project-post="${CSS.escape(under)}"] #project-card-title`);
@@ -2155,16 +2194,16 @@ export default memo(function Explorer({
   // its own, which lists the project.
   const panelProject = projectOfPick(panelPick);
   const [postLoaded, setPostLoaded] = useState(false);
-  const wantsPost = Boolean(panelProject) && !postModule;
+  const wantsPost = Boolean(panelProject) && !postPart.loaded;
   useEffect(() => {
     if (!wantsPost) return;
     let live = true;
-    void loadPost().then(() => live && setPostLoaded(true), () => {});
+    void postPart.load().then(() => live && setPostLoaded(true), () => {});
     return () => {
       live = false;
     };
   }, [wantsPost]);
-  const pageOfPick = postModule || postLoaded ? panelProject : undefined;
+  const pageOfPick = postPart.loaded || postLoaded ? panelProject : undefined;
   // A street's panel keeps it while sliding away.
   const [panelStreet, setPanelStreet] = useState(streets.pick);
   if (streets.pick && streets.pick !== panelStreet) setPanelStreet(streets.pick);
@@ -2390,7 +2429,6 @@ export default memo(function Explorer({
   const locateControl = useMemo(() => ({ busy: locating, here: atMe, onLocate: () => onLocate() }), [locating, atMe]);
   function onMapReady(api: MapApi) {
     mapApi.current = api;
-    mapUp();
     // Phones: the first view came before the map could say what of it the
     // folded list leaves in sight (see `listBoundsOf`).
     if (isMobile && mapViewRef.current) onMapView(mapViewRef.current);
@@ -2924,8 +2962,8 @@ export default memo(function Explorer({
     // Its code not loaded yet (it loads ahead while the page is idle): it
     // opens once it has, whole, rather than as an empty sheet that can't
     // take focus or Escape.
-    if (!postModule) {
-      void loadPost().then(
+    if (!postPart.loaded) {
+      void postPart.load().then(
         () => openLatest.current(id, target, overMap),
         // It didn't load (a deploy since the page came, or the network):
         // the project's page, loaded anew.
@@ -3808,7 +3846,8 @@ export default memo(function Explorer({
     setStatus(defaultStatus);
     setCategory([]);
   }
-  const filterButton = (
+  const filterButton = useMemo(
+    () => (
     <button
       ref={filterButtonRef}
       type="button"
@@ -3859,6 +3898,8 @@ export default memo(function Explorer({
         />
       )}
     </button>
+    ),
+    [isMobile, filtersSet, filterSheetOpen],
   );
   // How projects stand in each place ("" for Norway), those the filters let
   // through, programmes left out as in `placeCounts`.
@@ -3995,7 +4036,8 @@ export default memo(function Explorer({
     </FilterPopover>
   );
 
-  const sortFilter = isMobile ? (
+  const sortFilter = useMemo(
+    () => isMobile ? (
     <ChoiceSelect
       label="Sorter prosjekter"
       value={sort}
@@ -4018,7 +4060,7 @@ export default memo(function Explorer({
       onChange={setSort}
       options={sortOptions}
     />
-  );
+  ), [isMobile, sort]);
 
   const placeFilter = (
     <ChoiceSelect
@@ -4179,6 +4221,8 @@ export default memo(function Explorer({
     const project = prefetchLatest.current.projects.find((item) => item.id === id);
     if (!project) return;
     prefetchProject(project);
+    // And the page's code, should it be pressed before that has come ahead.
+    void postPart.load().catch(() => {});
     if (cover && hasPhoto(project)) preloadPanelImage(project.image);
   }, [prefetchProject]);
   // Not its cover: a finger landing to scroll the list would fetch every
@@ -4386,7 +4430,9 @@ export default memo(function Explorer({
   );
   // The key to the status marks, and the status filter at a press: the
   // sidebar header's second line, or at the top of a phone's list.
-  const statusKey = (
+  const anyListed = listItems.length > 0;
+  const statusKey = useMemo(
+    () => (
     <StatusKey
       value={status}
       onChange={setStatus}
@@ -4410,17 +4456,19 @@ export default memo(function Explorer({
         isMobile ? (
           <div className="-mr-2.5 flex shrink-0 items-center">
             {filterButton}
-            {listItems.length > 0 && sortFilter}
+            {anyListed && sortFilter}
           </div>
         ) : (
           // Desktop: the filters' icon, then the order in words.
           <div className="flex shrink-0 items-center gap-0.5">
             {filterButton}
-            {listItems.length > 0 && sortFilter}
+            {anyListed && sortFilter}
           </div>
         )
       }
     />
+    ),
+    [status, category, isMobile, reading, filterButton, sortFilter, anyListed],
   );
   // Desktop: the sheet's header, the bar: the toggle and the logo, then
   // the search across the rest, the filters and the place at its end,
@@ -4638,17 +4686,7 @@ export default memo(function Explorer({
           {/* Beside the map, the way into the entries, at the list's end
               (Lesemodus has its index at the top). */}
           {!reading && (
-            <nav aria-label="Utforsk" className="pb-1.5 text-xs leading-5 text-muted" data-list-explore="">
-              Utforsk:{" "}
-              {entryLists.map((list, index) => (
-                <Fragment key={list.path}>
-                  {index > 0 && <span aria-hidden="true"> · </span>}
-                  <Link href={list.path} className={cx("text-ink-soft", textLink)}>
-                    {list.label.replace(/^Alle (.)/, (_, first: string) => first.toLocaleUpperCase("nb"))}
-                  </Link>
-                </Fragment>
-              ))}
-            </nav>
+            <ExploreLinks lists={entryLists} />
           )}
           <div className="flex items-center justify-between gap-x-3">
             {/* Pulled out by its padding, border and the plus's own inset, so
@@ -4691,15 +4729,7 @@ export default memo(function Explorer({
 
   /** A project's page: the open one, or, not `live`, one under it or on its way out. */
   const projectPage = (post: ListProject, live = true) => (
-    // Opened before its code has loaded (it loads ahead while the page is
-    // idle): its sheet, waiting.
-    <Suspense
-      fallback={
-        <div className="flex min-h-0 flex-1 flex-col">
-          <LoadingState className="flex-1 py-10">Henter prosjektet …</LoadingState>
-        </div>
-      }
-    >
+    <Suspense fallback={postLoading}>
       <ProjectPost
         key={post.id}
         project={post}
@@ -5171,6 +5201,7 @@ export default memo(function Explorer({
   // look.
   const queued = suggestions + checks;
   const queueName = `Moderator${queued > 0 ? ` (${queued})` : ""}`;
+  const listViews = useMemo(() => ({ value: density, options: densityOptions, onChange: storeDensity }), [density]);
   const pillActions = (
     <div className="flex items-stretch" data-pill-actions="">
       {isModerator && (
@@ -5260,14 +5291,10 @@ export default memo(function Explorer({
       )}
       <SettingsMenu
         triggerClassName={pillButton}
-        trigger={
-          <span className={cellWash}>
-            <Settings size={18} aria-hidden="true" />
-          </span>
-        }
+        trigger={settingsMark}
         // The list's view, here rather than over the list.
         // Lesemodus has one of its own.
-        views={reading ? undefined : { value: density, options: densityOptions, onChange: storeDensity }}
+        views={reading ? undefined : listViews}
         onSettings={user ? () => openProfile("settings") : undefined}
       />
     </div>
@@ -5690,6 +5717,10 @@ export default memo(function Explorer({
       </nav>
     </header>
   );
+  // The sidebar, a panel or the corner card lies over the map's top-left
+  // corner: 18px under the card (8px in, 54px tall).
+  const legendLeft = isMobile || (sidebarMode === "collapsed" && liveLayers.length === 0) ? undefined : sidebarCoverCss();
+  const legendOffset = useMemo(() => (isMobile ? undefined : legendLeft ? { left: legendLeft } : { top: 62 }), [isMobile, legendLeft]);
   return (
     <ReadingContext value={readingMode}>
     <DrawSurfaceProvider off={isMobile}>
@@ -5865,7 +5896,9 @@ export default memo(function Explorer({
                   data-sidebar-layer={layer}
                   data-project-layer={layer === "project" ? "" : undefined}
                   data-exiting={exiting.includes(layer) || undefined}
-                  inert={layer !== topLayer}
+                  // Not as it leaves: that restyles all it holds, as much
+                  // as the list coming back under it, in the frame it sets off.
+                  inert={layer !== topLayer && !exiting.includes(layer)}
                 >
                   {layerContent(layer)}
                 </div>
@@ -5987,16 +6020,7 @@ export default memo(function Explorer({
               onContextMenu={isMobile ? undefined : openMapMenu}
               legend={legendShown}
               legendUncertain={timeTravel.on}
-              // The sidebar, a panel or the corner card lies over the map's
-              // top-left corner.
-              legendOffset={
-                isMobile
-                  ? undefined
-                  : sidebarMode === "collapsed" && liveLayers.length === 0
-                    ? // 18px under the corner card (8px in, 54px tall).
-                      { top: 62 }
-                    : { left: sidebarCoverCss() }
-              }
+              legendOffset={legendOffset}
               overlays={mapOverlays}
               modes={mapModes}
               locate={locateControl}

@@ -1,7 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 import react from "eslint-plugin-react";
-import reactHooks from "eslint-plugin-react-hooks";
+import reactHooks from "./scripts/react-compiler-lint.mjs";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import globals from "globals";
 

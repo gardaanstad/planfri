@@ -1,7 +1,9 @@
 "use client";
 import {
+  createContext,
   Fragment,
   memo,
+  use,
   useDeferredValue,
   useEffect,
   useEffectEvent,
@@ -124,6 +126,7 @@ const ProjectStreet = dynamic(() => import("./project-street"), { ssr: false });
 // Loaded once opened: it brings the review's diffs with it.
 const ProjectHistory = dynamic(() => import("./project-history"), {
   ssr: false,
+  ahead: true,
 });
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -145,7 +148,7 @@ import { notify } from "./toast";
 import { useSessionDraft } from "./use-session-draft";
 import ImageGallery from "./image-gallery";
 import ProjectPlate, { figureNames, type MissingFigure, missingFigures } from "./project-plate";
-import { overlaysOpen } from "./sidebar-panel";
+import { usePanelEscape } from "./sidebar-panel";
 import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
 import { takeLoginIntent } from "../lib/login-intent";
@@ -1709,6 +1712,13 @@ function comeBackTo(scroller: HTMLElement | null, top: number) {
   return stop;
 }
 
+/** Whether Escape closes the page. Told apart from its props: a page on its way out drew all of itself again to stop listening. */
+const EscapeContext = createContext(false);
+function CloseOnEscape({ onEscape }: { onEscape: () => void }) {
+  usePanelEscape(use(EscapeContext), onEscape);
+  return null;
+}
+
 function ProjectPost({
   project: listed,
   track,
@@ -1718,7 +1728,6 @@ function ProjectPost({
   initialScroll = 0,
   initialEdit = false,
   initialResearch,
-  closeOnEscape = false,
   closeRef,
   onEditing,
   onClose,
@@ -1727,7 +1736,7 @@ function ProjectPost({
   saved,
   onSave,
   onNotify,
-}: Props) {
+}: Omit<Props, "closeOnEscape">) {
   // What only its own page shows loads as it opens, unless the page was
   // rendered with it; until then it shows as the list has it.
   const record = useProjectRecord(listed);
@@ -2131,21 +2140,6 @@ function ProjectPost({
       leftAt.set(pressed, { tab: shownTab.current, past: root.scrollTop - tabsTop(root) });
     };
   }, [pressed]);
-  const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      event.key !== "Escape" ||
-      event.defaultPrevented ||
-      document.querySelector(overlaysOpen)
-    )
-      return;
-    event.preventDefault();
-    close();
-  });
-  useEffect(() => {
-    if (!closeOnEscape) return;
-    window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
-  }, [closeOnEscape]);
   /**
    * Tabs share everything above them, so switching keeps the scroll position.
    * Once scrolled past the tab bar, each tab returns to where it was left.
@@ -2412,6 +2406,8 @@ function ProjectPost({
   const yearHistory = yearDrift(project);
   const content = (
     <ProjectEditContext value={edit}>
+      <CloseOnEscape onEscape={close} />
+      <CloseOnEscape onEscape={close} />
       {told && (
         <PanelFrameContext
           value={{
@@ -2819,4 +2815,12 @@ function ProjectPost({
 
 // Explorer re-renders as the map moves and drawers are dragged; the open
 // project only with what it's given (stable callbacks, see explorer.tsx).
-export default memo(ProjectPost);
+const Page = memo(ProjectPost);
+
+export default function ProjectPostPanel({ closeOnEscape = false, ...props }: Props) {
+  return (
+    <EscapeContext value={closeOnEscape}>
+      <Page {...props} />
+    </EscapeContext>
+  );
+}

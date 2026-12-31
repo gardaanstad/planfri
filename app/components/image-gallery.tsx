@@ -18,9 +18,9 @@ import { panelImageSizes } from "./panel-image";
 export { panelImageSizes, preloadPanelImage } from "./panel-image";
 
 // Full screen, on a press: loaded as a pointer comes to a gallery, or a
-// key to its photo.
-const loadLightbox = () => import("./lightbox");
-const Lightbox = dynamic(loadLightbox);
+// key to its photo. A touch has nothing to load it on before the tap: ahead.
+const Lightbox = dynamic(() => import("./lightbox"), { ahead: true });
+const loadLightbox = () => void Lightbox.load().catch(() => {});
 
 export const track = cx(
   "flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain",
@@ -424,8 +424,8 @@ export default function ImageGallery({
         aria-label={label}
         // The arrows and count stand on the photo's frame.
         className="group/gallery relative"
-        onPointerEnter={onPress ? undefined : () => void loadLightbox()}
-        onFocus={onPress ? undefined : () => void loadLightbox()}
+        onPointerEnter={onPress ? undefined : loadLightbox}
+        onFocus={onPress ? undefined : loadLightbox}
       >
         <div
           className={cx(

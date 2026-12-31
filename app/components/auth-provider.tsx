@@ -21,7 +21,7 @@ import dynamic from "next/dynamic";
 import { notify } from "./toast";
 
 // Only once asked for, and then it is drawn with its sign-in button.
-const LoginPrompt = dynamic(() => import("./login-prompt"));
+const LoginPrompt = dynamic(() => import("./login-prompt"), { ahead: true });
 
 type User = SessionUser;
 type AuthContext = {

@@ -6,6 +6,7 @@
  * the window is no phone's. A phone's signed-out page has none.
  */
 import { lazyPart } from "./lazy-part";
+import { steady } from "./steady";
 import type { ListDensity } from "../lib/explore-state";
 import { mobileQuery } from "../lib/media";
 
@@ -18,7 +19,7 @@ export const barsAtOnce = () =>
 
 export const AccountMenu = barsPart.component((m) => m.AccountMenu);
 export const ModeratorMenu = barsPart.component((m) => m.ModeratorMenu);
-export const SettingsMenu = barsPart.component((m) => m.SettingsMenu<ListDensity>);
+export const SettingsMenu = steady(barsPart.component((m) => m.SettingsMenu<ListDensity>));
 export const AlertsPopover = barsPart.component((m) => m.AlertsPopover);
-export const PanelResizer = barsPart.component((m) => m.PanelResizer);
+export const PanelResizer = steady(barsPart.component((m) => m.PanelResizer));
 export const TimeTravelBar = barsPart.component((m) => m.TimeTravelBar);

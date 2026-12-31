@@ -351,6 +351,8 @@ function RowBody({
   const [busy, setBusy] = useState<CheckId>();
   const [errors, setErrors] = useState<Partial<Record<CheckId, string>>>({});
   const ready = Boolean(record);
+  // What has passed is told by when the row was opened.
+  const [now] = useState(() => Date.now());
 
   const draftOf = (check: CheckId) => edited(start, edits[check]);
   const edit = (check: CheckId, patch: IssueEdit) => {
@@ -501,7 +503,7 @@ function RowBody({
           name: "Status",
           controls: [
             statusField(check),
-            dateField(stepPassed(base, Date.now())?.step.id, check, false),
+            dateField(stepPassed(base, now)?.step.id, check, false),
           ],
         };
       case "overdue":

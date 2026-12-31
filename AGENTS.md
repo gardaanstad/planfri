@@ -45,6 +45,12 @@ The map draws with its own WebGL2 renderer (`app/components/gl-map/`) where ther
 
 Streets drawn to scale come from `~/.cache/planfri/streets/norway.pack`, every worktree's alike; `bun scripts/streets.ts` makes it anew from today's OpenStreetMap. Without it they're asked of Overpass, which often doesn't answer.
 
+# What draws again
+
+The explorer renders on every letter typed and every panel opened, so what it hands the map, the menus, the list's rows and an open panel has to stay the same while nothing in it changes: elements and objects by `useMemo` or a constant, functions by `steady()` (`app/components/steady.tsx`) round the component they're handed to. The same goes for a context's value: one made anew draws again all that reads it.
+
+React Compiler (Oxc's) memoizes only what a page loads once it's live; what a page waits for is left as written, as its code is up to twice as large (`scripts/first-load.mjs` tells which by the imports). In what it compiles, never read anything while rendering that changes without telling React, such as a module's `let`, `window.location` or a style on the page: it stays as first read.
+
 # Measuring performance
 
 `bun scripts/perf.ts --ab` compares this branch with its base (`--ref <rev>`: another commit), by turns on your `local.db`, and prints each metric's change beside the base's own noise; a change within the noise is none. Use it rather than servers and loops of your own, and trust bytes and request counts over a single run's times.

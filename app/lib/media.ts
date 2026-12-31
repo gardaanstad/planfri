@@ -14,9 +14,17 @@ export function setInstantMotion(on: boolean) {
   instant = on;
 }
 
+const asked = new Map<string, MediaQueryList>();
+/** The browser's answer to `query`, kept: the explorer asks some on every render, and each was made anew. */
+function media(query: string) {
+  let answer = asked.get(query);
+  if (!answer) asked.set(query, (answer = window.matchMedia(query)));
+  return answer;
+}
+
 /** Whether to show changes at once: in Lesemodus, or when the system asks for reduced motion. */
 export const reducedMotion = () =>
-  instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  instant || media("(prefers-reduced-motion: reduce)").matches;
 
 /** Whether phones' sheets move between heights: unless the system asks for reduced motion. */
 export const sheetMotion = () => !reducedMotion();
@@ -27,7 +35,7 @@ export const sheetMotion = () => !reducedMotion();
  * page following the finger and then gone, or back, in one frame is a
  * jump. Only a system asking for reduced motion stops it.
  */
-export const goesOn = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const goesOn = () => !media("(prefers-reduced-motion: reduce)").matches;
 
 /** Marks what a finger let go of while it goes on: Lesemodus lets its transition run (globals.css). */
 export function markLetGo(element: Element, on: boolean) {
@@ -38,15 +46,15 @@ export function markLetGo(element: Element, on: boolean) {
 export function useMediaQuery(query: string, serverValue = false) {
   const subscribe = useCallback(
     (onChange: () => void) => {
-      const media = window.matchMedia(query);
-      media.addEventListener("change", onChange);
-      return () => media.removeEventListener("change", onChange);
+      const answer = media(query);
+      answer.addEventListener("change", onChange);
+      return () => answer.removeEventListener("change", onChange);
     },
     [query],
   );
   return useSyncExternalStore(
     subscribe,
-    () => window.matchMedia(query).matches,
+    () => media(query).matches,
     () => serverValue,
   );
 }

@@ -5125,6 +5125,48 @@ test.describe("the first visit", () => {
     });
 });
 
+test("what's pressed for the first time is there at once, its code having come ahead", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await settled(page);
+  await page.locator("html[data-code-ahead]").waitFor();
+  const fetched: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "script") fetched.push(request.url());
+  });
+  // No timer runs from here on. Suspended for its code, though that's in, it
+  // would be shown 0.3 s after what stood in for it, by React's.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.getByRole("button", { name: "Logg inn", exact: true }).click();
+  await expect(page.locator("[data-login-prompt]")).toBeVisible();
+  expect(fetched).toEqual([]);
+});
+
+test("a letter typed in the search draws neither the map's controls nor the menus and filters again", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await settled(page);
+  // What React last drew each with: new props each time it's drawn.
+  const drawnWith = () =>
+    page.evaluate(() => {
+      const held = window as unknown as { drawn?: unknown[] };
+      const now = ["[data-map-controls]", "[data-settings-menu]", "[data-status=construction]", "[data-list-explore]"].map((selector) => {
+        const element = document.querySelector(selector) as unknown as Record<string, unknown>;
+        return element[Object.keys(element).find((key) => key.startsWith("__reactProps$"))!];
+      });
+      const again = now.map((props, index) => props !== held.drawn?.[index]);
+      held.drawn = now;
+      return again;
+    });
+  await page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" }).click();
+  await expect(page.locator("[data-search-results]")).toBeVisible();
+  await drawnWith();
+  await page.keyboard.type("bane");
+  await expect(page.locator("[data-search-results] [data-search-project]").first()).toBeVisible();
+  expect(await drawnWith()).toEqual([false, false, false, false]);
+});
+
 test("the search is a key away over any panel, and knows where projects stand", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const built = seedProjects.find((project) => project.status === "construction")!;

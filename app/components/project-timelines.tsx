@@ -1,5 +1,5 @@
 "use client";
-import { memo, type ReactNode, useMemo } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { formatBudget, type ListProject, projectPlace } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
@@ -49,12 +49,13 @@ export default memo(function ProjectTimelines({
   // Until the reader's clock is known (the server's render, hydration),
   // the latest change among them stands in for today.
   const clock = useNow();
+  const [newYear] = useState(() => Date.UTC(new Date().getUTCFullYear(), 0, 1));
   const now = useMemo(
     () =>
       clock ??
       (Math.max(...projects.map((project) => Date.parse(project.updated) || 0)) ||
-        Date.UTC(new Date().getUTCFullYear(), 0, 1)),
-    [clock, projects],
+        newYear),
+    [clock, projects, newYear],
   );
   // Memoised, as the explorer renders it again at every step (and the
   // list's memo above skips it then): a long list's bars cost.

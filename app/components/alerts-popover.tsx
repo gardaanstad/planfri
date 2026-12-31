@@ -19,9 +19,9 @@ import { useAuth } from "./auth-provider";
 // The inbox itself, loaded (with its first page of alerts) as a pointer
 // comes to the bell or a key to it.
 const loadAlerts = () => import("./alert-list");
-const AlertList = dynamic(loadAlerts);
+const AlertList = dynamic(loadAlerts, { ahead: true });
 const prefetchAlerts = (user: string) =>
-  void loadAlerts().then((alerts) => alerts.prefetchAlerts(user), () => {});
+  void Promise.all([loadAlerts(), AlertList.load()]).then(([alerts]) => alerts.prefetchAlerts(user), () => {});
 
 // Between the popup and the window's edges.
 const edge = 8;

@@ -4,7 +4,7 @@
  * Phones' drawers: the explorer's own and each panel's (`PanelDrawer`).
  * Only phones draw them, so only phones load this, through drawer-part.tsx.
  */
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { underHeader } from "../lib/ui";
 import { useReading } from "./reading-mode";
@@ -233,6 +233,14 @@ export function PanelDrawer({
     ? (snap.points[snap.points.indexOf(snap.point) + 1] ?? 1)
     : null;
   const folded = !!snap?.folded;
+  // The same for as long as they do anything: what the panel holds reads
+  // them, and a project's whole page drew again with each that was new.
+  const rise = useRef<(to: "full" | "next") => void>(() => {});
+  useLayoutEffect(() => {
+    rise.current = (to) => snap?.onChange(to === "full" ? 1 : (unfold ?? 1));
+  });
+  const riseFully = useCallback(() => rise.current("full"), []);
+  const riseAStep = useCallback(() => rise.current("next"), []);
   // Folded, what it holds under its header is out of sight: focus in there
   // comes up to the grip, and from a field in the header too, whose keyboard
   // would cover it.
@@ -384,12 +392,15 @@ export function PanelDrawer({
           onMotion={onMotion}
         >
           <DrawerTitle>{title}</DrawerTitle>
-          <div className="contents" inert={!active}>
+          {/* Under another it's inert. Not as it leaves: that restyled all it
+              holds, in the frame it sets off; a cover takes presses then. */}
+          {!open && <div aria-hidden="true" className="absolute inset-0 z-50" />}
+          <div className="contents" inert={!active && open} data-leaving={open ? undefined : ""}>
             <PanelExpandContext
-              value={snap && snap.point !== 1 ? () => snap.onChange(1) : null}
+              value={snap && snap.point !== 1 ? riseFully : null}
             >
               <PanelUnfoldContext
-                value={snap && folded ? () => snap.onChange(unfold ?? 1) : null}
+                value={snap && folded ? riseAStep : null}
               >
                 {children}
               </PanelUnfoldContext>

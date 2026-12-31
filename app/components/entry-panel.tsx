@@ -258,7 +258,7 @@ export default memo(function EntryPanel({
   /** Opens the search over it (beside the map, where the entry covers the sidebar's). */
   onSearch?: () => void;
 }) {
-  const now = new Date().getFullYear();
+  const [now] = useState(() => new Date().getFullYear());
   const restored = arrival === "pop";
   const [sort, setSort] = useState<Sort>(() => keptSort(sortOptions, "status", restored));
   const [listSort, setListSort] = useState<ListSort>(() => keptSort(listSortOptions, "count", restored));

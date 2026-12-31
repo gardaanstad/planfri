@@ -267,11 +267,11 @@ export function useOsmReview({
   const selected =
     visible.find((entry) => entry.candidate.id === selectedId) ?? null;
 
-  function toggle() {
+  const toggle = useCallback(() => {
     beforeToggle?.();
     if (on) setSelectedId(null);
     mode.store(!on);
-  }
+  }, [beforeToggle, on]);
   /** Selects a neighbour in the queue, and frames it. */
   function step(direction: 1 | -1) {
     if (!queue.length) return;

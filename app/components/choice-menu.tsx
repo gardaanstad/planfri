@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
@@ -26,7 +27,7 @@ import { Checkbox, Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown-shield";
 import { raiseToasts } from "./toast";
 import { EdgeBlur, edgeReach, setEdgeIn } from "./edge-blur";
-import { inToasts, type ChoiceSelectProps, type Option } from "./choice-select";
+import { inToasts, type ChoicePicture, type ChoiceSelectProps, type Option } from "./choice-select";
 
 export type ChoiceMenuProps = {
   props: ChoiceSelectProps;
@@ -54,6 +55,11 @@ const reachBordered = cx(reachBase, "before:-inset-x-px before:-inset-y-[3px]");
 // can't reach past its clipping.
 const reachPastGroup =
   "[[data-slot=choice-group][data-open=true]+&]:before:-top-[5px]";
+
+/** The picture beside the list, drawn by whoever has the menu. */
+function Picture({ draw, ...at }: ChoicePicture & { draw: (props: ChoicePicture) => ReactNode }) {
+  return draw(at);
+}
 
 export default function ChoiceMenu({
   props,
@@ -525,15 +531,18 @@ export default function ChoiceMenu({
     if (items[next]) showOver(items[next]);
   }
 
-  const pictureOf = picture?.({
-    over,
-    onOver: setOver,
-    onChoose(value) {
-      if (props.multiple) return;
-      props.onChange(value);
-      close();
-    },
-  });
+  const pictureOf = picture && (
+    <Picture
+      draw={picture}
+      over={over}
+      onOver={setOver}
+      onChoose={(value) => {
+        if (props.multiple) return;
+        props.onChange(value);
+        close();
+      }}
+    />
+  );
   /** The row pointed at, or reached by the keyboard, shows in the picture; none, over a heading. */
   const showOver = (target: EventTarget) => {
     const row = (target as Element).closest<HTMLElement>('[data-slot="choice-option"]');
