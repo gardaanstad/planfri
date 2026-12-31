@@ -195,28 +195,24 @@ export async function ensureAgentUser() {
 
 /**
  * An agent's research (the research skill's JSON), as the agent account's
- * suggestion: a new project, or with `projectId` changes to that one.
+ * suggestion: a new project, or with `projectId` changes to that one. It's
+ * published at once, or refused with what to put right: none waits in
+ * Forslag, where the agent that could mend it wouldn't see it again.
  */
 export async function submitAgentSuggestion(input: {
   raw: string;
   /** The project it changes: its id, its address or the slug in it. */
   project?: string;
-  /** Without `project`: one by this title is the project it changes. */
+  /** A new project's, without `project`; refused when one has it already. */
   title?: string;
   note: string;
   /** How its drawing was made, by the research script. */
   drawing?: AgentDrawingInfo;
-  /**
-   * Publish a new project at once, or a change's drawing, if its drawing
-   * is sure; a change's other fields go up regardless (see `publishAgent`).
-   */
-  publish?: boolean;
   /** Take the place of the agent's suggestion about it still waiting, if any. */
   replace?: boolean;
 }) {
   const db = getDb();
   let projectId: string | undefined;
-  let matched = false;
   if (input.project) {
     const last =
       input.project.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1) ?? "";
@@ -230,6 +226,7 @@ export async function submitAgentSuggestion(input: {
       .where(eq(projectSlug.slug, key));
     projectId = (await findProject(bySlug?.id ?? key)).id;
   } else if (input.title) {
+    // It may be that one, or another of the same name: the agent knows which.
     const [same] = await db
       .select({ id: project.id })
       .from(project)
@@ -237,8 +234,11 @@ export async function submitAgentSuggestion(input: {
         sql`lower(trim(json_extract(${project.data}, '$.title'))) = lower(${input.title.trim()})`,
       )
       .limit(1);
-    projectId = same?.id;
-    matched = Boolean(same);
+    if (same)
+      throw new HttpError(
+        422,
+        `Ikke publisert: Planfri har alt «${input.title.trim()}» (${same.id}). Er det samme prosjekt, send det som endringer til det («project»); er det et annet, gi det et navn som skiller dem.`,
+      );
   }
   // What a change changes, as the editor would save it.
   const changes = async (raw: string) => {
@@ -287,16 +287,6 @@ export async function submitAgentSuggestion(input: {
       `Agenten har alt et forslag om dette som venter i Forslag (sendt ${first.createdAt.toISOString().slice(0, 10)}${what}).`,
     );
   }
-  if (waiting.length)
-    await db.delete(suggestion).where(
-      and(
-        eq(suggestion.status, "pending"),
-        inArray(
-          suggestion.id,
-          waiting.map((row) => row.id),
-        ),
-      ),
-    );
   const now = serverNow();
   await ensureAgentUser();
   const id = crypto.randomUUID();
@@ -310,48 +300,38 @@ export async function submitAgentSuggestion(input: {
     data,
     createdAt: now,
   });
-  // A change to a project goes up at once if it may; a new project only
-  // when asked, with a sure drawing.
-  if (!input.publish && !projectId) return { id, projectId, matched, published: false, ...changing };
-  const publication = await publishAgent({
-    id,
-    raw: input.raw,
-    projectId,
-    drawing: input.drawing,
-    publish: input.publish ?? false,
-  });
-  if (publication.published) {
-    // Its drawing, when it may not go up, waits for a moderator.
-    if (publication.waiting)
-      await db.insert(suggestion).values({
-        id: crypto.randomUUID(),
-        kind: "agent",
-        userId: agentUserId,
-        projectId: publication.projectId,
-        note: input.note,
-        data: {
-          raw: publication.waiting.raw,
-          ...(input.drawing && { drawing: input.drawing }),
-          held: publication.waiting.held,
-        },
-        createdAt: now,
-      });
-    return {
-      id,
-      projectId: publication.projectId,
-      matched,
-      published: true,
-      url: publication.url,
-      ...(publication.waiting && { held: publication.waiting.held }),
-      ...changing,
-    };
+  const unsent = () => db.delete(suggestion).where(and(eq(suggestion.id, id), eq(suggestion.status, "pending")));
+  let publication;
+  try {
+    publication = await publishAgent({ id, raw: input.raw, projectId, drawing: input.drawing });
+  } catch (error) {
+    await unsent();
+    throw error;
   }
-  // Waiting for a moderator, who sees why it wasn't published.
-  await db
-    .update(suggestion)
-    .set({ data: { ...data, held: publication.held } })
-    .where(eq(suggestion.id, id));
-  return { id, projectId, matched, published: false, held: publication.held, ...changing };
+  if (!publication.published) {
+    await unsent();
+    throw new HttpError(422, `Ikke publisert, rett dette og send på nytt: ${publication.held.join("; ")}`);
+  }
+  // Its place taken, now that this one's up.
+  if (waiting.length)
+    await db.delete(suggestion).where(
+      and(
+        eq(suggestion.status, "pending"),
+        inArray(
+          suggestion.id,
+          waiting.map((row) => row.id),
+        ),
+      ),
+    );
+  return {
+    id,
+    projectId: publication.projectId,
+    published: true,
+    url: publication.url,
+    // Its drawing, when that alone was kept back: for the agent to put right.
+    ...(publication.waiting && { held: publication.waiting.held }),
+    ...changing,
+  };
 }
 
 /** Claims a pending suggestion so two moderators never apply it twice. */

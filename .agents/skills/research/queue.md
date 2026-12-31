@@ -1,22 +1,19 @@
 # The queue
 
-What waits in Forslag can be worked on as a moderator would, but for
-approving (save an agent's own change to a project, below): `queue` lists it, `show <suggestion id> --out <file>` writes one
+What agents send is published at once, so what waits in Forslag is members'
+(and any agent's from before that). It can be worked on as a moderator
+would, but for approving members': `queue` lists it, `show <suggestion id> --out <file>` writes one
 to correct like a project's file (`suggestion` names it), and `check` and
 `suggest` of that file update the suggestion rather than send another.
 
-- **An agent's own** (`agent project`, `agent change`): research and draw
-  it as in "One project". With a sure drawing, `suggest --sure` publishes
-  it, as it could have been at first. `queue --undrawn --kind agent` lists
-  those without a map: one subagent each, as in "Many projects", with
-  the prompt `… for the suggestion <id> in Forslag: draw it and correct
-  what's wrong.`
-- **An agent's change to a project** (`agent change`), sent before
-  changes went up at once or held by a check since passed: when asked to,
-  `approve` publishes it as it stands, after you've read what it changes
-  against `show <project id>`; only additions and corrections, never one
-  that drops what the project has for less. The site's checks still hold
-  back what they would, and its drawing keeps waiting for a moderator.
+- **An agent's own** (`agent project`, `agent change`): publish it, all of
+  them, without waiting to be asked twice. `show` says what keeps it back,
+  if anything, and what it changes of the project as it is today (that may
+  have moved on since: leave out what's now older than what's there).
+  Nothing keeps it back: `approve`. It lies where another project does:
+  look at that one, then `approve <id> --distinct <that one's id>`, or
+  `reject` it as a copy. Anything else: put it right in its file as in "One
+  project", drawn as well as can be, a dot if need be, and `suggest`.
 - **A member's new project** (`project`): fill in what's missing or wrong,
   sourced as always; it waits for a moderator however sure the drawing.
 - **A member's correction or tip** (`correction`, `update`): not yours to

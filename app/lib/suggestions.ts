@@ -82,7 +82,7 @@ type TipData = {
  * research script graded it (see `app/lib/agent-drawing.ts`).
  */
 export type AgentDrawingInfo = {
-  /** `sure` may be published without review; `likely` waits; `rough` is a sketch. */
+  /** `sure`, `likely` (about right) or `rough` (a sketch): for the moderator who looks it over. */
   grade: "sure" | "likely" | "rough";
   /** How it was drawn, in a line: "Fra OpenStreetMap: Follobanen (jernbane), 23 km". */
   how: string;
@@ -100,7 +100,7 @@ export type AgentDrawingInfo = {
 export type AgentData = {
   raw: string;
   drawing?: AgentDrawingInfo;
-  /** Asked to be published at once, but held back for a moderator: why. */
+  /** Why it wasn't published, for one that waits. */
   held?: string[];
   /**
    * Published at once as a change to a project: what it replaced, to put

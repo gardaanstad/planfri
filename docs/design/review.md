@@ -37,4 +37,6 @@
   reason and "Avvis forslag". An agent's change to a project shows as a
   correction does, the change read as the editor would save it, and is
   approved in place ("Åpne i editor" stays beside, quiet); an agent's new
-  project, having no drawing, has "Åpne i editor" in Godkjenn's place.
+  project without a drawing has "Åpne i editor" in Godkjenn's place. Both
+  are leftovers: what agents send now is published at once, in the group
+  "Publisert av agent", its drawing's grade said there.

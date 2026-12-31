@@ -14,7 +14,7 @@ import {
   type CorrectionChanges,
   type SuggestionData,
 } from "../suggestions";
-import { publishAgent } from "./agent-publish";
+import { keptBack, publishAgent } from "./agent-publish";
 import { findProject } from "./community";
 import { HttpError } from "./http";
 import { serverNow } from "./clock";
@@ -23,9 +23,9 @@ import { rawTitle } from "./suggestions";
 
 /**
  * What waits in Forslag, for agents: they list it, read one, and work on
- * it as a moderator would but for approving. An agent's own suggestion it
- * may replace with better research (and, with a sure drawing, publish as
- * it could have at first); a member's new project it may fill in (a
+ * it as a moderator would but for approving. An agent's own suggestion
+ * (from before they were all published at once) it may publish, as it
+ * stands or put right; a member's new project it may fill in (a
  * drawing, facts with their pages), which still waits for a moderator; any
  * suggestion it may assess for the moderator, or turn down with why. What
  * an agent did shows in Forslag beside the suggestion.
@@ -133,12 +133,20 @@ export async function agentQueueItem(id: string) {
   const drawn = drawnIn(row) ? "drawn: kept unless you give a drawing" : "not drawn: a `drawing` adds one";
   const notes = [
     row.note && `Note: ${row.note}`,
-    "held" in data && data.held?.length ? `Not published, as: ${data.held.join("; ")}` : "",
+    ...("raw" in data
+      ? [await keptBack({ raw: data.raw, projectId: row.projectId ?? undefined, drawing: data.drawing })].map((held) =>
+          held.length ? `Kept back, as: ${held.join("; ")}` : "Nothing keeps it back: approve publishes it",
+        )
+      : []),
     "drawing" in data && data.drawing ? `Drawing (${data.drawing.grade}): ${data.drawing.how}` : "",
     data.agentReview && `Assessed: ${data.agentReview.text}`,
   ].filter(Boolean);
   const head = (what: string) => [`${what}, sent ${row.createdAt.toISOString().slice(0, 10)} by ${by}`, ...notes].join("\n");
   if ("raw" in data) {
+    // What it would change of the project as it is today, which may have moved on.
+    const change = row.projectId ? readAgentChange(data.raw, await findProject(row.projectId), projects) : undefined;
+    if (change && !("error" in change))
+      notes.push(`Changes: ${change.ids.map((id) => fields[id].label.toLowerCase()).join(", ") || "nothing any more"}`);
     const raw = Object.fromEntries(
       Object.entries(parse(data.raw)).filter(([key]) => !["geometry", "point", "shape"].includes(key)),
     );
@@ -180,15 +188,13 @@ export async function agentQueueItem(id: string) {
 /**
  * Replaces what a suggestion holds with an agent's research: an agent's
  * own, wholly (its drawing kept when the research names none), and
- * published as when sent: a change to a project at once (its drawing with
- * `publish`, if sure), a new project with `publish` and a sure drawing, if
- * the site's checks agree;
+ * published as when sent (see `publishAgent`), else it goes on waiting;
  * a member's new project, filled in, to wait for a moderator. A member's
  * correction or tip isn't the agent's to change.
  */
 export async function updateQueued(
   id: string,
-  input: { raw: string; note?: string; drawing?: AgentDrawingInfo; publish?: boolean },
+  input: { raw: string; note?: string; drawing?: AgentDrawingInfo },
 ) {
   const { row } = await pending(id);
   const data = row.data;
@@ -213,24 +219,18 @@ export async function updateQueued(
       if ("error" in change) throw new HttpError(400, change.error);
       if (!change.ids.length) throw new HttpError(422, "Planfri har alt dette forslaget sier.");
     }
-    // Unchanged is still sent to be published: one held before (for a check
-    // since changed, such as a limit) may pass now.
-    if (raw === data.raw && input.note === undefined && !input.publish)
-      throw new HttpError(422, "Forslaget er det samme som før.");
     const drawing = input.drawing ?? (places ? data.drawing : undefined);
     const stored: SuggestionData = { raw, ...(drawing && { drawing }), ...marks };
     await db
       .update(suggestion)
       .set({ data: stored, ...(input.note !== undefined && { note: input.note }) })
       .where(and(eq(suggestion.id, id), eq(suggestion.status, "pending")));
-    // An agent's change to a project goes up at once if it may, as when sent.
-    if (!input.publish && !row.projectId) return { id, projectId: undefined, published: false };
+    // Unchanged too: one kept back before may pass now.
     const publication = await publishAgent({
       id,
       raw,
       projectId: row.projectId ?? undefined,
       drawing,
-      publish: input.publish ?? false,
     });
     if (publication.published) {
       if (publication.waiting)
@@ -286,7 +286,7 @@ export async function updateQueued(
       id,
       published: false,
       changes: changed,
-      ...(input.publish && { held: ["Et medlems forslag godkjennes av en moderator"] }),
+      held: ["Et medlems forslag godkjennes av en moderator"],
     };
   }
   throw new HttpError(

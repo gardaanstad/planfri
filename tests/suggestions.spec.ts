@@ -802,16 +802,8 @@ test("members suggest new projects; moderators edit and publish them", async ({
   await mutation(request, "/api/community", { action: "delete-project", projectId: published.id }, moderator);
 });
 
-test("moderators approve an agent's change in place, leaving fields out", async ({
-  browser,
-  request,
-}) => {
-  const moderator = await newModerator();
-  const project = await freshProject(
-    request,
-    moderator,
-    `Agentprosjekt ${randomUUID().slice(0, 6)}`,
-  );
+/** An agent's suggestion waiting in Forslag, as those from before they were all published at once. */
+async function agentWaiting(raw: Record<string, unknown>, more: { projectId?: string; note?: string } = {}) {
   const now = new Date();
   await db
     .insert(userTable)
@@ -824,22 +816,33 @@ test("moderators approve an agent's change in place, leaving fields out", async 
       updatedAt: now,
     })
     .onConflictDoNothing();
+  const id = randomUUID();
   await db.insert(suggestionTable).values({
-    id: randomUUID(),
+    id,
     kind: "agent",
     userId: agentUserId,
-    projectId: project.id,
-    note: "Fra Nye Veiers nettside.",
-    data: {
-      raw: JSON.stringify({
-        planfri: 1,
-        developer: "Nye Veier",
-        budget: "1,2 mrd.",
-        website: "https://example.org/agent",
-      }),
-    },
+    note: "",
+    ...more,
+    data: { raw: JSON.stringify(raw) },
     createdAt: now,
   });
+  return { id };
+}
+
+test("moderators approve an agent's change in place, leaving fields out", async ({
+  browser,
+  request,
+}) => {
+  const moderator = await newModerator();
+  const project = await freshProject(
+    request,
+    moderator,
+    `Agentprosjekt ${randomUUID().slice(0, 6)}`,
+  );
+  await agentWaiting(
+    { planfri: 1, developer: "Nye Veier", budget: "1,2 mrd.", website: "https://example.org/agent" },
+    { projectId: project.id, note: "Fra Nye Veiers nettside." },
+  );
 
   const context = await browser.newContext({ baseURL: origin });
   await signIn(context, moderator);
@@ -905,7 +908,7 @@ function dovreSpot(): [number, number] {
   return [round(61.8 + Math.random() * 0.4), round(9.1 + Math.random() * 0.6)];
 }
 
-test("an agent's sure drawing is published at once, else held with why; moderators look it over or take it back", async ({
+test("an agent's project is published at once, or refused with why; moderators look it over or take it back", async ({
   browser,
   request,
 }) => {
@@ -937,16 +940,21 @@ test("an agent's sure drawing is published at once, else held with why; moderato
     osm: ["w1", "w2"],
   };
 
-  // Not sure: it waits for a moderator, saying why.
-  const likely = await agentSends(request, {
-    raw: raw({ title: `${title} B` }),
-    drawing: { ...sure, grade: "likely" },
-    publish: true,
-  });
-  expect(likely).toMatchObject({ published: false, held: ["Tegningen er ikke sikker (sannsynlig)"] });
+  /** Refused, with why, and nothing of it left in Forslag. */
+  const refused = async (body: Record<string, unknown>, why: string) => {
+    const response = await agentPosts(request, body);
+    expect(response.status()).toBe(422);
+    expect((await response.json()).error).toContain(why);
+    const { queue } = await lists(request, moderator);
+    expect(queue?.some((item) => item.kind === "agent" && item.title.startsWith(title))).toBe(false);
+  };
 
-  // Sure: on the map at once, as the agent's, for moderators to look over.
-  const sent = await agentSends(request, { raw: raw(), drawing: sure, publish: true });
+  // What the agent can put right: no drawing at all, or one that's elsewhere.
+  await refused({ raw: raw({ geometry: undefined, drawing: undefined }) }, "ingen tegning");
+  await refused({ raw: raw({ city: "Agder" }), drawing: sure }, "Tegningen ligger ikke i Agder");
+
+  // Not sure, but on the map at once, as the agent's, for moderators to look over.
+  const sent = await agentSends(request, { raw: raw(), drawing: { ...sure, grade: "likely" } });
   expect(sent.published).toBe(true);
   expect(sent.url).toContain("/prosjekt/");
   const published = await readProject(request, sent.projectId!);
@@ -957,28 +965,24 @@ test("an agent's sure drawing is published at once, else held with why; moderato
     selfPublished: true,
     projectId: sent.projectId,
   });
-  expect(read.queue?.find((item) => item.id === likely.id)?.data).toMatchObject({
-    held: ["Tegningen er ikke sikker (sannsynlig)"],
-    drawing: { grade: "likely" },
-  });
 
-  // Planfri has it now: by its title the same is nothing new, and a new
-  // drawing a change, which waits; by another, it lies over the one published.
-  expect((await agentPosts(request, { raw: raw(), drawing: sure, publish: true })).status()).toBe(422);
-  const again = await agentSends(request, {
-    raw: raw({ geometry: line.map(([y, x]) => stored([y, x + 0.001])) }),
+  // Planfri has it now: it's sent as changes to that one, the same being
+  // nothing new, and drawn anew, but not as a sketch; by another title it
+  // lies where that one does, till the agent says it's another project.
+  await refused({ raw: raw(), drawing: sure }, `Planfri har alt «${title}» (${sent.projectId})`);
+  const to = { project: sent.projectId };
+  await refused({ raw: raw(), drawing: sure, ...to }, "Planfri har alt dette");
+  const beside = line.map(([y, x]) => stored([y, x + 0.0005]));
+  await refused({ raw: raw({ geometry: beside }), drawing: { ...sure, grade: "rough" }, ...to }, "en skisse er ikke bedre");
+  const again = await agentSends(request, { raw: raw({ geometry: beside }), drawing: { ...sure, grade: "likely" }, ...to });
+  expect(again).toMatchObject({ published: true, projectId: sent.projectId });
+  expect((await readProject(request, sent.projectId!)).geometry).toEqual(beside);
+  await refused({ raw: raw({ title: `${title} kopi` }), drawing: sure }, `Ligger der «${title}» (${sent.projectId}) gjør`);
+  const other = await agentSends(request, {
+    raw: raw({ title: `${title} før`, distinct: [sent.projectId] }),
     drawing: sure,
-    publish: true,
   });
-  expect(again.published).toBe(false);
-  expect(again.held).toContain("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
-  const copy = await agentSends(request, {
-    raw: raw({ title: `${title} kopi` }),
-    drawing: sure,
-    publish: true,
-  });
-  expect(copy.published).toBe(false);
-  expect(copy.held).toContain(`Ligger over «${title}» (${sent.projectId})`);
+  expect(other.published).toBe(true);
 
   // "Ser bra ut": it stands, and leaves the group.
   const confirmed = await mutation(
@@ -1020,7 +1024,6 @@ test("an agent's sure drawing is published at once, else held with why; moderato
     raw: { planfri: 2, drawing: { building: "Testveien 1, 2660 Dombås" }, shape: "area", geometry: ring },
     project: dotted.id,
     drawing: { ...sure, how: "Bygningen på Testveien 1, 2660 Dombås i OpenStreetMap, 2 400 m²" },
-    publish: true,
   });
   expect(drawn).toMatchObject({ published: true, projectId: dotted.id });
   expect((await readProject(request, dotted.id)).geometry).toEqual(ring);
@@ -1048,7 +1051,6 @@ test("an agent's sure drawing is published at once, else held with why; moderato
   const another = await agentSends(request, {
     raw: raw({ title: `${title} C`, geometry: line.map(([y, x]) => stored([y + 0.06, x])) }),
     drawing: sure,
-    publish: true,
   });
   expect(another).toMatchObject({ published: true });
   const taken = await mutation(
@@ -1066,7 +1068,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
   });
 });
 
-test("an agent's change must change something and goes up at once, its drawing only when sure, one waits per project, and feedback tells what was turned down", async ({
+test("an agent's change must change something and goes up at once, a drawing kept back apart from the rest, and feedback tells what was turned down", async ({
   request,
 }) => {
   const moderator = await newModerator();
@@ -1108,7 +1110,7 @@ test("an agent's change must change something and goes up at once, its drawing o
   ).toBe(true);
   expect((await readProject(request, project.id)).website).toBe("https://example.org/a");
 
-  // A drawing not sure waits; a second is refused while it does, unless it replaces it.
+  // Its drawing goes up with the rest, sure or not.
   const ring = (
     [
       spot,
@@ -1117,56 +1119,34 @@ test("an agent's change must change something and goes up at once, its drawing o
       [spot[0] + 0.001, spot[1]],
     ] as [number, number][]
   ).map(stored);
-  const sketch = (budget?: string) => ({
-    ...(budget && { budget }),
+  const drawnAs = (geometry: [number, number][], budget: string) => ({
+    budget,
     drawing: { building: "Testveien 2, 2660 Dombås" },
     shape: "area",
-    geometry: ring,
+    geometry,
   });
   const likely = { grade: "likely", how: "Bygningen på Testveien 2, 2660 Dombås i OpenStreetMap", issues: ["Uten navn"] };
-  const held = await change(sketch(), { drawing: likely, publish: true });
-  expect(held.status()).toBe(201);
-  expect(await held.json()).toMatchObject({ published: false, held: ["Tegningen er ikke sikker (sannsynlig)"] });
-  expect((await readProject(request, project.id)).geometry).toEqual([spot]);
-  const second = await change(sketch(), { drawing: likely, publish: true });
-  expect(second.status()).toBe(409);
-  const waiting = (lists: SuggestionLists) =>
-    lists.queue?.filter((item) => item.kind === "agent" && item.projectId === project.id) ?? [];
-
-  // A sure drawing with other changes, in its place: all of it goes up.
-  const drawn = await change(sketch("2 mrd."), {
-    drawing: { ...likely, grade: "sure", issues: [] },
-    publish: true,
-    replace: true,
-  });
-  expect(drawn.status()).toBe(201);
-  expect(await drawn.json()).toMatchObject({ published: true });
+  const drawn = await change(drawnAs(ring, "2 mrd."), { drawing: likely });
+  expect(drawn.status(), await drawn.text()).toBe(201);
+  const drawnId = ((await drawn.json()) as { id: string }).id;
   let now = await readProject(request, project.id);
   expect(now.geometry).toEqual(ring);
   expect(now.budget).toBe(2e9);
-  expect(waiting(await lists(request, moderator))).toEqual([]);
 
-  // A new drawing for a project drawn already waits; the rest goes up.
-  const redrawn = await change(
-    { budget: "3 mrd.", ...sketch(), geometry: ring.map(([y, x]) => stored([y, x + 0.001])) },
-    { drawing: { ...likely, grade: "sure", issues: [] }, publish: true },
-  );
-  expect(redrawn.status()).toBe(201);
-  expect(await redrawn.json()).toMatchObject({
-    published: true,
-    held: ["Prosjektet er alt tegnet; en ny tegning ser en moderator på"],
-  });
+  // One that's no outline is kept back, and the agent told; the rest goes up, and nothing waits.
+  const [a, b, c, d] = ring;
+  const crossed = await change(drawnAs([a, c, b, d], "3 mrd."), { drawing: likely });
+  expect(crossed.status(), await crossed.text()).toBe(201);
+  expect(await crossed.json()).toMatchObject({ published: true, held: ["Området er ikke et gyldig omriss"] });
   now = await readProject(request, project.id);
   expect(now.budget).toBe(3e9);
   expect(now.geometry).toEqual(ring);
-  const [rest] = waiting(await lists(request, moderator));
-  const restRaw = rest.kind === "agent" ? JSON.parse(rest.data.raw) : {};
-  expect(restRaw.geometry).toHaveLength(4);
-  expect(restRaw.budget).toBeUndefined();
+  const { queue } = await lists(request, moderator);
+  expect(queue?.some((item) => item.kind === "agent" && item.projectId === project.id)).toBe(false);
 
-  // Turned down, and the agent hears why.
+  // Taken back, and the agent hears why.
   expect(
-    (await mutation(request, "/api/suggestions", { action: "reject", id: rest.id, reason: "Feil tegning" }, moderator)).ok(),
+    (await mutation(request, "/api/suggestions", { action: "unpublish", id: drawnId, reason: "Feil tegning" }, moderator)).ok(),
   ).toBe(true);
   const feedback = await request.get("/api/agent?days=1", {
     headers: { Authorization: "Bearer test-agent-token" },
@@ -1178,7 +1158,7 @@ test("an agent's change must change something and goes up at once, its drawing o
   expect((await request.get("/api/agent")).status()).toBe(401);
 });
 
-test("agents read what waits in Forslag and work on it, publishing only their own sure drawings", async ({
+test("agents read what waits in Forslag and work on it, publishing only their own", async ({
   request,
 }) => {
   const moderator = await newModerator();
@@ -1206,8 +1186,12 @@ test("agents read what waits in Forslag and work on it, publishing only their ow
   const proposed = await submit({ kind: "project", project: proposal, note: "Bare et punkt" });
   expect(proposed.status(), await proposed.text()).toBe(201);
   const agentTitle = `Agentkø ${randomUUID().slice(0, 6)}`;
-  const own = await agentSends(request, {
-    raw: { planfri: 2, title: agentTitle, categories: ["Jernbane"], city: "Innlandet", timeline: [{ phase: "completed", now: true }] },
+  const own = await agentWaiting({
+    planfri: 2,
+    title: agentTitle,
+    categories: ["Jernbane"],
+    city: "Innlandet",
+    timeline: [{ phase: "completed", now: true }],
   });
   const project = await freshProject(request, moderator);
   expect(
@@ -1229,7 +1213,9 @@ test("agents read what waits in Forslag and work on it, publishing only their ow
   expect(JSON.parse(shown.research)).toMatchObject({ suggestion: own.id, title: agentTitle });
   expect((await read(tip.id)).text).toContain("Byggestart neste år.");
 
-  // The agent's own, drawn sure: published, as it could have been at first.
+  expect(shown.head).toContain("Prosjektet har ingen tegning");
+
+  // The agent's own, drawn: published.
   const line = (
     [
       [spot[0], spot[1]],
@@ -1242,7 +1228,6 @@ test("agents read what waits in Forslag and work on it, publishing only their ow
     action: "update",
     raw: JSON.stringify({ ...JSON.parse(shown.research), drawing: { name: agentTitle, kind: "rail" }, shape: "line", geometry: line }),
     drawing: sure,
-    publish: true,
   });
   expect(drawn.status(), await drawn.text()).toBe(200);
   const publication = (await drawn.json()) as { published: boolean; projectId: string };
@@ -1255,7 +1240,6 @@ test("agents read what waits in Forslag and work on it, publishing only their ow
     action: "update",
     raw: JSON.stringify({ planfri: 2, budget: "2 mrd.", drawing: { name: "X", kind: "rail" }, shape: "line", geometry: other }),
     drawing: { ...sure, how: "Fra OpenStreetMap: X (jernbane)" },
-    publish: true,
   });
   expect(filled.status(), await filled.text()).toBe(200);
   expect(await filled.json()).toMatchObject({

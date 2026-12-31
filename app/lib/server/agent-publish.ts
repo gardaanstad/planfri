@@ -2,13 +2,13 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { suggestion } from "../db/schema";
-import { appliedAgentChange, readAgentChange, readAgentProject, splitDrawing } from "../agent-project";
+import { appliedAgentChange, distinctOf, readAgentChange, readAgentProject, splitDrawing } from "../agent-project";
 import { drawingProblems, type ExistingProject } from "../agent-drawing";
 import { projectSchema } from "../community-rules";
 import { isDot, type Project } from "../data";
 import { placesNear } from "../places";
 import { projectChecks } from "../project-checks";
-import { fields } from "../project-draft";
+import { type FieldId, fields } from "../project-draft";
 import { agentUserId, type AgentDrawingInfo, type PublishedBase, type SuggestionData, unpublished } from "../suggestions";
 import { joinNames } from "../raw-input";
 import { siteURL } from "../auth";
@@ -18,18 +18,18 @@ import { serverNow } from "./clock";
 import { projectSnapshot } from "./project-snapshot";
 
 /**
- * Agents publishing without review. A change to a project on Planfri goes
- * up at once when the site's own checks agree: its fields as the editor
- * would save them, and its drawing too when the research script graded it
- * sure (sent with `publish`) and the project had none. A new project goes
- * up when its drawing is sure. Its suggestion is kept as approved by the
- * agent itself, with what it replaced, and Forslag lists it under
- * "Publisert av agent" until a moderator has looked it over
- * (`confirmPublished`) or taken it back (`unpublish`).
+ * Agents publishing without review: new projects and changes alike, their
+ * fields as the editor would save them and their drawings however they're
+ * graded, since about right and up beats exact and waiting. The suggestion
+ * is kept as approved by the agent itself, with what it replaced, and
+ * Forslag lists it under "Publisert av agent" until a moderator has looked
+ * it over (`confirmPublished`) or taken it back (`unpublish`).
  *
- * A change whose drawing may not go up publishes the rest, and the drawing
- * waits in Forslag as a suggestion of its own, with why. Anything else the
- * checks hold back waits in Forslag whole, with why it wasn't published.
+ * Only what the agent can put right keeps something back: a field that
+ * can't be saved, dates that contradict where it stands, a drawing that
+ * isn't one or lies elsewhere, a project Planfri has already. It hears why
+ * and sends it again; nothing new waits in Forslag for a moderator. A change
+ * whose drawing is kept back publishes the rest.
  */
 
 /** The projects as the server holds them, as drawings to compare with. */
@@ -50,15 +50,6 @@ function seriousIssues(project: Project) {
   return projectChecks(project, serverNow().getTime())
     .filter((issue) => issue.severity === "serious")
     .map((issue) => issue.reason);
-}
-
-/** Why a drawing may not go up without review; none when it may. */
-function drawingHeld(drawing: AgentDrawingInfo | undefined, publish: boolean) {
-  if (!drawing) return ["Forslaget har ingen tegning fra research-skriptet"];
-  if (drawing.grade !== "sure")
-    return [`Tegningen er ikke sikker (${drawing.grade === "likely" ? "sannsynlig" : "skisse"})`];
-  if (!publish) return ["Tegningen ble ikke sendt for publisering"];
-  return [];
 }
 
 /**
@@ -82,7 +73,7 @@ export type Publication =
       published: true;
       projectId: string;
       url: string;
-      /** A change's drawing, held back for a moderator: its research alone, and why. */
+      /** A change's drawing, kept back: its research alone, and why. */
       waiting?: { raw: string; held: string[] };
     }
   | { published: false; held: string[] };
@@ -97,21 +88,36 @@ export async function publishAgent(input: {
   /** The project it changes, by id; none for a new project. */
   projectId?: string;
   drawing?: AgentDrawingInfo;
-  /** Asked to publish its drawing, which the agent graded sure and looked at. */
-  publish: boolean;
 }): Promise<Publication> {
   if (input.projectId) return publishChange({ ...input, projectId: input.projectId });
-  const held = drawingHeld(input.drawing, input.publish);
-  if (held.length) return { published: false, held };
+  const judged = await judgeProject(input.raw);
+  if ("held" in judged) return { published: false, held: judged.held };
+  const { project } = judged;
+  const record = getDb()
+    .update(suggestion)
+    .set({ status: "approved", reviewerId: agentUserId, reviewedAt: serverNow(), projectId: project.id })
+    .where(eq(suggestion.id, input.id));
+  const [saved] = await saveProject(
+    project,
+    true,
+    { userId: agentUserId, suggestionId: input.id },
+    Boolean(project.partOf || project.programme),
+    [record],
+  );
+  return { published: true, projectId: saved.id, url: `${siteURL()}/prosjekt/${saved.slug ?? saved.id}` };
+}
 
+/** An agent's new project as it would be saved, or what keeps it back. */
+async function judgeProject(raw: string): Promise<{ project: Project } | { held: string[] }> {
+  const held: string[] = [];
   const projects = (await projectSnapshot()).open();
-  const now = serverNow();
-  const read = readAgentProject(input.raw, projects, undefined, now);
-  if (!read) return { published: false, held: ["Forslaget har ingen tegning"] };
+  const read = readAgentProject(raw, projects, undefined, serverNow());
+  if (!read) return { held: ["Prosjektet har ingen tegning; et punkt omtrent der det ligger er nok"] };
   if (read.invalid.length)
     held.push(`Må rettes: ${joinNames(read.invalid.map((id) => fields[id].label.toLowerCase()))}`);
   const project = read.project;
-  held.push(...drawingProblems(project, drawn(projects), placesNear));
+  if (!project.programme)
+    held.push(...drawingProblems(project, drawn(projects), placesNear, { distinct: distinctOf(raw) }));
   held.push(...seriousIssues(project));
   const same = projects.find(
     (other) => other.title.trim().toLocaleLowerCase("nb") === project.title.trim().toLocaleLowerCase("nb"),
@@ -119,53 +125,43 @@ export async function publishAgent(input: {
   if (same) held.push(`Planfri har alt «${same.title}» (${same.id})`);
   const parsed = projectSchema.safeParse(project);
   if (!parsed.success) held.push(`Prosjektet kan ikke lagres som det er: ${parsed.error.issues[0]?.message ?? "ugyldig"}`);
-  if (held.length) return { published: false, held };
-
-  const record = getDb()
-    .update(suggestion)
-    .set({ status: "approved", reviewerId: agentUserId, reviewedAt: now, projectId: project.id })
-    .where(eq(suggestion.id, input.id));
-  const [saved] = await saveProject(
-    parsed.data as Project,
-    true,
-    { userId: agentUserId, suggestionId: input.id },
-    Boolean(project.partOf),
-    [record],
-  );
-  return { published: true, projectId: saved.id, url: `${siteURL()}/prosjekt/${saved.slug ?? saved.id}` };
+  return held.length ? { held } : { project: parsed.data as Project };
 }
 
+type JudgedChange = {
+  /** The project as stored, and as the change read it. */
+  current: Project;
+  before: Project;
+  /** With the change applied. */
+  project: Project;
+  ids: FieldId[];
+  membership: boolean;
+  /** Why its drawing is kept back, if it is. */
+  drawingWaits: string[];
+};
+
 /**
- * An agent's change to a project, published as the editor would save it:
- * its drawing only when it may go up without review, else left to wait.
+ * An agent's change to a project as it would be saved, or what keeps it
+ * back. Its drawing is judged by itself (`drawingWaits`): the rest goes up
+ * without it.
  */
-async function publishChange(input: {
-  id: string;
-  raw: string;
-  projectId: string;
-  drawing?: AgentDrawingInfo;
-  publish: boolean;
-}): Promise<Publication> {
+async function judgeChange(input: { raw: string; projectId: string; drawing?: AgentDrawingInfo }): Promise<JudgedChange | { held: string[] }> {
   const projects = (await projectSnapshot()).open();
   const current = await findProject(input.projectId);
   const change = readAgentChange(input.raw, current, projects);
-  if ("error" in change) return { published: false, held: [change.error] };
-  if (!change.ids.length) return { published: false, held: ["Endringen endrer ingenting"] };
+  if ("error" in change) return { held: [change.error] };
+  if (!change.ids.length) return { held: ["Endringen endrer ingenting"] };
 
-  // The drawing, when it may not go up, waits on its own.
   let ids = change.ids;
   let drawingWaits: string[] = [];
   if (ids.includes("geometry")) {
-    drawingWaits = drawingHeld(input.drawing, input.publish);
-    if (current.geometry.length > 1 || (current.geometry.length && !isDot(current)))
-      drawingWaits.push("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
-    if (!drawingWaits.length) {
-      const { project } = appliedAgentChange(change, ["geometry"]);
-      drawingWaits = drawingProblems(project, drawn(projects), placesNear);
-    }
+    const { project } = appliedAgentChange(change, [...ids]);
+    drawingWaits = drawingProblems(project, [], placesNear, { change: true });
+    if (input.drawing?.grade === "rough" && current.geometry.length && !isDot(current))
+      drawingWaits.push("Prosjektet er alt tegnet, og en skisse er ikke bedre");
     if (drawingWaits.length) ids = ids.filter((id) => id !== "geometry");
   }
-  if (!ids.length) return { published: false, held: drawingWaits };
+  if (!ids.length) return { held: drawingWaits };
 
   const held: string[] = [];
   const invalid = change.invalid.filter((id) => ids.includes(id));
@@ -177,8 +173,30 @@ async function publishChange(input: {
   held.push(...seriousIssues(project).filter((reason) => !already.has(reason)));
   const parsed = projectSchema.safeParse(project);
   if (!parsed.success) held.push(`Prosjektet kan ikke lagres som det er: ${parsed.error.issues[0]?.message ?? "ugyldig"}`);
-  if (held.length) return { published: false, held: [...held, ...drawingWaits] };
+  if (held.length) return { held: [...held, ...drawingWaits] };
+  return { current, before: change.before, project: parsed.data as Project, ids, membership, drawingWaits };
+}
 
+/** What keeps an agent's suggestion from going up as it stands, as agents read the queue; none when nothing does. */
+export async function keptBack(input: { raw: string; projectId?: string; drawing?: AgentDrawingInfo }): Promise<string[]> {
+  if (input.projectId) {
+    const judged = await judgeChange({ ...input, projectId: input.projectId });
+    return "held" in judged ? judged.held : judged.drawingWaits;
+  }
+  const judged = await judgeProject(input.raw);
+  return "held" in judged ? judged.held : [];
+}
+
+/** An agent's change to a project, published as the editor would save it, but for a drawing kept back. */
+async function publishChange(input: {
+  id: string;
+  raw: string;
+  projectId: string;
+  drawing?: AgentDrawingInfo;
+}): Promise<Publication> {
+  const judged = await judgeChange(input);
+  if ("held" in judged) return { published: false, held: judged.held };
+  const { current, before, project, ids, membership, drawingWaits } = judged;
   const split = drawingWaits.length ? splitDrawing(input.raw) : undefined;
   const record = getDb()
     .update(suggestion)
@@ -189,12 +207,12 @@ async function publishChange(input: {
       data: {
         raw: split?.rest ?? input.raw,
         ...(!split && input.drawing && { drawing: input.drawing }),
-        published: { base: replaced(current, change.before, parsed.data as Project), fields: ids },
+        published: { base: replaced(current, before, project), fields: ids },
       } satisfies SuggestionData,
     })
     .where(eq(suggestion.id, input.id));
   const [saved] = await saveProject(
-    parsed.data as Project,
+    project,
     false,
     { userId: agentUserId, suggestionId: input.id },
     membership,

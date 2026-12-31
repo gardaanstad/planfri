@@ -235,6 +235,13 @@ test("a line through double track runs midway between the tracks, and is sure wh
   expect(over.overlaps[0]).toMatchObject({ id: "prosjekt-test" });
   // Nor is a road beside it the same kind of project.
   expect(assessDrawing(drawing, facts, [{ ...existing, categories: ["Vei"] }], dovre).grade).toBe("sure");
+  // The agent has looked: it's another project there.
+  expect(assessDrawing(drawing, { ...facts, distinct: ["prosjekt-test"] }, [existing], dovre).grade).toBe("sure");
+  // Nor is it the long line it's a stretch of.
+  const long: ExistingProject = { ...existing, geometry: [[61.9, 9.3], [62.6, 9.3]] };
+  const stretch = assessDrawing(drawing, facts, [long], dovre);
+  expect(stretch.grade).toBe("sure");
+  expect(stretch.overlaps[0].share).toBeGreaterThan(0.9);
   // Its own project, when it's a change, is no overlap.
   expect(assessDrawing(drawing, facts, [existing], dovre, "prosjekt-test").grade).toBe("sure");
 });
@@ -385,18 +392,26 @@ test("knows a route between the ends its title names", () => {
   expect(titleEnds("Nord-Norgebanen", [place("Nord"), place("Norgebanen")])).toBe(false);
 });
 
-test("the server's own check of a drawing: valid, in its place, over no project", () => {
+test("the server's own check of a drawing: valid, in its place, and no copy of a project", () => {
   const line: Point[] = [
     [62.2, 9.3],
     [62.25, 9.3],
   ];
   const project = { title: "Testbanen", categories: ["Jernbane"], city: "Innlandet", geometry: line, geometryType: "line" as const };
   expect(drawingProblems(project, [], placesNear)).toEqual([]);
-  expect(drawingProblems({ ...project, city: "Oslo" }, [], placesNear)).toEqual(["Tegningen ligger ikke i Oslo"]);
+  expect(drawingProblems({ ...project, city: "Oslo" }, [], placesNear)).toEqual(["Tegningen ligger ikke i Oslo, men i Innlandet"]);
+  // A long line is in every place along it, and only begins in Norway when it's a cable abroad.
+  const north: Point[] = [[61.2, 10.4], [62.3, 9.6], [63.4, 10.4]];
+  expect(drawingProblems({ ...project, geometry: north }, [], placesNear)).toEqual([]);
+  expect(drawingProblems({ ...project, city: "Agder", geometry: [[58.2, 6.8], [53.4, 6.9]] }, [], placesNear)).toEqual([]);
+  expect(drawingProblems({ ...project, geometry: [[53.4, 6.9], [53.6, 6.9]] }, [], placesNear)).toEqual(["Tegningen ligger utenfor Norge"]);
   expect(drawingProblems({ ...project, geometry: [[62.2, 9.3], [62.2, 9.3]] }, [], placesNear)).toContain("Linjen er for kort");
-  expect(
-    drawingProblems(project, [{ id: "p1", title: "Testbanen", categories: ["Jernbane"], geometry: line, geometryType: "line" }], placesNear),
-  ).toEqual(["Ligger over «Testbanen» (p1)"]);
+  const there: ExistingProject = { id: "p1", title: "Testbanen", categories: ["Jernbane"], geometry: line, geometryType: "line" };
+  expect(drawingProblems(project, [there], placesNear)).toEqual(["Ligger der «Testbanen» (p1) gjør: er det samme prosjekt?"]);
+  expect(drawingProblems(project, [there], placesNear, { distinct: ["p1"] })).toEqual([]);
+  expect(drawingProblems(project, [there], placesNear, { change: true })).toEqual([]);
+  // A stretch of a longer line is no copy of it.
+  expect(drawingProblems(project, [{ ...there, geometry: [[61.9, 9.3], [62.6, 9.3]] }], placesNear)).toEqual([]);
   // An outline crossing itself.
   const bow: Point[] = [
     [62.2, 9.3],
@@ -486,7 +501,7 @@ test("reads plan drawings, map traces, plots, layers and NVDB in a drawing's spe
     expect(readDrawingSpec(wrong)).toHaveProperty("error");
 });
 
-test("a plan drawing or a trace waits for a moderator, and one that fits badly is a sketch", () => {
+test("a plan drawing or a trace is likely right, and one that fits badly is a sketch", () => {
   const line: Point[] = [
     [62.2, 9.3],
     [62.25, 9.3],
@@ -505,7 +520,7 @@ test("a plan drawing or a trace waits for a moderator, and one that fits badly i
   const fair = assessDrawing(plan, facts, [], dovre);
   expect(fair.grade).toBe("likely");
   // Not held to OSM's names or kinds: it isn't made of OSM's ways.
-  expect(fair.issues.map((issue) => issue.text)).toEqual(["Tegnet etter en plantegning lagt på kartet, ikke fra OpenStreetMap: en moderator ser over"]);
+  expect(fair.issues.map((issue) => issue.text)).toEqual(["Tegnet etter en plantegning lagt på kartet, ikke fra OpenStreetMap"]);
   expect(assessDrawing({ ...plan, misfit: 600 }, facts, [], dovre).grade).toBe("rough");
   expect(drawingSummary(plan)).toBe("Tegnet etter kart.jpg, lagt på kartet etter 3 kontrollpunkter (avvik opptil 20 m), 5,6 km");
   // A developer's layer naming the project is as sure as OSM; one that doesn't name it isn't.

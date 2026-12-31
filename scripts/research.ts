@@ -17,11 +17,11 @@
  *   bun scripts/research.ts logos [<developer>...] [--missing] [--site <url>] [--out <png>] [--local]
  *   bun scripts/research.ts logo <developer>=<number>... | <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--ink <#hex>] [--out <png>] | <developer> --remove [--local]
  *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
- *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--replace] [--local]
+ *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--replace] [--local]
  *   bun scripts/research.ts feedback [--days <n>] [--local]
  *   bun scripts/research.ts queue [--kind <kind>] [--undrawn] [--local]
  *   bun scripts/research.ts review|reject <suggestion id> <text> [--local]
- *   bun scripts/research.ts approve <suggestion id>... [--local]
+ *   bun scripts/research.ts approve <suggestion id>... [--distinct <project ids>] [--local]
  *   bun scripts/research.ts finish
  *
  * `find` lists the projects on Planfri that match, each with its id
@@ -110,15 +110,13 @@
  *
  * `suggest` sends the answer, checked as `check` does (or as `check` last
  * passed it), to Planfri as "Agent" (`/api/agent`): a new project, or
- * changes to the one it names or has the same title. New photos are
+ * changes to the one it names. New photos are
  * copied to Planfri first (`/api/agent/uploads`) and named there. A drawing goes with
- * its line or area, an address with its spot. Changes to a project are
- * published at once if the site's own checks agree; its drawing too with
- * `--sure` (graded sure by a `check` whose preview the agent looked at)
- * when the project had none, else the drawing waits in Forslag. A new
- * project is published at once with `--sure`; else it waits in Forslag
- * for a moderator. Planfri refuses a second suggestion
- * about a project while the agent's first waits, unless `--replace`. It
+ * its line or area, an address with its spot, once `check` has pictured it.
+ * All of it is published at once, however the drawing is graded, or refused
+ * with what to put right: nothing waits for a moderator. Planfri refuses a
+ * change to a project while an older suggestion of the agent's about it
+ * waits in Forslag, unless `--replace`. It
  * goes to www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment
  * or `~/.config/planfri/agent.env`), or with `--local` to this worktree's
  * dev server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
@@ -131,12 +129,9 @@
  * with `suggestion` naming it, so `check` and `suggest` of that file update
  * it rather than send another (see `app/lib/server/agent-queue.ts`).
  * `review` gives the moderator the agent's assessment of one, `reject`
- * turns it down with why. Approving is a moderator's, but for an agent's
- * own suggestion with a sure drawing, published as `suggest --sure` would,
- * and an agent's change to a project, which `approve` publishes as it
- * would go up when sent now (one sent before changes went up at once, or
- * held by a check since passed): the site's checks still hold back what
- * they would, and its drawing waits for a moderator.
+ * turns it down with why. Approving members' is a moderator's; an agent's
+ * own, from when they waited, `approve` publishes as it would go up when
+ * sent now, with the projects it's another than given by `--distinct`.
  *
  * `finish` ends a research run in a worktree of its own: it stops the dev
  * server, if it runs, and removes the worktree and its branch, so the thread can be
@@ -150,7 +145,9 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import {
   type DrawingFacts,
+  drawingProblems,
   drawingSummary,
+  mayBeSame,
   readDrawingSpec,
 } from "../app/lib/agent-drawing";
 import { blankProject, type Point, type Project, type Status, statusOrder } from "../app/lib/data";
@@ -162,6 +159,7 @@ import { drawingChange, drawingSummary as mapDrawingSummary } from "../app/lib/m
 import { isObject, readDrawing, writeDrawing } from "../app/lib/research-drawing";
 import { readSections, writeSections } from "../app/lib/research-sections";
 import { inNorway } from "../app/lib/geometry";
+import { placesNear } from "../app/lib/places";
 import { type DrawFacts, type Drawn as DrawnMap, comingAlong, drawPicture, drawingListed, resolveRecipe, sectionAt, storedDrawing } from "./research-draw";
 import { devServer, worktree } from "./dev-server";
 import {
@@ -592,6 +590,7 @@ const keyOrder = [
   "shape",
   "address",
   "drawing",
+  "distinct",
 ];
 /** A step's phase: the four, and `shelved` for a proposal set aside. */
 const stepPhases = ["proposed", "shelved", "planned", "construction", "completed"];
@@ -676,9 +675,9 @@ async function checkCommand(args: string[]) {
   if (!result) process.exit(1);
   remember(raw, project, site, result);
   console.log(
-    result.drawn?.grade === "sure"
-      ? "No problems found. If the preview is right: suggest --sure."
-      : "No problems found. Next: suggest.",
+    result.drawn
+      ? "No problems found. Look at the preview: if it's about right, suggest publishes it."
+      : "No problems found. Next: suggest, which publishes it.",
   );
 }
 
@@ -851,11 +850,9 @@ async function review(
     const changed = keys.filter(
       (key) => !["planfri", "project", "suggestion"].includes(key) && !same(raw[key], was[key]),
     );
-    // A new project waiting in Forslag may be right as it stands: checked
-    // unchanged, `suggest --sure` publishes it (the site takes it unchanged
-    // when it's to be published).
-    if (!changed.length && queued && !projectId)
-      console.log(`Nothing here differs from what it has; with a sure drawing, suggest --sure publishes it as it stands.`);
+    // One waiting in Forslag may be right as it stands.
+    if (!changed.length && queued)
+      console.log(`Nothing here differs from what it has; approve ${suggestionId} publishes it as it stands.`);
     else if (!changed.length) {
       console.log(`Nothing here differs from what it has (${standing.head.split("\n")[0]}); there's nothing to send.`);
       return false;
@@ -1071,6 +1068,22 @@ async function review(
     }
   }
 
+  const distinct = Array.isArray(raw.distinct) ? raw.distinct.filter((id): id is string => typeof id === "string") : [];
+  if (raw.distinct !== undefined && (!Array.isArray(raw.distinct) || distinct.length !== raw.distinct.length))
+    problems.push(`"distinct" is a list of project ids: ["prosjekt-1a2b3c4d"]`);
+  // One waiting in Forslag keeps the drawing it has.
+  if (!projectId && !queued && raw.programme !== true && raw.drawing === undefined && raw.address === undefined)
+    problems.push(`A new project needs a "drawing": with nothing better, { "dot": "<place>" } about where it is`);
+
+  if (!projectId) {
+    const title = fold(String(raw.title ?? "")).trim();
+    const namesake = title && (await planfriProjects(site)).find((other) => fold(other.title).trim() === title);
+    if (namesake)
+      problems.push(
+        `Planfri has a «${namesake.title}» (${namesake.id}): if it's the same project, send changes to that (show ${namesake.id} --out <file>); if it's another, name this one so they're told apart: "Mjøsbrua (1985)"`,
+      );
+  }
+
   let drawn: Drawn | undefined;
   const timeline = (Array.isArray(raw.timeline) ? raw.timeline : Array.isArray(was.timeline) ? was.timeline : []) as Raw[];
   const now = timeline.find((step) => step?.now === true)?.phase;
@@ -1083,6 +1096,7 @@ async function review(
       categories: result.patch.categories ?? (was.categories as string[] | undefined) ?? [],
       city: result.patch.city ?? str(was.city) ?? "",
       phase: typeof now === "string" ? (now as DrawingFacts["phase"]) : undefined,
+      distinct,
     };
     const spec = readDrawingSpec(raw.drawing, facts.categories);
     if ("error" in spec) problems.push(spec.error);
@@ -1111,23 +1125,39 @@ async function review(
           ...(resolved.regions.length ? [`  In ${[...new Set(resolved.regions.map((r) => `${r.municipality} (${r.county})`))].join(", ")}`] : []),
           ...drawing.notes.map((note) => `  Note: ${note}`),
           ...assessment.overlaps
-            .filter((overlap) => overlap.share < 0.5)
-            .map((overlap) => `  Near Planfri's «${overlap.title}» (${overlap.id}), ${Math.round(overlap.share * 100)} % along it`),
+            .slice(0, 5)
+            .map((overlap) => `  Along Planfri's «${overlap.title}» (${overlap.id}), ${Math.round(overlap.share * 100)} %`),
           `  Grade: ${assessment.grade}${
             assessment.grade === "sure"
-              ? " — open the preview; if it's right, send with --sure to publish it at once"
+              ? ""
               : assessment.grade === "likely"
-                ? " — a moderator approves it"
-                : " — a sketch: a moderator draws it"
+                ? " — good enough to publish; better if one of these is quickly mended"
+                : " — good enough to publish if there's nothing better to draw it from"
           }`,
           ...assessment.issues.map((issue) => `  - ${issue.text}`),
-          ...assessment.overlaps
-            .filter((overlap) => overlap.share >= 0.5)
-            .slice(0, 1)
-            .map((overlap) => `  If it's the same project, send what's new as changes to it: show ${overlap.id} --out <file>`),
           `  Preview: ${preview}`,
         ];
         console.log(lines.join("\n"));
+        // What Planfri would refuse it for.
+        const change = Boolean(projectId);
+        const copies = change ? [] : mayBeSame(assessment.overlaps, distinct);
+        for (const problem of drawingProblems(
+          {
+            title: facts.title,
+            categories: facts.categories,
+            city: facts.city,
+            geometry: drawing.points,
+            geometryType: drawing.shape === "line" ? "line" : "area",
+          },
+          [],
+          placesNear,
+          { change },
+        ))
+          problems.push(`Drawing: ${problem}`);
+        for (const copy of copies)
+          problems.push(
+            `Drawing: it lies where Planfri's «${copy.title}» (${copy.id}) does. Look at that one (show ${copy.id}): if it's the same project, send what's new as changes to it instead; if it's another (what stood there before, a later rebuild), say so with "distinct": ["${copy.id}"]`,
+          );
         drawn = {
           shape: drawing.shape,
           points: drawing.points,
@@ -1948,7 +1978,6 @@ async function suggestCommand(args: string[]) {
   const project = option(args, "--project");
   const note = option(args, "--note") ?? "";
   const local = args.includes("--local");
-  const sure = args.includes("--sure");
   const file = args.find((arg) => !arg.startsWith("--"));
   // The note is for the moderator, read at a glance; links go in the sources.
   if (/https?:\/\/|www\./i.test(note) || note.length > 300) {
@@ -1968,8 +1997,8 @@ async function suggestCommand(args: string[]) {
   const site = await siteFor(local);
   // What `check` passed, as it built it; else checked now.
   const checked = recalled(raw, project, site);
-  if (sure && !checked) {
-    console.log("Not sent: --sure publishes only a drawing whose preview you've looked at; run check on this file first.");
+  if (raw.drawing !== undefined && !checked) {
+    console.log("Not sent: it goes up at once, so run check on this file first and look at the drawing's preview.");
     process.exit(1);
   }
   const located = checked ?? (await review(raw, { project, site, folder: file ? dirname(resolvePath(file)) : process.cwd() }));
@@ -1978,14 +2007,6 @@ async function suggestCommand(args: string[]) {
     process.exit(1);
   }
   const { drawn } = located;
-  if (sure && drawn?.grade !== "sure") {
-    console.log(
-      drawn
-        ? `Not sent: the drawing is ${drawn.grade}, not sure; send it without --sure for a moderator, or make it sure`
-        : `Not sent: --sure publishes a drawing, and this has none`,
-    );
-    process.exit(1);
-  }
   // The address's spot goes along, for the dot on the map; a drawing's
   // line or area as it was built.
   const sent: Raw = {
@@ -2019,7 +2040,6 @@ async function suggestCommand(args: string[]) {
   }
   const drawing = drawn && {
     drawing: { grade: drawn.grade, how: drawn.how, issues: drawn.issues, osm: drawn.osm },
-    publish: sure,
   };
   // A suggestion waiting in Forslag is updated; else a new one is sent.
   const response = located.suggestion
@@ -2045,7 +2065,6 @@ async function suggestCommand(args: string[]) {
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     projectId?: string;
-    matched?: boolean;
     published?: boolean;
     url?: string;
     held?: string[];
@@ -2060,26 +2079,13 @@ async function suggestCommand(args: string[]) {
     );
     process.exit(1);
   }
+  const why = body.held?.length ? `, as:\n${body.held.map((one) => `- ${one}`).join("\n")}` : ".";
   if (body.published) {
-    console.log(`Published at once${body.url ? `: ${body.url}` : ""}. Moderators look it over in Forslag.`);
-    if (body.held?.length)
-      console.log(`The drawing waits in Forslag for a moderator, as:\n${body.held.map((why) => `- ${why}`).join("\n")}`);
-  }
-  else if (located.suggestion) {
-    console.log(`Updated the suggestion in Forslag; it waits for a moderator.`);
-    if (body.changes) console.log(`It fills in: ${body.changes.join(", ")}.`);
-    if (body.held?.length) console.log(body.held.map((why) => `- ${why}`).join("\n"));
+    console.log(`Published${body.url ? `: ${body.url}` : ""}`);
+    if (body.held?.length) console.log(`But not its drawing${why}\nPut that right and send the drawing again.`);
   } else {
-    console.log(
-      body.matched
-        ? `Sent to Forslag as changes to ${body.projectId}, already on Planfri by that title.`
-        : body.projectId
-          ? `Sent to Forslag as changes to ${body.projectId}.`
-          : "Sent to Forslag as a new project.",
-    );
-    if (body.changes) console.log(`It changes: ${body.changes.join(", ")}.`);
-    if ((sure || body.projectId) && body.held?.length)
-      console.log(`Not published at once; a moderator approves it, as:\n${body.held.map((why) => `- ${why}`).join("\n")}`);
+    console.log(`Updated the suggestion in Forslag, where it still waits${why}`);
+    if (body.changes) console.log(`It fills in: ${body.changes.join(", ")}.`);
   }
   for (const warning of body.warnings ?? []) console.log(`- ${warning}`);
 }
@@ -2172,15 +2178,16 @@ async function judgeCommand(action: "review" | "reject", args: string[]) {
 }
 
 /**
- * Publishes an agent's change to a project waiting in Forslag, as it
- * stands: sent back unchanged, with its note, it goes up as a change sent
- * now would. Its drawing, if any, keeps waiting for a moderator.
+ * Publishes agents' own suggestions waiting in Forslag, new projects and
+ * changes, as they stand: sent back unchanged, with their notes, they go up
+ * as if sent now. `--distinct` names projects one lies along but isn't.
  */
 async function approveCommand(args: string[]) {
   const local = args.includes("--local");
+  const distinct = option(args, "--distinct")?.split(",").filter(Boolean);
   const ids = args.filter((arg) => !arg.startsWith("--"));
-  if (!ids.length) {
-    console.error("Usage: approve <suggestion id>...");
+  if (!ids.length || (distinct && ids.length > 1)) {
+    console.error("Usage: approve <suggestion id>... | approve <suggestion id> --distinct <project id>,…");
     process.exit(1);
   }
   const site = await siteFor(local);
@@ -2188,22 +2195,22 @@ async function approveCommand(args: string[]) {
   for (const id of ids) {
     const waiting = await currentSuggestion(site, id);
     const [first = "", ...lines] = waiting?.head.split("\n") ?? [];
-    if (!waiting?.raw || !first.startsWith("Changes to") || !first.includes("by the agent")) {
-      console.log(`${id}: not an agent's change to a project waiting in Forslag (see: queue --kind agent); a moderator approves it.`);
+    if (!waiting?.raw || !first.endsWith("by the agent")) {
+      console.log(`${id}: not an agent's suggestion waiting in Forslag (see: queue --kind agent); a moderator approves members'.`);
       failed = true;
       continue;
     }
     // The note as it stands: sent along, it marks the unchanged research as sent again.
     const at = lines.findIndex((line) => line.startsWith("Note: "));
     const end = lines.findIndex(
-      (line, index) => index > at && /^(Not published, as: |Drawing \(|Assessed: )/.test(line),
+      (line, index) => index > at && /^(Kept back, as: |Nothing keeps it back|Changes: |Drawing \(|Assessed: )/.test(line),
     );
     const note = at < 0 ? "" : lines.slice(at, end < 0 ? undefined : end).join("\n").slice("Note: ".length);
     const response = await agentFetch(site, `/api/agent/queue/${encodeURIComponent(id)}`, {
       method: "POST",
-      // Without its `drawing`, which the queue gives without what was built
+      // Without what places it, which the queue gives without what was built
       // from it, Planfri keeps the drawing as stored.
-      body: JSON.stringify({ action: "update", raw: JSON.stringify({ ...waiting.raw, drawing: undefined }), note }),
+      body: JSON.stringify({ action: "update", raw: JSON.stringify({ ...waiting.raw, drawing: undefined, address: undefined, ...(distinct && { distinct }) }), note }),
     });
     const body = (await response.json().catch(() => ({}))) as {
       error?: string;
@@ -2211,13 +2218,13 @@ async function approveCommand(args: string[]) {
       url?: string;
       held?: string[];
     };
-    const title = first.match(/«(.*)»/)?.[1] ?? id;
+    const title = first.match(/«(.*)»/)?.[1] ?? str(waiting.raw.title) ?? id;
     if (!response.ok) {
       console.log(`${title}: Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
       failed = true;
     } else if (body.published) {
       console.log(`${title}: published${body.url ? `, ${body.url}` : ""}.`);
-      if (body.held?.length) console.log(`  The drawing waits for a moderator, as: ${body.held.join("; ")}`);
+      if (body.held?.length) console.log(`  But not its drawing, which still waits, as: ${body.held.join("; ")}`);
     } else {
       console.log(`${title}: not published, as: ${(body.held ?? []).join("; ")}`);
       failed = true;
@@ -2286,7 +2293,7 @@ else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | nb <words> [--from <year>] [--to <year>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | draw <file|project id> [--at <place>] [--reach <m>] [--plan] [--air] | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... [--distinct <project ids>] | read <url>... [--links] [--grep <words>] | nb <words> [--from <year>] [--to <year>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | draw <file|project id> [--at <place>] [--reach <m>] [--plan] [--air] | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

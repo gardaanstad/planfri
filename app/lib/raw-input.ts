@@ -316,6 +316,8 @@ const known = new Set([
   "photos",
   "crossSections",
   "mapDrawing",
+  // For the server that publishes it (`distinctOf`).
+  "distinct",
 ]);
 
 /**

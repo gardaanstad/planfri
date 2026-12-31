@@ -40,4 +40,4 @@ maps among its figures. Download nothing yourself and don't Read big PDFs:
 }
 ```
 
-Plan drawings and traces are graded `likely`: a moderator looks them over.
+Plan drawings and traces are graded `likely`, and published like the rest.

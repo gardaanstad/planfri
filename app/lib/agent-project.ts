@@ -2,11 +2,11 @@
  * An agent's research (the research skill's JSON) read as a project, the
  * way the editor reads a paste: a new project as it would save, or a change
  * as what it changes of a project as it is now. Forslag shows and approves
- * them with these, and the server publishes a new project with them when
- * the agent's drawing is sure (see `server/agent-publish.ts`), so both read
- * it the same way.
+ * them with these, and the server publishes them with these (see
+ * `server/agent-publish.ts`), so both read it the same way.
  */
 import { blankProject, type ListProject, type Project } from "./data";
+import { alongRedrawn } from "./line-redrawn";
 import { withRecord } from "./list-project";
 import {
   changedFields,
@@ -58,11 +58,19 @@ export function readAgentChange(
   };
 }
 
-/** The project with an agent's change applied, but for the fields left out. */
+/**
+ * The project with an agent's change applied, but for the fields left out.
+ * A line drawn anew takes the sections cut across it along, as in the
+ * editor, unless the change places them itself.
+ */
 export function appliedAgentChange(change: AgentChange, included: FieldId[]) {
   const changes = changesToSave(change.draft, included);
+  const project = applyChanges(change.before, changes, { trusted: true });
   return {
-    project: applyChanges(change.before, changes, { trusted: true }),
+    project:
+      "geometry" in changes && !("crossSections" in changes) && project.crossSections
+        ? { ...project, ...alongRedrawn({ ...project, geometry: change.before.geometry }, project.geometry) }
+        : project,
     changes,
     membership: "partOf" in changes || "sections" in changes,
   };
@@ -90,7 +98,8 @@ export function readAgentProject(
   now = new Date(),
 ): AgentProject | null {
   const read = readRawInput(raw, blankProject, projects);
-  if ("error" in read || !read.filled.includes("geometry")) return null;
+  // A programme has none: its sections are drawn.
+  if ("error" in read || (!read.filled.includes("geometry") && !read.patch.programme)) return null;
   const draft = { ...blankProject, ...read.patch } as Project;
   const project = finalize(draft);
   return {
@@ -104,6 +113,16 @@ export function readAgentProject(
     warnings: read.warnings,
     address: read.address,
   };
+}
+
+/** The projects on Planfri an agent's research says it's another than, though they lie together. */
+export function distinctOf(raw: string): string[] {
+  try {
+    const { distinct } = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { distinct?: unknown };
+    return Array.isArray(distinct) ? distinct.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The keys of an agent's research that place it on the map. */

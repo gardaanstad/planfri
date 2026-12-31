@@ -11,17 +11,15 @@ import { agentUserId } from "@/app/lib/suggestions";
 /**
  * Agents suggest projects and changes here with the research skill's JSON
  * (`bun scripts/research.ts suggest`), as "Agent", with `AGENT_TOKEN` as a
- * bearer token. A new project needs no drawing: the moderator draws it. One
- * whose title a project on Planfri already has changes that project.
+ * bearer token. A new one by the title of a project on Planfri is refused:
+ * it's changes to that one, or needs a name that tells them apart.
  *
- * A change to a project goes up at once, if the site's own checks agree;
- * its drawing too, with `publish`, when the script graded it sure and the
- * project had none, else the drawing waits in Forslag. With `publish`, a
- * new project whose drawing is sure goes on the map at once too (see
- * `server/agent-publish.ts`); moderators look it over afterwards. What
- * waits in Forslag comes back with `held`, saying why. A
- * change that changes nothing is refused, and so is a second suggestion
- * about a project while the first waits, unless it's to `replace` it.
+ * Both go up at once, moderators looking them over afterwards, or are
+ * refused with what to put right (see `server/agent-publish.ts`): nothing
+ * waits in Forslag. A change whose drawing alone is kept back goes up
+ * without it, and `held` says why. A change that changes nothing is
+ * refused, and so is one about a project that an older suggestion of the
+ * agent's still waits for, unless it's to `replace` it.
  *
  * Photos it names (`photos`) are uploaded first, to `/api/agent/uploads`.
  *
@@ -47,8 +45,6 @@ const bodySchema = z.object({
       osm: z.array(z.string().regex(/^[nwr]\d{1,12}$/)).max(60).optional(),
     })
     .optional(),
-  /** Publish a new project, or a change's drawing, at once if the drawing is sure. */
-  publish: z.boolean().default(false),
   /** Take the place of the agent's suggestion about the same project still waiting. */
   replace: z.boolean().default(false),
 });
@@ -85,7 +81,6 @@ export function POST(request: Request) {
       title: read.patch.title,
       note: input.note,
       drawing: input.drawing,
-      publish: input.publish,
       replace: input.replace,
     });
     return json({ fills: read.filled, warnings: read.warnings, ...result }, 201);

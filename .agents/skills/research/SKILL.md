@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when correcting a project on Planfri or when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), cross-sections of streets and roads (gatesnitt, tverrprofil) added or corrected ("$research Go through projects with no cross section and add accurate cross sections"), map drawings of what's built (karttegning: an interchange, a square, crossings, trees) drawn from its plan ("$research draw the new interchange on E18 Lysaker"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
+description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and publish them on Planfri as "Agent", with no review first. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), cross-sections of streets and roads (gatesnitt, tverrprofil) added or corrected ("$research Go through projects with no cross section and add accurate cross sections"), map drawings of what's built (karttegning: an interchange, a square, crossings, trees) drawn from its plan ("$research draw the new interchange on E18 Lysaker"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
 ---
 
 # Research for Planfri
@@ -8,13 +8,20 @@ description: Research Norwegian infrastructure or building projects, current or 
 Each project found goes to Planfri as "Agent", drawn: you name what its
 line or area is made of (OpenStreetMap, the developer's map data, a plan
 drawing) and the research script builds it, grades it and draws a preview
-you look at. Corrections to a project on Planfri are published at once;
-so is a new project, or a drawing, graded **sure** that looks right.
-Anything else waits in Forslag for a moderator, who also looks over what
-went up.
+you look at. Everything you send, new or corrected, is **published at
+once**; no moderator stands between, though they look over what went up and
+can take it back. So nothing is left for one to settle: you decide, with
+what the sources give.
 
-**Accuracy beats completeness.** Every value needs a page you opened this
-session; a key left out costs nothing. Never fill a gap from memory.
+**On the map and about right beats exact and unsent.** A drawing may be
+approximate: a plan traced by eye, a line through the places it passes, a dot in the right
+part of town. Use the best one there is to be had in reasonable time, and
+send it. A project isn't dropped for want of an exact line, a budget or a
+photo.
+
+**Facts still come from pages.** Every value needs a page you opened this
+session; a key left out costs nothing. Never fill a gap from memory. Where
+sources disagree, pick the likelier (see step 3) and say so in the note.
 
 `bun scripts/research.ts <command>`, always on the live site
 (www.planfri.no), never the local database:
@@ -36,13 +43,13 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `logos [<developer>…] [--missing] [--site <url>] [--out <png>]` | The developers Planfri's projects name and which have a logo; for those named, finds their logos and draws them numbered on a sheet; see **Logos** |
 | `logo <developer>=<number> …` | Puts the logos picked on Planfri, at once |
 | `check <file>` | Checks the file, mends small slips in it, builds the drawing and prints its grade and preview |
-| `suggest <file> [--note "…"] [--sure] [--replace]` | Sends it, if it passes |
+| `suggest <file> [--note "…"] [--replace]` | Publishes it, if it passes |
 | `feedback` | What moderators turned down lately, and why |
 | `queue [--kind agent\|project\|correction\|update] [--undrawn]` | What waits in Forslag, members' and agents', with ids |
 | `show <suggestion id> --out <file>` | One waiting: a new project or an agent's as research JSON to correct in place; a correction or tip as text |
-| `review <suggestion id> "<text>"` | Your assessment, for the moderator who reviews it |
+| `review <suggestion id> "<text>"` | Your assessment of a member's, for the moderator who reviews it |
 | `reject <suggestion id> "<why>"` | Turns it down |
-| `approve <suggestion id>…` | Publishes an agent's change to a project waiting in Forslag, as it stands |
+| `approve <suggestion id>… [--distinct <project ids>]` | Publishes agents' own waiting in Forslag, as they stand |
 | `finish` | Ends the run (see below) |
 
 ## Many projects
@@ -63,10 +70,9 @@ When the request names a kind of project rather than one:
    > (<developer, place, if known>). <"New on Planfri." | "On Planfri as
    > <id>: correct only what's missing or wrong.">
 5. Reply in the user's language with short lists, no process:
-   **Publisert** (title — link), **Sendt til Forslag** (title — new or
-   change, one clause worth knowing, such as why it wasn't published) and
-   **Ikke sendt** (title — why: already on Planfri, too little sourced,
-   not a project, …). Include the candidates dropped in step 3.
+   **Publisert** (title — link, and a clause when its drawing is only
+   approximate) and **Ikke sendt** (title — why: already on Planfri, not a
+   project, …). Include the candidates dropped in step 3.
 6. If projects went up, give their developers without one a logo (see
    **Logos**), all in one go. Then run `finish` last, after the reply is
    written.
@@ -76,8 +82,7 @@ steps: see [cross-sections.md](cross-sections.md) § Many.
 
 An archive (projects done long ago: "railways opened 1980–2010") is the
 same, in batches of at most 12 subagents at a time. Their timeline ends
-`completed` with `now`; the built line is in OpenStreetMap, so it usually
-draws sure. See **Long ago**.
+`completed` with `now`; the built line is in OpenStreetMap. See **Long ago**.
 
 ## One project
 
@@ -110,13 +115,14 @@ overwritten.
    punctuation) and lists the rest, each with what to do; fix those and
    check again. Open the previews it prints (Read the PNG, and the photos'
    sheet).
-5. `suggest <file> [--note "…"] [--sure]`. `--sure` only when `check`
-   graded the drawing `sure` and the preview shows the right thing.
-   Changes to a project on Planfri go up at once without it, so send only
-   what you're sure of.
+5. `suggest <file> [--note "…"]`, once the preview shows the right thing
+   in about the right place, whatever its grade. It's published, or refused
+   with what to put right: put it right and send it again, giving way where
+   you must (leave out a date that has passed, set `city` to where it lies,
+   draw a dot). Never leave it at a refusal.
    (`--local` targets this worktree's dev server, for testing.)
-6. Reply with one line: `Publisert: <title> — <url>`, `Sendt: <title> —
-   ny|endring <id>[, <what to know>]` or `Ikke sendt: <title> — <why>`.
+6. Reply with one line: `Publisert: <title> — <url>[, <what to know>]` or
+   `Ikke sendt: <title> — <why>`.
    Alone with the user, add an open consultation's deadline if any. Never
    repeat the JSON or sources.
 7. Alone with the user, give a published project's developer a logo if it
@@ -124,9 +130,9 @@ overwritten.
    neither.
 
 `suggest` refuses a change that changes nothing, and one about a project
-the agent already has a suggestion waiting for; `--replace` sends yours in
-its place, so only when yours holds all the waiting one had that you still
-find right.
+an older suggestion of the agent's still waits for; `--replace` sends yours
+in its place, so only when yours holds all the waiting one had that you
+still find right.
 
 `finish` removes the run's worktree and branch (stopping its dev server) so
 the thread can be settled; it keeps a main checkout or a worktree with
@@ -167,14 +173,20 @@ you didn't read off a source or a picture. Try, in order:
    take a minute; a lookup again is quick.
 2. **The developer's map data**: `layers <words>` (the project's or the
    developer's name for it). Nye Veier's, Statens vegvesen's and Bane NOR's
-   own layers that name the project draw `sure`; others' are a start for a
-   moderator. Old sketches and alternatives sit there too: check the
+   own layers that name the project are the best there is. Old sketches and alternatives sit there too: check the
    layer's date and that it is the chosen alignment.
 3. **A plan drawing** (see below): the plankart, an overview map in the
    planbeskrivelse, a situasjonsplan for a building.
 4. **Traced on the map** (`map`), from the sources' words, when no drawing
    shows it.
-5. `sketch`, only when nothing else does.
+5. `sketch` between the places it passes, for a line nobody has drawn yet
+   (a proposal, a corridor), with enough places that it bends where it
+   should.
+6. `dot`, for anything with no line or outline to be had. This always can
+   be done, so every new project has a drawing.
+
+Take the first that comes out about right, and stop there: half an hour on
+a plan drawing that won't fit is worse than the sketch.
 
 A building or site is an area: the building (`building`) once OSM has it;
 before that its property (`plot`) when the project fills it, or the
@@ -195,7 +207,7 @@ part of a larger property or spans several.
 | `{ "building": "<address>" }` | The building on an address (OSM). |
 | `{ "plot": "<address or number>" }` | The property (Kartverket): a site not yet built. By address, or by number from the plan's documents (`"4067/15, Larvik"`, `"3909-4067/15"`); a list joins several. |
 | `{ "dot": "<address>" }` | A dot there, when neither fits. Also a place by name (`"Bodø lufthavn, Bodø"`) or `[lat, lng]` from a source: a district, harbour or site with no outline to be had yet. A dot grades `sure`; put it in the middle of what the sources describe, and check the preview. |
-| `{ "sketch": ["Sandvika", "Hønefoss"] }` | Straight between places: a line not in OSM yet (a proposal). Always a moderator's. |
+| `{ "sketch": ["Sandvika", "Hønefoss"] }` | Straight between places: a line not in OSM yet (a proposal). |
 
 A place is a station, town or junction by name; add the municipality when
 it's several (`"Ski, Nordre Follo"`), or give `[lat, lng]` from a source.
@@ -203,32 +215,42 @@ An address comes from a source, with postcode or place (`"Kirkegata 3,
 1530 Moss"`); `check` looks it up in Kartverket's register.
 
 Before tracing a plan drawing, read [plan-drawing.md](plan-drawing.md):
-finding its page, placing it on the map and tracing it. Plan drawings and
-traces are graded `likely`: a moderator looks them over.
+finding its page, placing it on the map and tracing it.
 
 `check` prints what it found (each place as it read it, the
-municipalities), a **grade** and what keeps it from `sure`:
+municipalities), a **grade** and what keeps it from `sure`. Any grade is
+published; it tells you what to look at, and moderators where to look first:
 
 - `sure`: wholly from OSM, a trusted developer's layer, NVDB (or a
   building, plot or dot on its address), carrying the project's name or
   number (by any word for its kind: «Nore I kraftstasjon» is «Nore I
   kraftverk»; or routed between the ends its title names), of its category's
-  kind, as built as its phase, in its `city`, and over no project Planfri
-  has.
-- `likely`: a moderator approves it. Often fixable: name it (`name`,
-  `ref`), trim it (`from`, `to`), or pick the right relation.
-- `rough`: a sketch, or a drawing that fits the map badly, for the
-  moderator to draw.
+  kind, as built as its phase, in its `city`, and not where a project
+  Planfri has lies.
+- `likely`: about right. Look at what it says: often quickly fixed by
+  naming it (`name`, `ref`), trimming it (`from`, `to`), or picking the
+  right relation; if not, send it.
+- `rough`: a sketch, or a drawing that fits the map badly. Send it when
+  there's nothing better. It doesn't replace a drawing a project has.
+
+What `check` refuses a drawing for is a mistake to mend, never its grade: a
+shape that can't be drawn, one that lies elsewhere than `city` says, or one
+where a project on Planfri lies.
 
 The preview shows the drawing in red on Kartverket's map, Planfri's
 projects in grey, a long line's ends (A, B) up close. It's right when it
 runs where the sources say, ends where the title says, and its length
-matches theirs. If it lies over a project on Planfri, that may be the same
-project: `show` it and send your changes to it instead.
+matches theirs, near enough.
+
+When `check` says a new project lies where one on Planfri does, `show` that
+one. The same project: send your changes to it instead. Another (the bridge
+from 1957 beside the one planned, the tunnel an upgrade rebuilds, a second
+stage on the same site): say so with its id in `distinct`, and send it.
 
 A project on Planfri without a drawing (`show` says "not drawn"): add
-`drawing` to its file. The other changes in the file are published at
-once; with `--sure` the drawing too, else it waits in Forslag.
+`drawing` to its file. One it has is replaced by yours, so draw a project
+anew only when its line is wrong or yours is plainly closer to the sources;
+say in the note what was wrong. Its cross-sections move along.
 
 ## Photos
 
@@ -303,10 +325,11 @@ and when is in [map-drawing.md](map-drawing.md).
 
 ## The note
 
-**The note** is for the moderator: Norwegian, at most two short lines, no
+**The note** is for the moderator who looks it over: Norwegian, at most two short lines, no
 links (they belong in the sources), only what they must know: what you
-left out and why, a conflict and your pick, other projects the words could
-mean, a cancellation. Usually none.
+left out and why, a conflict and your pick, how rough an approximate
+drawing is, other projects the words could mean, a cancellation. Usually
+none.
 
 ## Logos
 
@@ -342,7 +365,8 @@ All keys are optional but `planfri`.
 | `partOf` | The programme it's a stage of, as the developer names it. |
 | `sections` | Only with `programme`: its sections in order along the route. |
 | `related` | A few projects it hangs together with, named by a source. |
-| `drawing` | What its line or area is made of; see **Drawing**. Not for a programme (its sections are drawn). |
+| `drawing` | What its line or area is made of; see **Drawing**. A new project always has one, but a programme never (its sections are drawn). |
+| `distinct` | Ids of projects on Planfri lying where it does that you've looked at and are others: `["prosjekt-1a2b3c4d"]`. See **Drawing**. |
 | `crossSections` | A street's or road's sections, today's and planned: `{ "name", "at", "toward", "before", "after", "source" }`. See [cross-sections.md](cross-sections.md). |
 | `mapDrawing` | The place from above, over today's streets: `{ "source", "roads", "areas", "lines", "things", "stamps", … }`. See [map-drawing.md](map-drawing.md). |
 | `photos` | The project's photos, the cover first: `{ "url", "source", "credit", "date"?, "alt"? }`. `url` the picture, as `photos` lists it; `source` the page it's on; `credit` whom it credits; `date` when it was taken or published (`"YYYY"`, `"YYYY-MM"` or `"YYYY-MM-DD"`); `alt` what it shows. See **Photos**. |

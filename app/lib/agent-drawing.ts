@@ -12,10 +12,15 @@
  * - `sure`: made wholly of OSM features (or a building or plot on its
  *   address) that the project's name, number or ends bear out, of the kind
  *   and phase its categories and timeline say, where its place says, and
- *   not lying over a project Planfri has. The agent may publish it without
- *   review, once it has looked at the preview.
- * - `likely`: good enough to start from; a moderator approves it.
- * - `rough`: a sketch, for a moderator to draw properly.
+ *   not lying where a project Planfri has does.
+ * - `likely`: about right: traced on a plan or the map, or something about
+ *   it to look at.
+ * - `rough`: a sketch, or a drawing that fits the map badly.
+ *
+ * Every grade is published without review: about right and on the map beats
+ * exact and waiting. What stops one is only what `drawingProblems` finds,
+ * each a thing the agent can put right; the grade is for moderators, who
+ * look over what went up, and keeps a sketch from replacing a real drawing.
  *
  * Pure and dependency-free, so specs run it on fixtures; the server
  * repeats the checks it can make without the network (`drawingProblems`).
@@ -1241,6 +1246,8 @@ export type DrawingFacts = {
   /** `city` as the research gives it: a city, or a county. */
   city: string;
   phase?: Status | "shelved";
+  /** Projects on Planfri it lies along that the agent has looked at: others than it. */
+  distinct?: readonly string[];
 };
 
 /** A project on Planfri, for overlaps. */
@@ -1255,7 +1262,23 @@ export type ExistingProject = {
 /** The municipality and county of spots along the drawing (Kartverket), when known. */
 export type Region = { municipality: string; county: string };
 
-export type Overlap = { id: string; title: string; share: number };
+export type Overlap = {
+  id: string;
+  title: string;
+  /** How much of the one lies along the other, whichever it is most of. */
+  share: number;
+  /**
+   * How much of each lies along the other, whichever it is least of: high
+   * when they're the same stretch or site, low for a tunnel on a long line.
+   */
+  both: number;
+};
+
+/** From how much of both lying together two drawings may be one project, sent twice. */
+const sameSpot = 0.5;
+/** The projects a new one may be a copy of: along the same stretch or site, and not said to be others. */
+export const mayBeSame = (overlaps: readonly Overlap[], distinct: readonly string[] = []) =>
+  overlaps.filter((overlap) => overlap.both >= sameSpot && !distinct.includes(overlap.id));
 
 export type DrawingAssessment = {
   grade: Grade;
@@ -1308,26 +1331,30 @@ export function overlapsOf(
     const pad = 0.01;
     if (near.south > box.north + pad || near.north < box.south - pad || near.west > box.east + pad * 2 || near.east < box.west - pad * 2)
       continue;
-    let share = 0;
+    let [share, both] = [0, 0];
     if (shape === "line" && other.geometryType === "line" && other.geometry.length > 1) {
       // Either way round: a stretch of a longer project, or one holding a shorter.
-      share = Math.max(
-        coveredShare(points, [other.geometry], 150),
-        coveredShare(other.geometry, [points], 150) * Math.min(1, pathLength(other.geometry) / Math.max(1, pathLength(points))),
-      );
+      const mine = coveredShare(points, [other.geometry], 150);
+      const theirs = coveredShare(other.geometry, [points], 150);
+      share = Math.max(mine, theirs * Math.min(1, pathLength(other.geometry) / Math.max(1, pathLength(points))));
+      both = Math.min(mine, theirs);
     } else if (shape !== "line" && other.geometryType === "area") {
       const mine = shape === "dot" ? points[0] : centroid(points);
       const theirs = other.geometry.length === 1 ? other.geometry[0] : centroid(other.geometry);
       if (other.geometry.length === 1 || shape === "dot")
-        share = distance(mine, theirs) < 60 ? 1 : 0;
-      else if (insidePolygon(mine, other.geometry) || insidePolygon(theirs, points)) share = 1;
+        share = both = distance(mine, theirs) < 60 ? 1 : 0;
+      else if (insidePolygon(mine, other.geometry) || insidePolygon(theirs, points)) {
+        const [a, b] = [ringArea(points), ringArea(other.geometry)];
+        share = 1;
+        both = Math.min(a, b) / Math.max(a, b, 1);
+      }
     } else if (shape === "line" && other.geometryType === "area" && other.geometry.length > 2) {
       const sampled = samples(points, Math.max(20, pathLength(points) / 40));
       share = sampled.filter((p) => insidePolygon(p, other.geometry)).length / sampled.length;
       // A district holding a street is no copy of it.
       if (other.categories.includes(districtCategory)) share = 0;
     }
-    if (share >= 0.3) found.push({ id: other.id, title: other.title, share });
+    if (share >= 0.3) found.push({ id: other.id, title: other.title, share, both });
   }
   return found.sort((a, b) => b.share - a.share);
 }
@@ -1439,8 +1466,8 @@ export function assessDrawing(
       cap(
         "likely",
         onPlan
-          ? "Tegnet etter en plantegning lagt på kartet, ikke fra OpenStreetMap: en moderator ser over"
-          : "Tegnet på kartet etter kildene, ikke fra OpenStreetMap: en moderator ser over",
+          ? "Tegnet etter en plantegning lagt på kartet, ikke fra OpenStreetMap"
+          : "Tegnet på kartet etter kildene, ikke fra OpenStreetMap",
       );
   }
   if ((drawing.method === "layer" || drawing.method === "nvdb") && !parts.some((part) => part.named))
@@ -1510,9 +1537,9 @@ export function assessDrawing(
       );
   }
 
-  // Not a project Planfri has.
+  // Not a project Planfri has; one there already is itself, whatever it lies along.
   const overlaps = overlapsOf(shape, points, facts.categories, existing, except);
-  for (const overlap of overlaps.filter((item) => item.share >= 0.5).slice(0, 2))
+  for (const overlap of except ? [] : mayBeSame(overlaps, facts.distinct).slice(0, 2))
     cap("likely", `Ligger over «${overlap.title}» (${overlap.id}), ${percent(overlap.share)}`);
 
   const grade = issues.reduce<Grade>((grade, issue) => worse(grade, issue.cap), "sure");
@@ -1582,9 +1609,12 @@ export function drawingSummary(drawing: Drawing, size = drawingSize(drawing)) {
 // ------------------------------------------------------- the server's part
 
 /**
- * What the server finds wrong with a drawing an agent wants published,
- * without the network: its shape, Norway, its place by the map's extents,
- * and projects it lies over. Empty when it may stand.
+ * What keeps an agent's drawing from being published, found without the
+ * network: a shape that can't be drawn, nowhere near Norway or the place
+ * the project says, or (a new project) where one Planfri has lies, unless
+ * the agent has looked at that one and says it's another (`distinct`).
+ * Each is something to put right. Empty when it may stand; how exact it is
+ * isn't asked.
  */
 export function drawingProblems(
   project: {
@@ -1597,22 +1627,28 @@ export function drawingProblems(
   },
   existing: ExistingProject[],
   placesOf: (point: Point) => string[],
+  { change = false, distinct }: { change?: boolean; distinct?: readonly string[] } = {},
 ): string[] {
   const problems: string[] = [];
   const { geometry, geometryType } = project;
   const shape = geometryType === "area" && geometry.length === 1 ? "dot" : geometryType;
   if (!geometry.length) return ["Prosjektet har ingen tegning"];
-  if (!geometry.every((point) => inNorway(point))) problems.push("Tegningen ligger utenfor Norge");
+  // A cable abroad, or a bridge to Sweden, only begins here.
+  if (!geometry.some((point) => inNorway(point))) problems.push("Tegningen ligger utenfor Norge");
   if (shape === "line" && (geometry.length < 2 || pathLength(geometry) < 20))
     problems.push("Linjen er for kort");
   if (shape === "area" && (geometry.length < 3 || ringArea(geometry) < 20 || selfIntersects(geometry)))
     problems.push("Området er ikke et gyldig omriss");
-  const spots = regionSpots({ shape, points: geometry });
-  if (project.city && !spots.some((spot) => placesOf(spot).includes(project.city)))
-    problems.push(`Tegningen ligger ikke i ${project.city}`);
-  for (const overlap of overlapsOf(shape, geometry, project.categories, existing, project.id).filter(
-    (item) => item.share >= 0.5,
-  ))
-    problems.push(`Ligger over «${overlap.title}» (${overlap.id})`);
+  // Anywhere along it will do: a long line is listed in one place of several. At sea it's in none.
+  const spots =
+    shape === "line" && geometry.length > 1
+      ? samples(geometry, Math.max(100, pathLength(geometry) / 40))
+      : regionSpots({ shape, points: geometry });
+  const places = new Set(spots.flatMap(placesOf));
+  if (project.city && places.size && !places.has(project.city))
+    problems.push(`Tegningen ligger ikke i ${project.city}, men i ${[...places].join(", ")}`);
+  if (!change)
+    for (const overlap of mayBeSame(overlapsOf(shape, geometry, project.categories, existing, project.id), distinct))
+      problems.push(`Ligger der «${overlap.title}» (${overlap.id}) gjør: er det samme prosjekt?`);
   return problems;
 }

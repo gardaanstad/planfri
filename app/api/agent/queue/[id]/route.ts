@@ -28,7 +28,6 @@ const bodySchema = z.discriminatedUnion("action", [
         osm: z.array(z.string().regex(/^[nwr]\d{1,12}$/)).max(60).optional(),
       })
       .optional(),
-    publish: z.boolean().default(false),
   }),
   z.object({ action: z.literal("review"), text: z.string().trim().min(1).max(1000) }),
   z.object({ action: z.literal("reject"), reason: z.string().trim().min(1).max(500) }),
