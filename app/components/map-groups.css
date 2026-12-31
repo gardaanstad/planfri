@@ -18,21 +18,17 @@
 }
 
 /*
- * The count stands on the map's ground in a ring: an outline as a project's
- * own is, split among the statuses of those in it (`--ring`, map-groups.ts's
- * `ringOf`), under its edge and no farther in. Not a mask: the still has a
- * city's worth of them to draw before the page's code gets going.
+ * The count stands on the map's ground in a ring of the map's ink, thinned:
+ * one tone whatever is in it, as a status's colour is a project's own.
  */
 :is([data-project-map] .project-cluster, .map-still .still-group):not(.is-named) > span,
 :is([data-project-map] .project-cluster, .map-still .still-group).is-named i {
   display: grid;
   box-sizing: border-box;
   place-items: center;
-  border: 2px solid transparent;
+  border: 1.5px solid color-mix(in srgb, var(--group-ink, #1f2622) 45%, var(--group-ground, #fdfcfa));
   border-radius: 999px;
-  background:
-    linear-gradient(var(--group-ground, #fdfcfa) 0 0) padding-box,
-    var(--ring) border-box;
+  background: var(--group-ground, #fdfcfa);
   color: var(--group-ink, #1f2622);
   font-size: 12px;
   font-style: normal;

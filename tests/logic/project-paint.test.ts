@@ -3,7 +3,6 @@ import { type Category, type ListProject, type Project, type Status, statuses } 
 import { projectsInYear } from "../../app/lib/time-travel";
 import { drawnOf, hiddenDot, hiddenShape, type ShapeState, Tier } from "../../app/components/map-projects";
 import { sizeAt } from "../../app/components/gl-map/sizes";
-import { ringOf } from "../../app/components/map-groups";
 import { isAlongExisting, lineOf } from "../../app/components/native-shapes";
 import { type Ink, rgbaOf, strokesOf } from "../../app/components/project-paint";
 import { phased } from "../fixtures";
@@ -109,10 +108,4 @@ test("what runs along something there is told by its kind and title", () => {
   expect(along("Trikk til Bjerke", "Sporvei")).toBe(false);
   expect(along("Fv. 319 Svelvikveien Eik – Tørkop", "Vei")).toBe(false);
   expect(along("E6 Enebakkveien", "Vei")).toBe(false);
-});
-
-test("a group's ring is split among the statuses in it", () => {
-  expect(ringOf(["planned", "completed", "planned", "construction"])).toBe(
-    `conic-gradient(${statuses.construction.color} 0.0% 25.0%,${statuses.planned.color} 25.0% 75.0%,${statuses.completed.color} 75.0% 100.0%)`,
-  );
 });

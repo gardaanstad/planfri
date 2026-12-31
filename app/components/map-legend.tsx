@@ -3,7 +3,6 @@ import { cx } from "../lib/cn";
 import { type Status, statuses, statusOrder } from "../lib/data";
 import type { BaseTone } from "./base-style";
 import { restPaint } from "./gl-map/transit/look";
-import { ringOf } from "./map-groups";
 import { palettes } from "./map-palette";
 import { todayPalette } from "./street-palette";
 
@@ -172,9 +171,7 @@ export default function MapLegend({
         ))}
         <span className={row}>
           <span className="flex w-6.5 shrink-0 justify-center" aria-hidden="true">
-            <span className="grid size-4 place-items-center rounded-full p-[1.75px]" style={{ background: ringOf(["construction", "planned", "completed"]) }}>
-              <span className="grid size-full place-items-center rounded-full bg-surface text-[8px] leading-none font-semibold text-ink tabular-nums">3</span>
-            </span>
+            <span className="grid size-4 place-items-center rounded-full border border-ink/45 bg-surface text-[8px] leading-none font-semibold text-ink tabular-nums">3</span>
           </span>
           Flere prosjekter
         </span>

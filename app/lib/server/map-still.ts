@@ -3,7 +3,7 @@
  * that picks its picture, and the projects' dots and groups drawn over it,
  * as the map would group them at each zoom the pictures are drawn at.
  */
-import { circleSize, groupsAt, ringOf } from "../../components/map-groups";
+import { circleSize, groupsAt } from "../../components/map-groups";
 import { dotSizeAt } from "../../components/gl-map/sizes";
 import { disc } from "../../components/project-paint";
 import { drawnOf, statusStack } from "../../components/map-projects";
@@ -103,7 +103,7 @@ export function stillMarks(projects: ListProject[], phone: boolean, version: str
           const count = group.members.length;
           // Over the groups north of it, as the map stacks them.
           const lat = group.members.reduce((sum, entry) => sum + entry.project.center[0], 0) / count;
-          const place = `--x:${px(x(group.at[0]))};--y:${px(y(group.at[1]))};z-index:${Math.round((90 - lat) * 100)};--ring:${ringOf(group.members.map((entry) => entry.project.status))}`;
+          const place = `--x:${px(x(group.at[0]))};--y:${px(y(group.at[1]))};z-index:${Math.round((90 - lat) * 100)}`;
           if (group.city)
             return `<span class="still-group is-named" style="${place}"><span><b>${escape(group.city)}</b><i>${count}</i></span></span>`;
           const size = circleSize(count);

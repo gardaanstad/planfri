@@ -258,6 +258,7 @@
 /* A hovered project inside the group, e.g. its card in the list: the ring fills. */
 [data-project-map] .project-cluster.is-highlighted:not(.is-named) > span,
 [data-project-map] .project-cluster.is-named.is-highlighted i {
+  border-color: var(--group-ink, #1f2622);
   background: var(--group-ink, #1f2622);
   color: var(--group-ground, #fdfcfa);
 }

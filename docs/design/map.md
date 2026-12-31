@@ -77,7 +77,7 @@ no fill and no dashes, beneath every other project so those inside it
 still take the click. Anywhere inside the boundary hovers and opens it.
 
 **A group** is its place's name, written as the base map writes a city's, and
-its count in a ring split among the statuses in it (`ringOf`), 26, 30 or 34px
+its count in a ring of the ink at 45%, one tone whatever is in it, 26, 30 or 34px
 wide by how many. No pill, no shadow.
 
 **The legend** (Tegnforklaring) is a table: the statuses down the side, Bane,

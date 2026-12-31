@@ -7,7 +7,7 @@ import type { ListProject, Point } from "../lib/data";
 import { inMapGroup } from "../lib/places";
 import type { ProjectMarks } from "./base-style";
 import { element } from "./map-dom";
-import { circleSize, ringOf } from "./map-groups";
+import { circleSize } from "./map-groups";
 import type { MapSurface, SurfaceMarker } from "./map-surface";
 import { pointOf, type XY } from "./map-view";
 
@@ -17,8 +17,6 @@ export type GroupMarker = {
   city: string | undefined;
   /** The places' names the pill stands for, kept off the base map. */
   hides: string[];
-  /** Its ring as last set (`ringOf`). */
-  ring: string;
   /** A circle's width and height; a pill's is read off the page. */
   size: number | null;
   /** A pill's box as the page last laid it out, once it has. */
@@ -76,8 +74,6 @@ export function groupMarkers(
     const button = element("button", city ? "project-cluster is-named" : "project-cluster", inner);
     button.type = "button";
     if (size) button.style.width = button.style.height = `${size}px`;
-    const ring = ringOf(list.map(({ status }) => status));
-    button.style.setProperty("--ring", ring);
     button.setAttribute("aria-label", label(list.length, city));
     button.setAttribute("data-cluster", key);
     if (city) button.setAttribute("data-city", city);
@@ -90,7 +86,7 @@ export function groupMarkers(
       event.stopPropagation();
       onPress(list, city);
     });
-    const group: GroupMarker = { marker, city, hides: [], ring, size, box: null };
+    const group: GroupMarker = { marker, city, hides: [], size, box: null };
     if (city) {
       pillOf.set(inner, group);
       sizes.observe(inner);
@@ -108,11 +104,6 @@ export function groupMarkers(
         group = undefined;
       }
       if (!group) all.set(key, (group = make(key, list, city)));
-      // The same projects, in another year: their statuses then.
-      else {
-        const ring = ringOf(list.map(({ status }) => status));
-        if (ring !== group.ring) group.marker.element.style.setProperty("--ring", (group.ring = ring));
-      }
       group.marker.setAt(pointOf(at));
       return group;
     },

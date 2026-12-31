@@ -4,7 +4,7 @@
  * zoom 0, distances at zoom z scaled by 2^z.
  */
 import { byPlaceName, mapGroupKind, mapGroups, placeCenter } from "../lib/places";
-import { reachOf, type Status, statuses } from "../lib/data";
+import { reachOf } from "../lib/data";
 import type { Drawn } from "./map-projects";
 import { type Box, boxContains, worldOf, type XY } from "./map-view";
 
@@ -23,28 +23,6 @@ export const circleSize = (count: number) => (count < 10 ? 26 : count < 50 ? 30 
 const pillWidth = (place: string, count: number) => 26 + place.length * 8.2 + String(count).length * 7;
 /** A pill's height. */
 export const pillHeight = 32;
-
-/** The statuses round a group's ring, clockwise from the top: what's being built leads. */
-const roundRing: Status[] = ["construction", "planned", "completed", "proposed"];
-/** A group's ring as a CSS image: an outline as its projects' are, each status's share of them its own arc. */
-export function ringOf(statusesIn: Iterable<Status>) {
-  const counts = new Map<Status, number>();
-  let all = 0;
-  for (const status of statusesIn) {
-    counts.set(status, (counts.get(status) ?? 0) + 1);
-    all++;
-  }
-  let from = 0;
-  const arcs = roundRing.flatMap((status) => {
-    const count = counts.get(status);
-    if (!count) return [];
-    const to = from + (count / all) * 100;
-    const arc = `${statuses[status].color} ${from.toFixed(1)}% ${to.toFixed(1)}%`;
-    from = to;
-    return [arc];
-  });
-  return `conic-gradient(${arcs.join(",")})`;
-}
 
 /** A group; one named for a place (`city`) is drawn as a pill. */
 export type Group = { members: Drawn[]; at: XY; city?: string; hides?: string[] };
