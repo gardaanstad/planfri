@@ -176,8 +176,10 @@ function lucideIcons(): Plugin {
  *   `post`, two small modules had every phone fetch all of a project's page,
  *   and wait for its stylesheet, before it painted the map;
  * - `bars`: what stands about a desktop's map and list, and a member's menu
- *   (explorer-bars.ts), and `menus`, what a project's page draws with too: a
- *   phone's signed-out map has neither;
+ *   (explorer-bars.ts): a phone's signed-out map has none;
+ * - `menus`: what those or the map use that the lazy parts below, or each
+ *   other, do too, such as the sheet a phone's menu opens in: left in `post`,
+ *   it had every page fetch all of that;
  * - `post` and `entries`: a project's page (project-post.tsx), and
  *   entries' and Lesemodus' (entry-parts.ts), which the explorer fetches
  *   ahead, or loads with the page on their addresses; what both use is a
@@ -233,16 +235,18 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
     const entries = closure(parts.entries);
     const bars = closure(parts.bars);
     for (const id of closure(drawers)) if ((post.has(id) || entries.has(id)) && !waiting.includes(id)) explored.add(id);
+    const shell = closure(map.shell);
+    const users = [shell, bars, post, entries];
     return {
       core: closure(entry),
       shared: new Set([...explored].filter((id) => others.has(id))),
       explore: explored,
-      menus: new Set([...bars].filter((id) => post.has(id))),
+      menus: new Set([...shell, ...bars].filter((id) => users.filter((used) => used.has(id)).length > 1)),
       bars,
       "post-entries": new Set([...post].filter((id) => entries.has(id))),
       post,
       entries,
-      map: closure(map.shell),
+      map: shell,
     };
   };
   const roots = new Set([entry, explore, parts.post, parts.entries, parts.bars, map.shell, map.own]);
