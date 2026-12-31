@@ -21,17 +21,17 @@
   from the status as a reply does: in line with the status's name, a
   `border-strong` hairline (`NewsElbow`) down from the dot's middle and round
   into the middle of its line, the two lines 22px apart in either view,
-  on a card too, where the dot stands after the budget; a programme, which
+  on a card too; a programme, which
   has no dot, has the line alone. The day is the
   server's as the page is drawn (`DayContext`), so nothing moves as it
   hydrates. In another year (Tidsreise) none of it is told. No photo, so the default list loads no images. **Cards**
-  (expanded) put the budget and the steps on one line in place of those
-  values: the budget first, then two steps at most by the timeline's
+  (expanded) put the steps and the budget on one line in place of those
+  values: two steps at most by the timeline's
   names, the ones that matter: the one it's in, marked by its dot in `ink`
   and `font-medium`, then Byggestart while that's ahead and dated, else the
   last dated ahead, most often Ferdig ("Planstart 2024 → Byggestart 2028",
   "Byggestart 2020 → Ferdig 2030", "Lagt på is 2020"; the one it's in alone
-  when nothing dated lies ahead), a 12px arrow between, in one row centred on the words. Then a two-line `text-sm
+  when nothing dated lies ahead), a 12px arrow between, then the budget after a middle dot, in one row centred on the words. Then a two-line `text-sm
   ink-soft` excerpt, photos, and the comment and save actions (no updates),
   quiet until hovered. A photo that hasn't loaded shows a muted spinner in
   its frame, faded in after 300ms so a quick load shows none (white in the

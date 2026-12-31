@@ -611,34 +611,32 @@ export default memo(function ProjectCard({
             </span>
           </p>
           {title}
-          {/* One line for the budget, the status and the years: the
-              budget first, as it keeps its width and the phases don't,
-              then the phase it's in, set in ink, and the last, where
-              the compact row has the status and the year it's done. */}
-          <div
-            // A row, so the arrows and dots centre on the words, with room
-            // for their descenders.
-            className={cx("mt-1 flex gap-x-1.5 text-xs leading-5 text-muted", led ? "items-start" : "flex-wrap items-center")}
-            data-phase-line=""
-          >
-            {budget && (
+          {/* One line for the status, the years and the budget, in the
+              compact row's order: the phase it's in, set in ink, the last,
+              then the budget. */}
+          <div className="relative mt-1" data-phase-line="">
+            <div
+              // A row, so the arrows and dots centre on the words, with room
+              // for their descenders.
+              className={cx("flex flex-wrap items-center gap-x-1.5 text-xs leading-5 text-muted", led && "pl-3.5")}
+            >
+              {stepLine}
+              {budget && (
+                <>
+                  {steps.length > 0 && <span aria-hidden="true">·</span>}
+                  <span className="whitespace-nowrap text-ink-soft tabular-nums">
+                    {budget}
+                  </span>
+                </>
+              )}
+            </div>
+            {led && (
+              // The post under the line, the way to it down from the dot,
+              // clear of a line that wraps.
               <>
-                <span className="whitespace-nowrap text-ink-soft tabular-nums">
-                  {budget}
-                </span>
-                {steps.length > 0 && <span aria-hidden="true">·</span>}
-              </>
-            )}
-            {led ? (
-              // The post under the steps, the way to it down from the dot,
-              // clear of steps that wrap.
-              <div className="relative min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-1.5 pl-3.5">{stepLine}</div>
                 {newsLine}
                 <NewsElbow className="top-4.25" />
-              </div>
-            ) : (
-              stepLine
+              </>
             )}
           </div>
           {!led && newsLine}
