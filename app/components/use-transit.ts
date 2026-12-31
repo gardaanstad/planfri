@@ -105,6 +105,8 @@ export function useTransit({
   // What's picked, last, and what was picked from: a line from a station's
   // panel, a station from the line's.
   const [picks, setPicks] = useState<TransitPick[]>([]);
+  // The pick was stepped back to, not pressed or opened: its panel stands as it was left.
+  const [returned, setReturned] = useState(false);
   const pick = picks.at(-1) ?? null;
   // The network is part of the map from where it shows: read then, or as it's brought forward.
   const [near, setNear] = useState(false);
@@ -163,7 +165,11 @@ export function useTransit({
     setHighlighted(null);
     setPointed(null);
   }, []);
-  const reopen = useCallback(() => setPicks(left.current), []);
+  const reopen = useCallback(() => {
+    setPicks(left.current);
+    setReturned(true);
+    return left.current.length > 0;
+  }, []);
   const latest = useRef({ onPick, onFrame, cover, closeOnMapTap, routes, taken });
   useEffect(() => {
     latest.current = { onPick, onFrame, cover, closeOnMapTap, routes, taken };
@@ -180,6 +186,7 @@ export function useTransit({
     }
     if (latest.current.taken?.()) return;
     setPicks([next]);
+    setReturned(false);
     latest.current.onPick?.(next);
   }, []);
   /** A vehicle pressed on the map, or, with null, closed or gone. */
@@ -194,6 +201,7 @@ export function useTransit({
   const open = useCallback(
     (next: TransitPick) => {
       setPicks((now) => [...now, next]);
+      setReturned(false);
       setHighlighted(null);
       setPointed(null);
       frame(next);
@@ -203,6 +211,7 @@ export function useTransit({
   const before = picks.at(-2);
   const back = useCallback(() => {
     setPicks((now) => now.slice(0, -1));
+    setReturned(true);
     setHighlighted(null);
     setPointed(null);
     if (before) frame(before);
@@ -245,6 +254,8 @@ export function useTransit({
     hidden,
     toggleMode,
     pick,
+    /** Stepped back to, from what was opened from it. */
+    returned,
     /** The network has been near enough to show: its panels may be asked for. */
     near: wanted,
     /** What this was opened from, if it was from another panel. */
@@ -256,7 +267,7 @@ export function useTransit({
     lines,
     routes,
     layer,
-    /** Opens the last panel again, what it was opened from behind it. */
+    /** Opens the last panel again, what it was opened from behind it; false if there was none. */
     reopen,
     tab,
     setTab,

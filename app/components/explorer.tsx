@@ -103,7 +103,7 @@ import {
 } from "../lib/explore-state";
 import { dataIn } from "../lib/page-data";
 import { askAhead } from "./gl-map/ahead";
-import type { MapApi, MapContextMenuAt, MapViewChange } from "./map-api";
+import type { MapApi, MapContextMenuAt, MapViewChange, TransitPick } from "./map-api";
 import {
   extentPoints,
   findPlace,
@@ -774,6 +774,7 @@ const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
 // A transit station's departures, or a stretch of line's frequencies, once
 // the layer is on.
 const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.TransitPanel));
+const SectionTrains = dynamic(() => import("./transit-panel").then((m) => m.SectionTrains));
 // The cross-section of a street picked on the map.
 const StreetPanel = dynamic(() => import("./street-panel"));
 // An open project: its code (with the discussion, relations and the
@@ -1161,6 +1162,8 @@ export default memo(function Explorer({
   const postPoint = pointOf(postId);
   // It's being edited: at its full height, or folded.
   const [editingPost, setEditingPost] = useState(false);
+  // And one opened by a press on track it made, in the transit layer's panel.
+  const [editingStretch, setEditingStretch] = useState(false);
   // Its cross-sections or intersections drawn on the map.
   const postStreet = Boolean(useOpenStreet(postId ?? ""));
   // Desktop: the explorer list hidden, the map at full width. Panels still
@@ -1299,6 +1302,8 @@ export default memo(function Explorer({
   const editorDirty = useRef<(() => boolean) | null>(null);
   // As the open project's, while it holds unsaved edits.
   const editsClose = useRef<(() => void) | null>(null);
+  // And as that whose track was pressed, in the transit layer's panel.
+  const stretchEdits = useRef<(() => void) | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // What was typed into the search before the page hydrated: React leaves
   // the field's text as it hydrates, but not in `query`, so the next render
@@ -1379,8 +1384,9 @@ export default memo(function Explorer({
         setSnapPoint(compactSnapPoint);
       } else if (!transit.pick || transit.pick.kind === "vehicle" || isFolded(transitSnap)) setTransitSnap(middleSnapPoint);
       // It shows over what's open, which stays a step back; another picked
-      // from it takes its place.
-      const again = Boolean(window.history.state?.station);
+      // from it takes its place (but not a project's, loaded anew at a
+      // stretch's address, its step's mark still on it).
+      const again = Boolean(window.history.state?.station) && !postId;
       if (postId || entryPath || profileName) clearPanels();
       window.history[again ? "replaceState" : "pushState"](
         { station: true, sectionBelow: section },
@@ -1407,7 +1413,7 @@ export default memo(function Explorer({
       afterPaint(() =>
         mapApi.current?.fit(points, { maxZoom: 14, top: 116, ...(isMobile ? { bottom: middleMapInset() } : { left: sidebarCover() }) }),
       ),
-    closeOnMapTap: isMobile,
+    closeOnMapTap: isMobile && !editingStretch,
     sheets: isMobile,
     taken: writingOverMap,
     year: timeTravel.on ? timeTravel.year : null,
@@ -1472,14 +1478,25 @@ export default memo(function Explorer({
   useEffect(() => {
     openFromTransit.current = (id: string) => openPost(id, {}, true);
   });
+  const openFromPanel = useCallback((id: string) => openFromTransit.current(id), []);
   const tracks = useProjectTracks(transit.near, projects);
   // On the map: the project that made the stretch the panel tells of, drawn
   // whole, or outlined round the line opened from it; and marked, the one
   // pointed at in the panel.
   const { pick: transitPick, before: pickBefore, pointed } = transit;
   const stretch = transitPick?.kind === "section" ? transitPick : transitPick?.kind === "line" && pickBefore?.kind === "section" ? pickBefore : null;
-  const openedProject = (stretch && tracks?.madeBy(stretch.corridor, stretch.point)?.id) ?? null;
+  const maker = useMemo(() => (stretch && tracks?.madeBy(stretch.corridor, stretch.point)) ?? null, [tracks, stretch]);
+  const openedProject = maker?.id ?? null;
   const openedAlone = stretch === transitPick;
+  // The stretch's panel is that project's page, what runs on it a tab of it
+  // (`stretchPost`). Held to for as long as the stretch is open: an edit of
+  // the project under way stays, whatever else becomes of it meanwhile.
+  const [stretchOf, setStretchOf] = useState<{ pick: TransitPick; project: ListProject } | null>(null);
+  if (transitPick && maker && openedAlone && stretchOf?.pick !== transitPick) setStretchOf({ pick: transitPick, project: maker });
+  /** The project whose page a pick's panel is, as it is now, or as it was if it's since been deleted. */
+  const projectOfPick = (pick: TransitPick | null) =>
+    pick && stretchOf && stretchOf.pick === pick ? (projects.find(({ id }) => id === stretchOf.project.id) ?? stretchOf.project) : undefined;
+  const stretchProject = projectOfPick(transitPick);
   const transitLayer = useMemo(
     () => ({
         ...transit.layer,
@@ -1761,6 +1778,7 @@ export default memo(function Explorer({
     whenNextSettled(() => {
       steppingBack.current = false;
       syncUrl();
+      syncPickPath();
       after?.();
     });
     // Lesemodus's results lie over what was open: a step leaves them too.
@@ -1770,12 +1788,12 @@ export default memo(function Explorer({
     // A header page (Lagret, Forslag) is a step of its own, and stays open
     // under what was opened from it.
     showSection(path === "/forslag" ? "suggestions" : (state.section ?? state.sectionBelow ?? null));
-    // As does a station, whose panel its step brings back.
-    if (!state.station) transit.close();
-    else if (transit.near && !transit.pick) {
-      if (isFolded(transitSnap)) setTransitSnap(middleSnapPoint);
-      transit.reopen();
-    }
+    // As does a station, whose panel its step brings back. A stretch's step
+    // may have its project's address (`pickPath`): with no stretch to bring
+    // back, the page loaded anew since, that's the project's own page.
+    const station = Boolean(state.station) && (Boolean(transit.pick) || (transit.near && transit.reopen()));
+    if (!station) transit.close();
+    else if (!transit.pick && isFolded(transitSnap)) setTransitSnap(middleSnapPoint);
     const profile = routeParam(path, "/profil/");
     if (profile) {
       // Moving forward into a profile keeps whatever it was opened over,
@@ -1794,7 +1812,7 @@ export default memo(function Explorer({
     const entryHere = entryOfPath(path);
     const over: string | null = entryHere ? (state.entryOver ?? null) : null;
     const nextEntry = entryHere?.path ?? state.entryBelow ?? null;
-    const next = entryHere ? over : (routeProjectId(path, projects) ?? null);
+    const next = entryHere ? over : station ? null : (routeProjectId(path, projects) ?? null);
     if (next && !entryHere) chooseStreet(next, streetChoiceIn(new URLSearchParams(window.location.search)));
     const entryMoved = nextEntry !== entryPath || (nextEntry !== null && (over !== null) !== entryOverPost);
     if (entryHere) setEntryArrival("pop");
@@ -2051,7 +2069,7 @@ export default memo(function Explorer({
   const post = found ?? (heldPost?.id === panelPostId ? heldPost : undefined);
   useDocumentTitle({
     // A project under the entry opened from it isn't what shows.
-    project: postId && !(entryPath && entryOverPost) ? found?.title : undefined,
+    project: postId ? (entryPath && entryOverPost ? undefined : found?.title) : entryPath ? undefined : stretchProject?.title,
     entry: entryPath && entry ? entryHeadline(entry) : undefined,
     profile: profileName,
     suggestions: suggestionsOpen,
@@ -2120,6 +2138,35 @@ export default memo(function Explorer({
   const [panelPick, setPanelPick] = useState(transit.pick);
   if (transit.pick && transit.pick !== panelPick) setPanelPick(transit.pick);
   if (!transit.pick && !leaving("transit") && panelPick) setPanelPick(null);
+  // Its step's address: the project's where it's a project's page, for what
+  // is copied, loaded anew or come back to after logging in to be that.
+  const pickPath = !pickShown ? null : stretchProject ? projectHref(stretchProject.id, stretchProject.slug) : section === "suggestions" ? "/forslag" : mapPath;
+  const pickPathNow = useRef(pickPath);
+  const syncPickPath = useCallback(() => {
+    const path = pickPathNow.current;
+    if (!path || !window.history.state?.station || steppingBack.current) return;
+    if (window.location.pathname !== path) replaceUrl(withSearch(path));
+  }, [withSearch]);
+  useEffect(() => {
+    pickPathNow.current = pickPath;
+    syncPickPath();
+    // Another picked writes its step anew, one of the same project's too.
+  }, [pickPath, transitPick, syncPickPath]);
+  // The project's page once its code is in: it loads ahead while the page
+  // is idle. Until then, or if it won't load, the stretch has a panel of
+  // its own, which lists the project.
+  const panelProject = projectOfPick(panelPick);
+  const [postLoaded, setPostLoaded] = useState(false);
+  const wantsPost = Boolean(panelProject) && !postModule;
+  useEffect(() => {
+    if (!wantsPost) return;
+    let live = true;
+    void loadPost().then(() => live && setPostLoaded(true), () => {});
+    return () => {
+      live = false;
+    };
+  }, [wantsPost]);
+  const pageOfPick = postModule || postLoaded ? panelProject : undefined;
   // A street's panel keeps it while sliding away.
   const [panelStreet, setPanelStreet] = useState(streets.pick);
   if (streets.pick && streets.pick !== panelStreet) setPanelStreet(streets.pick);
@@ -2368,8 +2415,8 @@ export default memo(function Explorer({
   function onMapTap() {
     setSelectedId(topLayer === "entry" ? null : postId);
     if (isMobile && topLayer === "street") return streets.close();
-    // A station's closes by itself (`closeOnMapTap`).
-    if (!panelOverMap || topLayer === "transit") return;
+    // A station's closes by itself (`closeOnMapTap`), but for edits under way.
+    if (!panelOverMap || (topLayer === "transit" && !editingStretch)) return;
     if (topLayer !== "project" || postStreet || editingPost || coveredAfterPost()) foldPanel();
     else closePost();
   }
@@ -2450,9 +2497,10 @@ export default memo(function Explorer({
   /**
    * Phones: something being written lies folded over the map, a new project
    * or edits not yet saved: what's pressed on the map would take its place.
+   * So would another stretch, in the panel of one whose project is edited.
    */
   function writingOverMap() {
-    return isMobile && (editorOpen || Boolean(editsClose.current));
+    return isMobile && (editorOpen || editingStretch || Boolean(editsClose.current));
   }
   /**
    * Moved by hand while a project is open, the map stays where it was taken:
@@ -2753,6 +2801,7 @@ export default memo(function Explorer({
       setPostTarget({ commentId });
       return stepBack();
     }
+    transit.close();
     window.history.replaceState(
       { projectOverlay: overlay, sectionBelow },
       "",
@@ -3041,11 +3090,12 @@ export default memo(function Explorer({
 
   // Opening a project, from anywhere, remembers it and reads what is new on
   // it, and so does activity that arrives while it stays open.
-  const openNews = postId ? news.get(postId) : undefined;
+  const readId = postId ?? stretchProject?.id;
+  const openNews = readId ? news.get(readId) : undefined;
   useEffect(() => {
-    if (postId && projects.some((project) => project.id === postId))
-      void markSeen(postId);
-  }, [postId, openNews, projects, markSeen]);
+    if (readId && projects.some((project) => project.id === readId))
+      void markSeen(readId);
+  }, [readId, openNews, projects, markSeen]);
 
   // Saving shows at once; a failure puts it back and says so.
   function toggleSave(id: string) {
@@ -4037,6 +4087,17 @@ export default memo(function Explorer({
   const closeOpenPost = useCallback(() => {
     if (!openPostLatest.current.panelClosing) openPostLatest.current.closePost();
   }, []);
+  const pickLatest = useRef(transit);
+  useLayoutEffect(() => {
+    pickLatest.current = transit;
+  });
+  // What was pressed on the transit layer, let go of.
+  const closePick = useCallback(() => {
+    const { pick, close } = pickLatest.current;
+    if (!pick) return;
+    if (window.history.state?.station) stepBack();
+    else close();
+  }, []);
   const saveOpenPost = useCallback(() => {
     const { id } = openPostLatest.current;
     if (id) saveLatest.current(id);
@@ -4582,6 +4643,54 @@ export default memo(function Explorer({
     </Suspense>
   );
 
+  // A stretch of track a project made: that project's page, what runs on
+  // the stretch a tab of it.
+  const { returned: pickReturned, setPointed, setHighlight, open: openPick, lines: transitLines } = transit;
+  const pressedTrack = useMemo(
+    () =>
+      pageOfPick && panelPick?.kind === "section"
+        ? {
+            id: panelPick.id,
+            returned: pickReturned,
+            length: tracks?.lengthOf(pageOfPick.id) ?? null,
+            trains: (
+              <SectionTrains
+                key={panelPick.id}
+                section={panelPick}
+                maker={pageOfPick}
+                lines={transitLines}
+                tracks={tracks}
+                onProject={openFromPanel}
+                onPointProject={setPointed}
+                onHighlight={setHighlight}
+                onOpen={openPick}
+              />
+            ),
+          }
+        : undefined,
+    [pageOfPick, panelPick, pickReturned, tracks, transitLines, openFromPanel, setPointed, setHighlight, openPick],
+  );
+  const pageOfPickId = pageOfPick?.id;
+  const savePick = useCallback(() => {
+    if (pageOfPickId) saveCard(pageOfPickId);
+  }, [pageOfPickId, saveCard]);
+  const stretchPost = pageOfPick && pressedTrack && (
+    <ProjectPost
+      // Another stretch the same project made takes this one's place in it.
+      key={pageOfPick.id}
+      project={pageOfPick}
+      track={pressedTrack}
+      closeOnEscape={topLayer === "transit" && !searchOver}
+      closeRef={stretchEdits}
+      onEditing={setEditingStretch}
+      onClose={closePick}
+      mobile={isMobile}
+      saved={savedIds.has(pageOfPick.id)}
+      onSave={savePick}
+      onNotify={notify}
+    />
+  );
+
   /**
    * Members suggest projects; moderators add them directly, optionally from
    * a head start. A draft in progress isn't replaced: closing it asks first.
@@ -4998,7 +5107,7 @@ export default memo(function Explorer({
     if (layer === "project") return editsClose.current ? editsClose.current() : closePost();
     if (layer === "entry") return closeEntry();
     if (layer === "profile") return closeProfile();
-    if (layer === "transit") return window.history.state?.station ? stepBack() : transit.close();
+    if (layer === "transit") return stretchEdits.current ? stretchEdits.current() : closePick();
     if (layer === "street") return streets.close();
     if (layer === "editor")
       return editorClose.current ? editorClose.current() : closeEditor();
@@ -5012,13 +5121,14 @@ export default memo(function Explorer({
     saved: "Lagret",
     alerts: "Varsler",
     transit:
-      panelPick?.kind === "section"
+      pageOfPick?.title ??
+      (panelPick?.kind === "section"
         ? `Strekningen ${panelPick.ends.map((end) => end.name).join(" – ")}`
         : panelPick?.kind === "line"
           ? `Linje ${transit.lines?.get(panelPick.id)?.code ?? ""}`
           : panelPick?.kind === "vehicle"
             ? panelPick.name
-            : `Avganger fra ${panelPick?.name ?? ""}`,
+            : `Avganger fra ${panelPick?.name ?? ""}`),
     street: panelStreet?.name ?? "Gata",
     suggestions: "Forslag",
     users: "Brukere",
@@ -5042,6 +5152,7 @@ export default memo(function Explorer({
    */
   function layerContent(layer: Layer) {
     if (layer === "project" && post) return projectPage(post);
+    if (layer === "transit" && stretchPost) return stretchPost;
     const frame = {
       mobile: isMobile,
       name: layer,
@@ -5140,7 +5251,7 @@ export default memo(function Explorer({
                 onTab={transit.setTab}
                 projects={projects}
                 tracks={tracks}
-                onProject={(id) => openPost(id, {}, true)}
+                onProject={openFromPanel}
                 onPointProject={transit.setPointed}
                 onHighlight={transit.setHighlight}
                 onOpen={transit.open}
@@ -5253,7 +5364,8 @@ export default memo(function Explorer({
     const written =
       layer === "editor" ||
       (layer === "account" && accountStart.view === "settings") ||
-      (layer === "project" && editingPost);
+      (layer === "project" && editingPost) ||
+      (layer === "transit" && editingStretch);
     return {
       points: vehicle ? vehicleSnapPoints : written ? writtenSnapPoints : panelSnapPoints,
       point,
@@ -5309,7 +5421,10 @@ export default memo(function Explorer({
       }
       name={layer}
       title={layerTitles[layer]}
-      photoLed={layer === "project" && !!post && projectPhotos(post).length > 0}
+      photoLed={
+        (layer === "project" && !!post && projectPhotos(post).length > 0) ||
+        (layer === "transit" && !!pageOfPick && projectPhotos(pageOfPick).length > 0)
+      }
       index={index}
       open={liveLayers.includes(layer) || held.includes(layer)}
       active={layer === topLayer}

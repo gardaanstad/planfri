@@ -5,7 +5,8 @@
   the status by its dot and name, when it's done ("Ferdig" / "Planlagt
   ferdig") and its budget, names muted and figures in ink, a budget that
   has moved saying by how much beside it, pressed for every earlier
-  figure. A figure it lacks is left out, never a dash; a shelved proposal
+  figure. Opened by a press on the track it made, how long that is stands
+  before the budget ("Lengde 22,8 km"). A figure it lacks is left out, never a dash; a shelved proposal
   is "Lagt på is", as in the lists. What it lacks is a dashed chip each
   under the relations ("+ Budsjett", "+ Ferdigår"), for members, which
   opens the editor with the cursor in that field. Then the phase timeline
@@ -31,6 +32,11 @@
   research found nothing new), and Historikk; a moderator can say it's been
   looked over ("Merk som sjekket", gone for the day once said). None on one
   that's done, or a programme.
+- **Tabs**: Oppdateringer and Kommentarer, the comments' order at the
+  line's end. Opened by a press on the track it made, "Avganger" comes
+  first (see [map.md](map.md)); the three have their icons only on a desktop
+  sidebar that isn't narrow, and the comments are headed by their count and
+  order instead, as an update's are.
 - **Phase timeline** (`PhaseTimeline`): the project's steps on a line,
   those passed solid, the one it's in in its status colour as far as time
   has come, those ahead hollow; steps named with their dates, events dots

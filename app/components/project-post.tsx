@@ -26,6 +26,7 @@ import {
   MessagesSquare,
   Pencil,
   Plus,
+  TrainFront,
   Trash2,
 } from "lucide-react";
 import {
@@ -213,9 +214,37 @@ const editTrigger = cx(
 /** A link within reading text, its line quiet until pointed at. */
 const inlineLink =
   "text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current";
+/**
+ * A stretch of track pressed on the map, which the project made: its page
+ * tells of the stretch too.
+ */
+export type PressedTrack = {
+  /** The stretch's own. */
+  id: string;
+  /** Stepped back to, not pressed: the page opens where it was left. */
+  returned: boolean;
+  /** How much track the project made in all, in metres: one of its figures. */
+  length: number | null;
+  /** What runs on the stretch, a tab of its own before the others. */
+  trains: ReactNode;
+};
+/**
+ * Where a pressed stretch's page was left, by the stretch: its tab, and how
+ * far past the tabs it was scrolled (the text over them, unfolded then, has
+ * folded back).
+ */
+const leftAt = new Map<string, { tab: string; past: number }>();
+/** How far down a page its tabs lie. */
+function tabsTop(root: HTMLElement) {
+  const tabs = root.querySelector("#project-sections");
+  return tabs ? tabs.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop : 0;
+}
+
 type Props = {
   /** As the list has it: its record loads as it opens. */
   project: ListProject;
+  /** Opened by a press on track it made. */
+  track?: PressedTrack;
   initialUpdateId?: string;
   /** Opens the discussion at this comment. */
   initialCommentId?: string;
@@ -516,12 +545,15 @@ function ProjectMeta({
   timeline,
   mobile,
   whole,
+  trackLength,
   children,
 }: {
   project: ListProject;
   mobile: boolean;
   /** Its first line alone, until the post's first frame is up. */
   whole: boolean;
+  /** How much track it made, in metres, where that's what was pressed. */
+  trackLength?: number | null;
   /** What a step or milestone opens in Oppdateringer. */
   timeline: ComponentProps<typeof PhaseTimeline>["open"];
   children?: ReactNode;
@@ -650,6 +682,7 @@ function ProjectMeta({
             </DriftNote>
           )
         }
+        length={trackLength}
         className="mt-2"
       />}
       {!whole ? null : programme ? (
@@ -1677,6 +1710,7 @@ function comeBackTo(scroller: HTMLElement | null, top: number) {
 
 function ProjectPost({
   project: listed,
+  track,
   initialUpdateId,
   initialCommentId,
   initialSection,
@@ -1701,11 +1735,14 @@ function ProjectPost({
   const comments = useComments(projectComments(project.id));
   const contentRef = useRef<HTMLDivElement>(null);
   /**
-   * What it holds, by its id: in Lesemodus the project it was opened from
-   * lies under it, with some of the same ids.
+   * What it holds, by a selector or an id: a project it was opened from (in
+   * Lesemodus), or another's page on its way out, has some of the same ids.
    */
-  const own = (id: string) =>
-    contentRef.current?.closest("[data-project-post]")?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+  const inPost = (selector: string) =>
+    contentRef.current?.closest("[data-project-post]")?.querySelector<HTMLElement>(selector);
+  const own = (id: string) => inPost(`#${CSS.escape(id)}`);
+  // Stepped back to: as it was left.
+  const [left] = useState(() => (track?.returned ? leftAt.get(track.id) : undefined));
   const tabScroll = useRef<Record<string, number>>({});
   const { user, canModerate, requireLogin } = useAuth();
   const { editProject, mutate, suggest, projects } = useCommunity();
@@ -1727,9 +1764,12 @@ function ProjectPost({
   // A project with updates opens on them, its events dated by a month or
   // a year as much as its posts: what has happened says more than an empty
   // discussion. A linked comment opens its tab, the discussion's until the
-  // comments say it's under an update.
+  // comments say it's under an update. Track pressed opens on what runs
+  // there.
   const [tab, setTab] = useState<string>(
     () =>
+      left?.tab ??
+      (track && "departures") ??
       initialSection ??
       (initialUpdateId
         ? "updates"
@@ -1758,11 +1798,9 @@ function ProjectPost({
   function stopEditingUpdate(id: string) {
     setEditingUpdate(undefined);
     requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>(
-          `#update-${CSS.escape(id)} [data-edit-update]`,
-        )
-        ?.focus({ preventScroll: true }),
+      inPost(`#update-${CSS.escape(id)} [data-edit-update]`)?.focus({
+        preventScroll: true,
+      }),
     );
   }
   async function saveUpdate(next: ProjectUpdate) {
@@ -1915,12 +1953,10 @@ function ProjectPost({
   /** Back on the project from a view of its own: to the way that led there. */
   function focusActions() {
     requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>(
-          // The edit button, or the menu it has moved into.
-          '[data-project-actions] [aria-label="Rediger prosjekt"], [data-project-actions] [aria-label="Foreslå endring"], [data-project-actions] [data-overflow-menu]',
-        )
-        ?.focus({ preventScroll: true }),
+      inPost(
+        // The edit button, or the menu it has moved into.
+        '[data-project-actions] [aria-label="Rediger prosjekt"], [data-project-actions] [aria-label="Foreslå endring"], [data-project-actions] [data-overflow-menu]',
+      )?.focus({ preventScroll: true }),
     );
   }
   // The project stays under its history, hidden: a half-written update is
@@ -2035,8 +2071,12 @@ function ProjectPost({
   const counts = commentCounts(comments ?? []);
   const newest = updates.find(isPost);
   const newestCount = (newest && counts.get(newest.id)) || 0;
-  // Updates are the project's own record; the discussion follows them.
+  // Updates are the project's own record; the discussion follows them. What
+  // runs on track that was pressed comes first.
   const tabs = [
+    ...(track
+      ? [{ id: "departures", label: "Avganger", icon: TrainFront }]
+      : []),
     {
       id: "updates",
       label: "Oppdateringer",
@@ -2062,16 +2102,34 @@ function ProjectPost({
       if (now && now !== before && now !== document.body) return;
       ownNow("project-card-title")?.focus({ preventScroll: true });
     });
-    if (initialUpdateId)
+    const scrollTo = (id: string) =>
       requestAnimationFrame(() =>
-        ownNow(`update-${initialUpdateId}`)?.scrollIntoView({ block: "start" }),
+        ownNow(id)?.scrollIntoView({ block: "start" }),
       );
-    else if (initialSection)
-      requestAnimationFrame(() =>
-        ownNow("project-sections")?.scrollIntoView({ block: "start" }),
-      );
+    if (initialUpdateId) scrollTo(`update-${initialUpdateId}`);
+    else if (initialSection) scrollTo("project-sections");
     return () => cancelAnimationFrame(frame);
   }, [project.id, initialUpdateId, initialSection]);
+  // A pressed stretch's page opens where it was left when one steps back to
+  // it, from a line that runs there or another project on it.
+  useLayoutEffect(() => {
+    const root = contentRef.current;
+    if (left && root) root.scrollTop = tabsTop(root) + left.past;
+  }, [left]);
+  const pressed = track?.id;
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    shownTab.current = tab;
+  }, [tab]);
+  useLayoutEffect(() => {
+    const root = contentRef.current;
+    if (!pressed || !root) return;
+    return () => {
+      // Closed before it was all drawn (`whole`): there's no place to keep.
+      if (!root.querySelector("#project-sections")) return;
+      leftAt.set(pressed, { tab: shownTab.current, past: root.scrollTop - tabsTop(root) });
+    };
+  }, [pressed]);
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.key !== "Escape" ||
@@ -2269,11 +2327,9 @@ function ProjectPost({
     if (!requireLogin("Du må være logget inn for å kommentere.")) return;
     flushSync(() => setOpenComments((open) => ({ ...open, [id]: true })));
     requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLTextAreaElement>(
-          `#update-comments-${CSS.escape(id)} textarea`,
-        )
-        ?.focus({ preventScroll: true }),
+      inPost(`#update-comments-${CSS.escape(id)} textarea`)?.focus({
+        preventScroll: true,
+      }),
     );
   }
   function toggleComments(id: string) {
@@ -2322,7 +2378,7 @@ function ProjectPost({
   // for as long as all of it took. All of it at once where it's come back to,
   // so it's scrolled to where it was in its first frame.
   const whole = useAfterPaint(
-    Boolean(initialEdit || initialUpdateId || initialCommentId || initialSection || initialScroll),
+    Boolean(initialEdit || initialUpdateId || initialCommentId || initialSection || initialScroll || left),
   );
   const photos = projectPhotos(project);
   const gallery = photos.length > 0 && (
@@ -2449,6 +2505,7 @@ function ProjectPost({
                     timeline={timeline}
                     mobile={mobile}
                     whole={whole}
+                    trackLength={track?.length}
                   >
                     {/* Under the timeline it asks about. */}
                     {whole && record && <ProjectQuestion project={record} onNotify={onNotify} />}
@@ -2489,7 +2546,9 @@ function ProjectPost({
               >
                 <span className="block h-px bg-border" />
               </span>
-              <div className="flex items-center gap-6">
+              <div
+                className={cx("flex items-center", track ? "gap-6 max-xs:gap-3 narrow:gap-4" : "gap-6")}
+              >
                 {tabs.map(({ id, label, icon: Icon }, index) => (
                   <button
                     type="button"
@@ -2503,7 +2562,9 @@ function ProjectPost({
                       index < tabs.length - 1 ? "after:-right-3" : "after:right-0",
                       tabLabel,
                       "hover:text-ink",
-                      "aria-pressed:border-ink aria-pressed:text-ink max-xs:[&>svg]:hidden",
+                      "aria-pressed:border-ink aria-pressed:text-ink",
+                      // Three have room for their icons on desktop alone.
+                      track ? "max-md:[&>svg]:hidden narrow:[&>svg]:hidden" : "max-xs:[&>svg]:hidden",
                     )}
                     aria-pressed={tab === id}
                     aria-controls={`project-panel-${id}`}
@@ -2514,8 +2575,9 @@ function ProjectPost({
                     <span>{label}</span>
                   </button>
                 ))}
-                {/* The comments' order, on their tab's own line. */}
-                {tab === "discussion" && (counts.get("") ?? 0) > 1 && (
+                {/* The comments' order, on their tab's own line; a third
+                    tab takes the room, and the comments head themselves. */}
+                {!track && tab === "discussion" && (counts.get("") ?? 0) > 1 && (
                   // Narrow, its icon alone; the menu names the order.
                   <div className="ml-auto max-sm:[&_[data-slot=choice-trigger]>span]:sr-only">
                     <DiscussionSortSelect
@@ -2533,13 +2595,22 @@ function ProjectPost({
                 className="min-w-0"
                 hidden={Boolean(draft)}
                 now={Boolean(
-                  initialUpdateId || initialCommentId || initialSection || initialScroll,
+                  initialUpdateId || initialCommentId || initialSection || initialScroll || left,
                 )}
               >
                 {() => {
                 // The same told in full, once the record is in.
                 const recordEntries = record ? news(record) : [];
                 return <>
+                {track && (
+                  <section
+                    id="project-panel-departures"
+                    hidden={tab !== "departures"}
+                    aria-label="Avganger"
+                  >
+                    {track.trains}
+                  </section>
+                )}
                 <div
                   id="project-panel-discussion"
                   hidden={tab !== "discussion"}
@@ -2553,6 +2624,7 @@ function ProjectPost({
                         linkedHome === "" ? initialCommentId : undefined
                       }
                       notice={notice}
+                      headed={Boolean(track)}
                       sort={discussionSort}
                       onSortChange={setDiscussionSort}
                       onNotify={onNotify}

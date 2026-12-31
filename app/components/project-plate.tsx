@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
-import { finishYear, formatBudget, type ListProject } from "../lib/data";
+import { finishYear, formatBudget, type ListProject, numberIn } from "../lib/data";
 import { finishIndex, standingLabel } from "../lib/timeline";
 import { statusTone } from "../lib/ui";
 import { programmeSince } from "../lib/programmes";
+
+/** "22,8 km", "850 m". */
+const lengthText = (metres: number) =>
+  metres < 995 ? `${Math.round(metres / 10) * 10} m` : `${numberIn(metres, 1000, metres < 99_500 ? 1 : 0)} km`;
 
 /**
  * A project's figures on one line under its metadata: its status by its
@@ -19,6 +23,7 @@ export default function ProjectPlate({
   budgetName = "Budsjett",
   budgetNote,
   budgetMark,
+  length,
   className,
 }: {
   project: ListProject;
@@ -29,6 +34,8 @@ export default function ProjectPlate({
   budgetNote?: ReactNode;
   /** Right after the figure: where it's from (`SourceMark`). */
   budgetMark?: ReactNode;
+  /** How much track it made, in metres, where that's what was pressed. */
+  length?: number | null;
   className?: string;
 }) {
   const year = finishYear(project);
@@ -66,6 +73,12 @@ export default function ProjectPlate({
           <dd className="tabular-nums">{year}</dd>
         </div>
       )}
+      {length ? (
+        <div className="inline-flex items-baseline gap-1.5" data-figure="length">
+          <dt className="text-muted">Lengde</dt>
+          <dd className="tabular-nums">{lengthText(length)}</dd>
+        </div>
+      ) : null}
       {budget ? (
         <div className="relative inline-flex flex-wrap items-baseline gap-x-1.5" data-figure="budget">
           <dt className="text-muted">{budgetName}</dt>

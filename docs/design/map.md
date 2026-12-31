@@ -425,15 +425,19 @@ are named in a last `text-xs muted` line. The railway's name (Østfoldbanen)
 stands beside the modes.
 
 Where a finished project made the track that was pressed, the stretch opens
-even if one line has it to itself, and the panel is the project's, set as its
-page is: its title in the `PanelHeader`, wrapping (`wrap`) rather than cut
-short; one line under it, "Ferdigstilt des. 2022" in ink after its status's
-dot, who built it muted; its photo; seven lines of its description with "Les
-mer"; its cost, length and years built side by side as a line's figures are;
-and "Åpne prosjektet". The trains follow under a heading of their own,
-"Avganger" in `text-heading`, with "Oslo S – Ski · hverdager kl. 7–19" in
-`text-xs muted` under it, and last the other projects on the stretch, planned
-ones too.
+even if one line has it to itself, and the panel **is the project's page**
+(`ProjectPost`, given the stretch as `track`; see [project.md](project.md)),
+never a version of it: a project looks and works the same however it's
+opened. Two things are the stretch's. How long the track is, a figure of its
+plate ("Lengde 22,8 km"), and what runs there, a tab of its own before the
+others and the one it opens on: "Avganger", with "Oslo S – Ski · hverdager
+kl. 7–19" in `text-xs muted`, the lines each way, and last the other projects
+on the stretch, planned ones too. The map stays where it was pressed. The
+address is the project's meanwhile, so what's copied, loaded again or come
+back to after logging in is its page. Stepped back to from a line or another
+project, it stands as it was left. On phones, a tap on the map closes it, as
+a station, but folds it while it's edited. Until the project's code is in, the
+stretch has a panel of its own, which lists the project.
 
 ## Streets, close in
 

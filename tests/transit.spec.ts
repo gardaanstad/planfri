@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { devices, type Page } from "@playwright/test";
+import { type APIRequestContext, devices, type Locator, type Page } from "@playwright/test";
 import { transitFiles, type TransitRoutes } from "../app/lib/transit";
 import { seedProjects } from "../scripts/seed-data";
 import { apart, phased } from "./fixtures";
-import { baseMapOn, createProject, drawnLayers, expect, isLitUp, litUp, newModerator, settled, test, touchMove } from "./support";
+import { baseMapOn, createProject, drawnLayers, expect, isLitUp, litUp, member, middleOf, newModerator, settled, signIn, test, touchMove, uniqueName } from "./support";
 
 // The live layer, with Entur answered from fixtures.
 const now = Date.now();
@@ -289,7 +289,7 @@ async function transitOn(page: Page) {
 
 /** Where a place is on the map now, as the map itself has it: the address follows it a little later. */
 async function onMap(page: Page, latitude: number, longitude: number) {
-  const [x, y] = await page.locator("[data-map-view]").evaluate((element, place) => {
+  const [x, y] = await page.locator('[data-map-view][aria-label="Prosjektkart"]').evaluate((element, place) => {
     const { glMapForTests: map } = element as unknown as { glMapForTests: { surface: { project: (place: number[]) => [number, number] } } };
     const { left, top } = element.getBoundingClientRect();
     const [x, y] = map.surface.project(place);
@@ -669,28 +669,62 @@ test("a press on a line shows the lines running that stretch, and how often each
   await expect(panel).toBeHidden();
 });
 
-test("track a finished project made names it under the pointer, and a press tells of it", async ({ page, request }) => {
+/** Where the finished project of `madeTrack` is pressed: Dovrebanen past Dovre, where one line has the track to itself. */
+const onDovrebanen = [61.967, 9.2537] as const;
+/**
+ * A finished project that made track along Dovrebanen, and what runs there:
+ * its one line, every hour each way. Alike each time it's made: another
+ * test's, on the same track, may be the one that opens.
+ */
+async function madeTrack(page: Page, request: APIRequestContext) {
   await entur(page);
-  // Along Dovrebanen past Dovre, where one line has the track to itself.
+  // The stretch's two stations, as the page asks for each.
+  const stations = new Set<string>();
+  await page.route("https://api.entur.io/journey-planner/v3/graphql", (route) => {
+    const { query = "", variables = {} } = route.request().postDataJSON() ?? {};
+    if (query.includes("startTime") && variables.lines) {
+      stations.add(variables.id);
+      const estimatedCalls = Array.from({ length: 13 }, (_, i) => ({
+        aimedDepartureTime: new Date(Date.UTC(2026, 11, 2, 6, i * 60)).toISOString(),
+        destinationDisplay: { frontText: "Endestasjonen" },
+        quay: { stopPlace: { id: variables.id } },
+        serviceJourney: {
+          id: `trip-from-${variables.id}`,
+          journeyPattern: { id: `from-${variables.id}` },
+          line: { id: variables.lines[0], publicCode: "F6", transportMode: "rail", presentation: null },
+        },
+      }));
+      return route.fulfill({ json: { data: { stopPlace: { estimatedCalls } } } });
+    }
+    const trips = [...query.matchAll(/(t\d+): serviceJourney\(id: "trip-from-([^"]+)"\)/g)];
+    if (!trips.length) return route.fallback();
+    const data = Object.fromEntries(
+      trips.map(([, alias, from]) => [alias, { quays: [from, ...[...stations].filter((id) => id !== from)].map((id) => ({ stopPlace: { id } })) }]),
+    );
+    return route.fulfill({ json: { data } });
+  });
   const project = apart(seedProjects[0], {
     id: `dovre-${test.info().parallelIndex}-${Date.now()}`,
     categories: ["Samferdsel", "Jernbane"],
     ...phased({ status: "completed", year: "2019", phaseDates: { construction: "2015" } }),
-    description: "Nytt dobbeltspor forbi Dovre, bygd for denne prøven.",
+    description: `Nytt dobbeltspor forbi Dovre, bygd for denne prøven.\n\n${"Banen gikk før i ett spor her. ".repeat(20).trim()}`,
     budget: 2_400_000_000,
     geometryType: "line",
     geometry: [[61.9472, 9.2957], [61.9594, 9.2636], [61.9749, 9.2541], [61.9893, 9.2553], [62.0012, 9.2349]],
     center: [61.9749, 9.2541],
-    image: "",
     updates: [],
   });
   await createProject(request, project, await newModerator());
+}
+
+test("track a finished project made names it under the pointer, and a press opens its page, what runs there a tab of it", async ({ page, request }) => {
+  await madeTrack(page, request);
   await page.goto("/?kart=61.967,9.2537,13");
   const map = page.locator("[data-project-map]");
   await transitOn(page);
   await expect(map).toHaveAttribute("data-transit-network", "loaded");
   await expect(map).toHaveAttribute("data-basemap", "idle");
-  const at = await onMap(page, 61.967, 9.2537);
+  const at = await onMap(page, ...onDovrebanen);
   // Its name is there once its track is found, which waits for the page to have nothing else to do.
   const tooltip = page.locator(".transit-tip");
   await expect(async () => {
@@ -701,23 +735,48 @@ test("track a finished project made names it under the pointer, and a press tell
   }).toPass();
   await expect(tooltip).toContainText("Ferdigstilt 2019");
 
-  // Told of first, over the trains, though one line has the track to itself.
+  // Told of first, over the trains, though one line has the track to itself:
+  // the project's own page, with how long its track is.
   await page.mouse.click(at.x, at.y);
-  const made = page.getByRole("region", { name: /^Bygd av prosjektet Prosjekt p/ });
-  await expect(made).toBeVisible();
-  await expect(made).toContainText("Ferdigstilt 2019");
-  await expect(made).toContainText("Nytt dobbeltspor forbi Dovre");
-  await expect(made).toContainText("2,4 mrd. kr");
-  await expect(made).toContainText("2015–2019");
-  await expect(made).toContainText(/7,\d km/);
-  // The panel is the project's, and the stretch its trains' heading.
-  const panel = page.locator("[data-transit-section]");
-  await expect(panel.getByRole("heading", { level: 1 })).toHaveText(/^Prosjekt p\w{6}$/);
-  await expect(panel.getByRole("heading", { name: "Avganger", exact: true })).toBeVisible();
+  const panel = page.locator("[data-sidebar-layer=transit]");
+  const title = panel.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText(/^Prosjekt p\w{6}$/);
+  await expect(panel).toContainText("Nytt dobbeltspor forbi Dovre");
+  const plate = panel.locator("[data-project-plate]");
+  await expect(plate).toContainText("Ferdigstilt");
+  await expect(plate).toContainText("2,4 mrd. kr");
+  await expect(plate).toContainText(/Lengde\s*7,\d km/);
+  await expect(panel.locator("[data-project-save]")).toBeVisible();
+  // And its address, while it's open.
+  await expect(page).toHaveURL(/\/prosjekt\/prosjekt-p\w{6}/);
+  const tab = (name: string) => panel.getByRole("button", { name, exact: true });
+  await expect(tab("Avganger")).toHaveAttribute("aria-pressed", "true");
   await expect(panel).toContainText(/Dovre.* · Dovrebanen · hverdager kl. 7–19/);
-  // And on to its page.
-  await made.getByRole("link", { name: "Åpne prosjektet" }).click();
-  await expect(page.locator("[data-project-plate]")).toContainText("Ferdigstilt");
+  await expect(panel.locator("[data-line-service]")).toHaveCount(2);
+  await tab("Kommentarer").click();
+  await expect(panel.locator("[data-line-service]").first()).toBeHidden();
+  await expect(panel).toContainText("Ingen kommentarer ennå");
+  await tab("Avganger").click();
+
+  // A line that runs there opens, and stepping back finds the page as it was left.
+  const line = panel.locator("[data-line-service] button").last();
+  await line.scrollIntoViewIfNeeded();
+  const place = async () => Math.round((await line.boundingBox())!.y);
+  const before = await place();
+  await line.click();
+  await expect(panel.locator("[data-line-stop]").first()).toBeVisible();
+  await expect(page).toHaveURL(/\/\?/);
+  await panel.getByRole("button", { name: "Tilbake", exact: true }).click();
+  await expect(title).toBeVisible();
+  await expect.poll(place).toBe(before);
+  await expect(page).toHaveURL(/\/prosjekt\/prosjekt-p\w{6}/);
+
+  // Loaded again, it's the project's page; closed, the map is where it was.
+  await page.reload();
+  await expect(page.locator("[data-sidebar-layer=project]").getByRole("heading", { level: 1 })).toHaveText(/^Prosjekt p\w{6}$/);
+  await expect(page.getByRole("button", { name: "Avganger", exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator("[data-sidebar-layer]")).toHaveCount(0);
 });
 
 test.describe("on phones", () => {
@@ -762,5 +821,71 @@ test.describe("on phones", () => {
     // It goes with the vehicles.
     await page.locator("[data-transit-bar]").getByRole("checkbox", { name: "Kjøretøy" }).tap();
     await expect(drawer).toHaveCount(0);
+  });
+
+  test("track a finished project made opens its page: its photo at the sheet's top, Les mer to the full height, folded as the map is moved", async ({ page, context, request }) => {
+    await signIn(context, await member({ username: uniqueName("track") }));
+    await madeTrack(page, request);
+    // Pressed above the sheet.
+    await page.goto("/?kart=61.957,9.2537,13");
+    const map = page.locator("[data-project-map]");
+    await transitOn(page);
+    await expect(map).toHaveAttribute("data-transit-network", "loaded");
+    await expect(map).toHaveAttribute("data-basemap", "idle");
+    const drawer = page.locator("[data-panel-drawer=transit]");
+    const photo = drawer.locator("[data-lead-gallery]");
+    const press = async () => {
+      const at = await onMap(page, ...onDovrebanen);
+      await page.touchscreen.tap(at.x, at.y);
+    };
+    // Its track is found once the page has nothing else to do: until then the line opens.
+    await expect(async () => {
+      await press();
+      await expect(photo).toBeVisible({ timeout: 1500 });
+    }).toPass();
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    await expect(drawer).toHaveAttribute("data-snap", "partial");
+    const top = (locator: Locator) => locator.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    expect(await top(photo)).toBe(await top(drawer));
+
+    // The map moved, it folds to its header; a tap there unfolds it.
+    await touchMove(page, { x: 120, y: 120 }, { x: 180, y: 160 });
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await expect.poll(() => top(drawer)).toBeGreaterThan(550);
+    await expect(drawer.locator("[data-folded-face]")).toHaveCSS("opacity", "1");
+    await page.touchscreen.tap(80, (await top(drawer)) + 40);
+    await expect(drawer).toHaveAttribute("data-snap", "partial");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    const more = drawer.getByRole("button", { name: "Les mer", exact: true });
+    await more.tap();
+    await expect(drawer).not.toHaveAttribute("data-snap");
+    await expect(drawer.getByRole("button", { name: "Vis mindre", exact: true })).toBeVisible();
+    await expect.poll(() => top(drawer)).toBeLessThan(40);
+    // Three tabs, all in sight.
+    for (const name of ["Avganger", "Oppdateringer", "Kommentarer"]) {
+      const tab = drawer.getByRole("button", { name, exact: true });
+      const box = (await tab.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width - 18);
+    }
+
+    // Edited, it folds and stays as the map or its track is pressed, and asks before it goes.
+    await drawer.locator("[data-project-menu]").tap();
+    await page.getByRole("dialog", { name: "Handlinger" }).getByRole("button", { name: "Foreslå endring", exact: true }).tap();
+    const title = drawer.locator("[data-project-header] textarea");
+    await title.fill("Et annet navn");
+    const grip = await middleOf(drawer.locator("[data-drawer-grip]"));
+    await touchMove(page, grip, { x: grip.x, y: grip.y + 460 });
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await page.touchscreen.tap(20, 160);
+    await press();
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await expect(title).toHaveValue("Et annet navn");
+    await drawer.locator("[data-project-close]").tap();
+    await drawer.locator("[data-edit-dock]").getByRole("button", { name: "Forkast" }).tap();
+    await expect(title).toHaveCount(0);
+    await drawer.locator("[data-project-close]").tap();
+    await expect(drawer).toHaveCount(0);
+    await expect(page).toHaveURL(/\/\?/);
   });
 });

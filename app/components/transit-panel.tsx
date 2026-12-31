@@ -1,5 +1,5 @@
 "use client";
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, CloudOff, RefreshCw, TrainFront, TriangleAlert } from "lucide-react";
 import { cx } from "../lib/cn";
 import {
@@ -8,6 +8,7 @@ import {
   frequency,
   type LineService,
   type LineServices,
+  ordinaryWeekday,
   readDepartures,
   type LineDay,
   readLineDay,
@@ -37,7 +38,6 @@ import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
 import { openInPlace } from "./project-card";
 import { useOpenVehicle } from "./open-vehicle";
-import { MadeBy } from "./transit-made-by";
 import type { TransitPick, TransitSection, TransitStation } from "./map-api";
 
 // Read again this often while open, and the minutes counted down between.
@@ -160,31 +160,15 @@ function useHighlight(line: string | null, onHighlight: (line: string | null) =>
 }
 
 /**
- * A panel's scrolling body whose `rows` bring their lines out on hover:
- * off a row, onto the panel's own space or out of it, the line goes.
+ * What holds `rows` that bring their lines out on hover: off a row, onto
+ * the panel's own space or out of it, the line goes.
  */
-function HoverScroll({
-  rows,
-  onLeave,
-  children,
-}: {
-  rows: string;
-  onLeave: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className={cx(panelScroll, underHeader)}
-      data-drawer-scroll
-      onPointerOver={(event) => {
-        if (!(event.target as Element).closest(rows)) onLeave();
-      }}
-      onPointerLeave={onLeave}
-    >
-      {children}
-    </div>
-  );
-}
+const offRows = (rows: string, onLeave: () => void) => ({
+  onPointerOver: (event: ReactPointerEvent) => {
+    if (!(event.target as Element).closest(rows)) onLeave();
+  },
+  onPointerLeave: onLeave,
+});
 
 const rowBody = "flex min-h-14 w-full items-center gap-3 py-2 text-left";
 const rowEnd = "shrink-0 text-right text-body font-medium text-ink tabular-nums";
@@ -830,7 +814,7 @@ function StationPanel({
       data-transit-panel=""
     >
       <PanelHeader id={`${id}-title`} title={station.name} onBack={onBack} />
-      <HoverScroll rows="[data-departure], [data-line-service]" onLeave={() => setHovered(null)}>
+      <div className={cx(panelScroll, underHeader)} data-drawer-scroll {...offRows("[data-departure], [data-line-service]", () => setHovered(null))}>
         <p className="text-xs text-muted">
           {[...modes.map((mode) => modeNames[mode]), note].join(" · ")}
         </p>
@@ -929,30 +913,34 @@ function StationPanel({
           )}
         </div>
         {(upcoming || listed) && <NearbyProjects title="Prosjekter ved stasjonen" projects={near} onProject={onProject} onPointProject={onPointProject} />}
-      </HoverScroll>
+      </div>
     </section>
   );
 }
 
+/** Stretches' timetables as they've been read, there at once as one is stepped back to; read again once the weekday they're of has gone by. */
+const sectionsRead = new Map<string, SectionServices>();
+function sectionRead(id: string) {
+  const read = sectionsRead.get(id);
+  return read?.day === ordinaryWeekday(new Date(), read?.to) ? read : null;
+}
+
 /**
- * A stretch of line picked on the map's transit layer, between two
- * stations, as a panel as a station's is: every line running it and how
- * often, each way, on an ordinary weekday. A line counts its trips from
- * the stop on one side with the other next, so trains passing the
- * stations by count where they run, and lines that run there at other
- * times are named under the rest. Its lines are out on the map while
- * it's open; hovering one brings it out alone, a press opens it. Where a
- * project made the track that was pressed, the panel is its: its title, its
- * story, its whole length marked on the map; the stretch's trains come
- * under it, and others' projects on the stretch last.
+ * What runs a stretch of line picked on the map's transit layer, between
+ * two stations: every line and how often, each way, on an ordinary
+ * weekday. A line counts its trips from the stop on one side with the
+ * other next, so trains passing the stations by count where they run, and
+ * lines that run there at other times are named under the rest. Hovering a
+ * line brings it out alone on the map, a press opens it. Last, the projects
+ * on the stretch. All of a stretch's own panel (`SectionPanel`), or, where
+ * `maker` made the track that was pressed, a tab of its page.
  */
-function SectionPanel({ section, lines, tracks, onProject, onPointProject, onHighlight, onOpen, onBack }: PanelProps & { section: TransitSection }) {
-  const { maker, others, railway } = useMemo(() => {
+export function SectionTrains({ section, maker = null, lines, tracks, onProject, onPointProject, onHighlight, onOpen }: Omit<PanelProps, "projects" | "onBack"> & { section: TransitSection; maker?: ListProject | null }) {
+  const { others, railway } = useMemo(() => {
     const { here, along } = tracks?.on(section) ?? { here: [], along: [] };
-    const maker = here[0]?.status === "completed" ? here[0] : null;
-    return { maker, others: [...here, ...along].filter((project) => project !== maker), railway: tracks?.railwayAt(section.corridor, section.point) ?? null };
-  }, [tracks, section]);
-  const [services, setServices] = useState<SectionServices | null>(null);
+    return { others: [...here, ...along].filter(({ id }) => id !== maker?.id), railway: tracks?.railwayAt(section.corridor, section.point) ?? null };
+  }, [tracks, section, maker?.id]);
+  const [services, setServices] = useState<SectionServices | null>(() => sectionRead(section.id));
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -960,9 +948,11 @@ function SectionPanel({ section, lines, tracks, onProject, onPointProject, onHig
   // A new stretch is a new panel (keyed), so this reads once, and again
   // to retry.
   useEffect(() => {
+    if (sectionRead(section.id)) return;
     const controller = new AbortController();
     readSectionServices(section.lines, controller.signal)
       .then((next) => {
+        sectionsRead.set(section.id, next);
         setServices(next);
         setFailed(false);
       })
@@ -970,10 +960,9 @@ function SectionPanel({ section, lines, tracks, onProject, onPointProject, onHig
         if (error.name !== "AbortError") setFailed(true);
       });
     return () => controller.abort();
-  }, [section.lines, attempt]);
+  }, [section.id, section.lines, attempt]);
 
   const [from, to] = section.ends;
-  const title = `${from.name} – ${to.name}`;
   const minutes = services ? (services.to - services.from) * 60 : 720;
   const ways = services
     ? [
@@ -992,60 +981,64 @@ function SectionPanel({ section, lines, tracks, onProject, onPointProject, onHig
   const hours = `hverdager kl. ${services?.from ?? 7}–${services?.to ?? 19}`;
 
   return (
-    <section
-      aria-label={`Strekningen ${title}`}
-      aria-busy={!services && !failed}
-      className="flex min-h-0 flex-1 flex-col"
-      data-transit-section=""
-    >
-      <PanelHeader id={`${id}-title`} title={maker?.title ?? title} wrap={Boolean(maker)} onBack={onBack} />
-      <HoverScroll rows="[data-line-service]" onLeave={() => setHovered(null)}>
-        {maker && (
-          <>
-            <MadeBy key={maker.id} project={maker} length={tracks?.lengthOf(maker.id) ?? null} onProject={onProject} />
-            <h2 className="mt-9 text-heading text-ink">Avganger</h2>
-          </>
-        )}
-        <p className={cx("text-xs text-muted", maker && "mt-0.5")}>
-          {[...(maker ? [title] : modes.map((mode) => modeNames[mode])), railway !== maker?.title && railway, hours].filter(Boolean).join(" · ")}
+    <div aria-busy={!services && !failed} data-transit-section="" {...offRows("[data-line-service]", () => setHovered(null))}>
+      {/* In a panel of its own, the title says which stretch it is. */}
+      <p className="text-xs text-muted">
+        {[...(maker ? [`${from.name} – ${to.name}`] : modes.map((mode) => modeNames[mode])), railway !== maker?.title && railway, hours].filter(Boolean).join(" · ")}
+      </p>
+      {!services && !failed && <LoadingState className="min-h-48">Henter linjene …</LoadingState>}
+      {failed && !services && <Failed retry={() => setAttempt((n) => n + 1)} />}
+      {ways && !ways.length && (
+        <EmptyState
+          level={2}
+          icon={<TrainFront size={24} />}
+          title="Ingen avganger en vanlig hverdag"
+          description="Mellom kl. 7 og 19."
+        />
+      )}
+      {ways?.map((way) => (
+        <div key={way.id} className="mt-5 first-of-type:mt-4">
+          <h3 id={`${id}-${way.id}`} className="text-item">
+            Mot {way.end.name}
+          </h3>
+          <ul aria-labelledby={`${id}-${way.id}`} className="mt-1">
+            {way.rows.map((row) => (
+              <ServiceRow
+                key={row.key}
+                service={row}
+                lines={lines}
+                minutes={minutes}
+                onHover={setHovered}
+                onOpen={lines?.has(row.line.id) ? () => onOpen({ kind: "line", id: row.line.id }) : undefined}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {services && idle.length > 0 && (
+        <p className="mt-4 text-xs text-muted">
+          Kjører ikke hverdager kl. {services.from}–{services.to}:{" "}
+          {idle.map((line) => line.code || modeNames[line.mode]).join(", ")}
         </p>
-        {!services && !failed && <LoadingState className="min-h-48">Henter linjene …</LoadingState>}
-        {failed && !services && <Failed retry={() => setAttempt((n) => n + 1)} />}
-        {ways && !ways.length && (
-          <EmptyState
-            level={2}
-            icon={<TrainFront size={24} />}
-            title="Ingen avganger en vanlig hverdag"
-            description="Mellom kl. 7 og 19."
-          />
-        )}
-        {ways?.map((way) => (
-          <div key={way.id} className="mt-5 first-of-type:mt-4">
-            <h3 id={`${id}-${way.id}`} className="text-item">
-              Mot {way.end.name}
-            </h3>
-            <ul aria-labelledby={`${id}-${way.id}`} className="mt-1">
-              {way.rows.map((row) => (
-                <ServiceRow
-                  key={row.key}
-                  service={row}
-                  lines={lines}
-                  minutes={minutes}
-                  onHover={setHovered}
-                  onOpen={lines?.has(row.line.id) ? () => onOpen({ kind: "line", id: row.line.id }) : undefined}
-                />
-              ))}
-            </ul>
-          </div>
-        ))}
-        {services && idle.length > 0 && (
-          <p className="mt-4 text-xs text-muted">
-            Kjører ikke hverdager kl. {services.from}–{services.to}:{" "}
-            {idle.map((line) => line.code || modeNames[line.mode]).join(", ")}
-          </p>
-        )}
-        <NearbyProjects title={maker ? "Flere prosjekter på strekningen" : "Prosjekter på strekningen"} projects={others} onProject={onProject} onPointProject={onPointProject} />
-      </HoverScroll>
+      )}
+      <NearbyProjects title={maker ? "Flere prosjekter på strekningen" : "Prosjekter på strekningen"} projects={others} onProject={onProject} onPointProject={onPointProject} />
+    </div>
+  );
+}
+
+/**
+ * A stretch as a panel as a station's is, its lines out on the map while
+ * it's open. Track a finished project made opens that project's page
+ * instead, what runs there a tab of it (explorer.tsx).
+ */
+function SectionPanel({ section, onBack, ...props }: PanelProps & { section: TransitSection }) {
+  const title = section.ends.map((end) => end.name).join(" – ");
+  return (
+    <section aria-label={`Strekningen ${title}`} className="flex min-h-0 flex-1 flex-col">
+      <PanelHeader title={title} onBack={onBack} />
+      <div className={cx(panelScroll, underHeader)} data-drawer-scroll>
+        <SectionTrains section={section} {...props} />
+      </div>
     </section>
   );
 }

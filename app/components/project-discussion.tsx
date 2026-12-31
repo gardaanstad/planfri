@@ -76,6 +76,7 @@ export default function ProjectDiscussion({
   updateId,
   initialCommentId,
   notice,
+  headed = Boolean(updateId),
   sort: sortProp,
   onSortChange,
   onNotify,
@@ -93,6 +94,8 @@ export default function ProjectDiscussion({
   updateId?: string;
   /** A line above the project's own discussion, pointing to comments elsewhere. */
   notice?: React.ReactNode;
+  /** Headed by their count and order, where no line over them has those: an update's always are. */
+  headed?: boolean;
   /** Set when the order is chosen elsewhere, beside the section's tabs. */
   sort?: DiscussionSort;
   onSortChange?: (sort: DiscussionSort) => void;
@@ -757,10 +760,10 @@ export default function ProjectDiscussion({
       )}
       {/* An update's comments are headed by their count and order, as the
           project's are by the tabs' line. */}
-      {scoped && thread.length > 1 && (
+      {headed && thread.length > 1 && (
         <div className="mt-3 -mb-1 flex items-center justify-between gap-3">
           <p className="text-ui text-muted tabular-nums">
-            {commentCounts(comments).get(updateId) ?? 0} kommentarer
+            {commentCounts(comments).get(updateId ?? "") ?? 0} kommentarer
           </p>
           <DiscussionSortSelect value={sort} onChange={setSort} />
         </div>
