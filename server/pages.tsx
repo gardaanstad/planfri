@@ -32,7 +32,6 @@ import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
 import { projectSnapshot } from "../app/lib/server/project-snapshot";
 import { embedded, embedList, embedListUrl } from "../app/lib/server/embed-list";
 import { encodeList, firstPartUrl, listUrl } from "../app/lib/project-wire";
-import { withProgrammes } from "../app/lib/programmes";
 import { firstProjects, opensUnfiltered } from "../app/lib/server/first-projects";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
 import { parseOpenDataFilters } from "../app/lib/open-data";
@@ -46,8 +45,6 @@ import type { EmbedProps } from "../web/pages/embed";
 import { perRequest } from "./context";
 import type { Metadata } from "./metadata";
 import { pageIsPhone, sharedHeaders } from "./shared-page";
-import { stillMarks, stillScript } from "../app/lib/server/map-still";
-import type { ListProject } from "../app/lib/data";
 import { liveUpdates } from "../app/lib/server/live";
 import { osloDay } from "../app/lib/consultations";
 
@@ -76,12 +73,6 @@ export type PageResult = {
    * sent again in the page's data to hydrate with.
    */
   structuredData?: unknown;
-  /**
-   * A script that runs as the page's head comes in, before its stylesheets
-   * (which hold up any script after them): the map's still asks for its
-   * picture there (lib/map-still.ts).
-   */
-  headScript?: string;
 };
 
 type Loader = (c: Context) => Promise<PageResult>;
@@ -329,20 +320,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       }),
     );
   }
-  // The map's own address opens on Norway, as its still shows it, unless
-  // the query says otherwise or Lesemodus puts the map away.
-  const still = !new URL(c.req.url).search && !asReader;
-  return {
-    ...page(pageMetadata({ title: siteName, path: mapPath }), {
-      structuredData: siteGraph(siteURL()),
-      // All of those the map will draw, though the page opens with a few.
-      ...(still && {
-        still: (projects: ListProject[]) =>
-          stillMarks(first ? withProgrammes(read.data.projects).filter((project) => !project.programme) : projects, phone, read.list),
-      }),
-    }),
-    ...(still && { headScript: stillScript(phone) }),
-  };
+  return page(pageMetadata({ title: siteName, path: mapPath }), { structuredData: siteGraph(siteURL()) });
 };
 
 // ---------------------------------------------------------------------------

@@ -92,8 +92,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   its modules as `modulepreload`, and after them the code it loads once it
   runs (`later` in server/production.ts: the map on the explorer and
   embeds). All the code at low priority, though the page waits for it: of
-  what's as urgent, Cloudflare sends scripts whole before pictures, and the
-  map's still and a project's photo, asked for first, came after 200 kB of
+  what's as urgent, Cloudflare sends scripts whole before pictures, and
+  a project's photo, asked for first, came after 200 kB of
   code, a second late on a phone's line. In that order, the code comes
   right behind them. `later`'s stylesheets are plain `preload`s, anonymous
   as Vite's stylesheet loader asks for them; `preinit` would hold up the

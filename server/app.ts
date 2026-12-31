@@ -151,10 +151,10 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
     const embed = path === "/embed" || path.startsWith("/embed/");
     if (embed || production)
       c.header("Content-Security-Policy", embed ? "frame-ancestors *" : "frame-ancestors 'self'");
-    // The transit layer's files and the map's still's pictures are named by
-    // their content (scripts/transit.ts, scripts/map-still.ts), the base
-    // map's own tiles by their version (scripts/basemap.ts): they never change.
-    if (path.startsWith("/transit/") || path.startsWith("/basemap/") || path.startsWith("/map-still/"))
+    // The transit layer's files are named by their content
+    // (scripts/transit.ts), the base map's own tiles by their version
+    // (scripts/basemap.ts): they never change.
+    if (path.startsWith("/transit/") || path.startsWith("/basemap/"))
       c.header("Cache-Control", "public, max-age=31536000, immutable");
   });
 

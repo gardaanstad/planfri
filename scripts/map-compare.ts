@@ -63,7 +63,7 @@ try {
         await page.goto(view.path, { timeout: 120_000 });
         await page.waitForFunction(() => document.documentElement.hasAttribute("data-hydrated"), null, { timeout: 120_000 });
         await page.waitForFunction(
-          () => document.querySelector('[data-basemap="idle"]') && !document.documentElement.hasAttribute("data-still"),
+          () => document.querySelector('[data-basemap="idle"]'),
           null,
           { timeout: 60_000 },
         );

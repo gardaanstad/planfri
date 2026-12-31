@@ -61,7 +61,7 @@ Purges go out a second after the write, and at most every 12 s, tags gathered me
 
 1. Everything may be kept, for as long as the server's headers say, and not at all without them (`bypass_by_default`). Stale copies are served while one request updates them.
 2. Pages are kept per device type. Everyone's files (below) and `/api/` are kept once.
-3. A request with the session cookie (with or without `__Secure-`), the theme, Lesemodus or the member view cookie, or one asking for `text/markdown`, goes past the cache. Except for everyone's files: `/assets/` (the baked overview included), `/basemap/`, `/transit/`, `/map-still/`, `/images/`, `/_image`, `/delingsbilde`, and `/api/projects?v=…`. Members get those from the cache too; none of them differ by cookie.
+3. A request with the session cookie (with or without `__Secure-`), the theme, Lesemodus or the member view cookie, or one asking for `text/markdown`, goes past the cache. Except for everyone's files: `/assets/` (the baked overview included), `/basemap/`, `/transit/`, `/images/`, `/_image`, `/delingsbilde`, and `/api/projects?v=…`. Members get those from the cache too; none of them differ by cookie.
 4. `planfri.no` redirects to `https://www.planfri.no` at the edge (308, path and query kept).
 
 Zone settings: Full (strict) TLS, HTTPS always, TLS 1.2 at least, HTTP/3, 0-RTT, Early Hints on; Rocket Loader and Always Online off.

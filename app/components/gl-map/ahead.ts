@@ -12,7 +12,6 @@ import { bakedBase, basemapEnabled } from "../../lib/basemap";
 import { norwayBounds } from "../../lib/data";
 import { early } from "../../lib/early";
 import { parseView, storedMapView } from "../../lib/explore-state";
-import { stillFraming } from "../../lib/map-still";
 import { mobileQuery } from "../../lib/media";
 import { worldOf } from "../../lib/mercator";
 import { glWorkerChosen, maplibreChosen } from "../../lib/renderer-choice";
@@ -22,7 +21,9 @@ import workerUrl from "./worker.ts?worker&url";
 
 /**
  * The view the map will most likely open on: the address's (`?kart=`), the
- * last one left, or Norway framed as the still frames it (lib/map-still.ts).
+ * last one left, or Norway, framed as the map frames it (`norwayView` in
+ * map-opening.ts, whose code isn't in yet, with the explorer's insets: on
+ * phones the list's sheet covers the lowest 0.58 of the window).
  */
 export function likelyCamera(): Camera {
   const width = innerWidth;
@@ -36,11 +37,14 @@ export function likelyCamera(): Camera {
   const panel = Math.round(Math.min(Math.max(width * 0.32, 452), 480));
   const [a, b] = norwayBounds.map(worldOf);
   const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
-  const { zoom, x, y } = stillFraming(box, width, height, phone, panel);
+  const [left, top, right, bottom] = [phone ? 16 : 16 + 8 + panel, 16, 16, 16 + (phone ? Math.round(height * 0.58) : 0)];
+  const fits = Math.log2(Math.max(Math.min((width - left - right) / (box[2] - box[0]), (height - top - bottom) / (box[3] - box[1])), 1e-9));
+  // On the half steps, as the map rests; within a hundredth of one, it's that one.
+  const zoom = Math.max(3, Math.min(19, Math.floor((Math.round(fits / 0.005) * 0.005) / 0.5) * 0.5));
   const scale = 2 ** zoom;
   return {
-    x: (box[0] + box[2]) / 2 + (width / 2 - x) / scale,
-    y: (box[1] + box[3]) / 2 + (height / 2 - y) / scale,
+    x: (box[0] + box[2]) / 2 + (right - left) / 2 / scale,
+    y: (box[1] + box[3]) / 2 + (bottom - top) / 2 / scale,
     zoom,
     width,
     height,

@@ -80,7 +80,7 @@ const [{ createProductionApp }, { diskCache, archiveAssets }, cdn, live, db, cha
   ]);
 
 const immutable = "public, max-age=31536000, immutable";
-// The rest of public/'s (transit, basemap, map-still) get theirs in
+// The rest of public/'s (transit, basemap) get theirs in
 // server/app.ts, with the frame-ancestors policy.
 const staticHeaders = (path: string, c: { header: (name: string, value: string) => void }) => {
   // Vite names built files by their content: they never change.

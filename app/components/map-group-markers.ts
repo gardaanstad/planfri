@@ -1,6 +1,6 @@
 /**
  * The markers the map's groups stand as: a count in a ring, or a place's
- * name with its count in one beside it (map-groups.css). One is kept while its group
+ * name with its count in one beside it (project-map.css). One is kept while its group
  * holds the same projects and carries the same name.
  */
 import type { ListProject, Point } from "../lib/data";

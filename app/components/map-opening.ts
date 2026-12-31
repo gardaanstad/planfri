@@ -9,7 +9,7 @@ export const mapLimits: Limits = { min: 3, max: mapMaxZoom, snap: 0.5 };
 /** A drawing map's: whole steps, and not out past most of Norway. */
 export const drawLimits: Limits = { min: 4, max: mapMaxZoom, snap: 1 };
 
-export const norwayBox = boxOf(norwayBounds);
+const norwayBox = boxOf(norwayBounds);
 
 type Size = { width: number; height: number };
 

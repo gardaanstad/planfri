@@ -27,10 +27,8 @@
  * Each run is a fresh context (cold HTTP cache, no localStorage) except
  * the welcome row and place hint dismissed, as in the specs.
  *
- * The map's times: `mapStill` its still's picture painted (lib/map-still.ts),
- * `mapShown` a map first in sight (that picture, or the map's first frame of
- * base tiles), `baseDrawn` that first frame, `basemap` the base map's first
- * view drawn in full (where the map takes over from its still).
+ * The map's times: `baseDrawn` its first frame of base tiles, `basemap` the
+ * base map's first view drawn in full.
  *
  * `--visit` picks which load is measured:
  *   first    (default) the first visit, as above;
@@ -302,9 +300,6 @@ async function measure(page: Page, profile: Profile, tally: Tally, navigate: () 
       projectsDrawn: p.projectsDrawn ?? 0,
       baseDrawn: p.baseDrawn ?? 0,
       basemap: p.basemap ?? 0,
-      // A map in sight: the still's picture, or else the map's first base frame.
-      mapStill: p.mapStill ?? 0,
-      mapShown: p.mapStill ? Math.min(p.mapStill, p.baseDrawn || Infinity) : (p.baseDrawn ?? 0),
       tbt: p.tbt,
       longTasks: p.longTasks,
       cls: p.cls,
@@ -457,15 +452,6 @@ async function once(profile: Profile) {
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) w.__perf.lcp = e.startTime;
     }).observe({ type: "largest-contentful-paint", buffered: true });
-    // The map's still painted (lib/map-still.ts): its picture's element timing.
-    try {
-      new PerformanceObserver((l) => {
-        for (const e of l.getEntries() as unknown as { identifier: string; renderTime: number; loadTime: number }[])
-          if (e.identifier === "map-still" && !w.__perf.mapStill) w.__perf.mapStill = e.renderTime || e.loadTime;
-      }).observe({ type: "element", buffered: true });
-    } catch {
-      // No element timing: no still measured.
-    }
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) {
         w.__perf.longTasks++;

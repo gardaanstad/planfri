@@ -73,16 +73,11 @@ export const assets: Assets = {
   modules: (page, context) =>
     urls([entry, ...keysOf(page, context)].map((key) => chunks[key].file)),
   // Not the explorer's map's code, which its module asks for as it runs,
-  // stylesheets and all (`loadMap` in explorer.tsx). From the head it went
-  // before the map's still's picture (lib/map-still.ts), which the head's
-  // script asks for after every preload there: a stylesheet's preload stays
-  // at high priority whatever it asks, and the scripts' low priority still
-  // shared the line. The picture came in after the last paint before the
-  // page hydrated, and showed only after that, a third of a second later on
-  // a desktop. There the code is in long before the page has hydrated, when
-  // the map can be made. A phone's scripts are preloaded still: its map's
-  // drawing starts as their code runs (planfri-map.tsx), before the page
-  // hydrates, which waits there for the projects' data.
+  // stylesheets and all (`loadMap` in explorer.tsx): on a desktop it's in
+  // long before the page has hydrated, when the map can be made, and asked
+  // for from the head the map came no sooner. A phone's scripts are preloaded
+  // still: its map's drawing starts as their code runs (planfri-map.tsx),
+  // before the page hydrates, which waits there for the projects' data.
   later: (page, context) => {
     const now = keysOf(page, context);
     const keys = [...laterKeys(page)].filter((key) => !now.has(key));

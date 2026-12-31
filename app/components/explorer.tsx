@@ -232,7 +232,6 @@ import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
 import { useTrail, type From } from "./use-trail";
 import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
-import MapStill from "./map-still";
 import {
   EdgeBlur,
   edgeReach,
@@ -975,7 +974,6 @@ function MapLoading() {
     // On phones its words stand above the list's sheet, where they're seen.
     <div
       className="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted max-md:pb-[45dvh]"
-      // Not over the map's still (map-still.css).
       data-map-loading=""
     >
       <MapIcon size={24} />
@@ -1020,7 +1018,6 @@ export default memo(function Explorer({
   initialSearch = "",
   mobileHint = false,
   initialReading = false,
-  still,
 }: {
   initialProjectId?: string;
   initialProfile?: string;
@@ -1034,11 +1031,6 @@ export default memo(function Explorer({
   mobileHint?: boolean;
   /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
   initialReading?: boolean;
-  /**
-   * On the server: the projects' marks for the map's still, as the map will
-   * draw them (server/map-still.ts). Never in the browser.
-   */
-  still?: (projects: ListProject[]) => string;
 }) {
   usePreloadPanels();
   const isMobile = useMediaQuery(mobileQuery, mobileHint);
@@ -2046,17 +2038,6 @@ export default memo(function Explorer({
       withMap((api) => api.fit([places.reduce((a, b) => (away(b) < away(a) ? b : a))], { bottom: isMobile ? middleMapInset() : undefined, maxZoom: 17.5 }));
     };
   });
-  // The map opens on Norway, as its still shows it (lib/map-still.ts): the
-  // map's own address, with nothing in its query and the map in sight.
-  const [stillFirst] = useState(
-    () =>
-      !initialProjectId &&
-      !initialProfile &&
-      !initialEntry &&
-      !initialPanel &&
-      !initialSearch &&
-      !initialReading,
-  );
 
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
@@ -5957,11 +5938,6 @@ export default memo(function Explorer({
                   } as CSSProperties)
             }
           >
-            {/* The map's still, under it until it has drawn its first
-                view of Norway: only where it opens on that view. */}
-            {stillFirst && (
-              <MapStill marks={still ? still(shownMapProjects) : undefined} />
-            )}
             {/* Desktop: a project being drawn takes the map beside the
                 sidebar. */}
             {/* Where the editor draws a project (see `useDrawSurface`). */}

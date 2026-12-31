@@ -228,7 +228,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
   const body = stream.pipeThrough(beforeTail(new TextEncoder().encode(scripts)));
   const [now, after] = [Object.values(external ?? {}), later.fetches ?? []];
-  const head = [now.length + after.length > 0 && earlyScript(now, after), result.headScript].filter(Boolean).map((script) => `<script>${script}</script>`).join("");
+  const head = now.length + after.length > 0 ? `<script>${earlyScript(now, after)}</script>` : "";
   return new Response(head ? body.pipeThrough(afterViewport(new TextEncoder().encode(head))) : body, {
     status: result.status ?? 200,
     headers: pageHeaders(result),

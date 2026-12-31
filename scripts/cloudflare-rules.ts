@@ -38,7 +38,6 @@ export const everyonesPrefixes = [
   "/assets/",
   "/basemap/",
   "/transit/",
-  "/map-still/",
   "/images/",
   "/_image",
   "/delingsbilde",

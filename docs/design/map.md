@@ -174,9 +174,10 @@ part of town shares it with its station, and a street's again only 300px on.
 Borders are drawn on land only: a country's a line down a soft band, a
 county's dashed.
 
-After changing any of this, bake (`bun scripts/bake.ts`) to see it, and draw
-the still again (`bun scripts/map-still.ts`, some ten minutes; leave the
-app's code alone meanwhile, as the dev server reloads the page it draws).
+After changing any of this, bake (`bun scripts/bake.ts`) to see it.
+
+While the map comes up, nothing stands in for it: no picture of Norway drawn
+ahead of time. What's seen is the map itself, as soon as it can draw.
 
 The base map's names and plates come and go one by one, fading over 200ms
 (at once where motion is reduced), never all together: zoomed past a step,

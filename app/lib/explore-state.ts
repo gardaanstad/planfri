@@ -105,8 +105,8 @@ export function exploreSearch(state: ExploreState, street: [name: string, value:
   return search ? `?${search}` : "";
 }
 
-/** Where the map was last left (also read by the still's head script, `lib/map-still.ts`). */
-export const mapViewKey = "planfri-map-view";
+/** Where the map was last left. */
+const mapViewKey = "planfri-map-view";
 
 /** The last map position in this browser, for visits without one in the URL. */
 export function storedMapView() {

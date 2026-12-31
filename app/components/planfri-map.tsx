@@ -11,14 +11,12 @@
  * (project-map.tsx) for what it doesn't draw.
  */
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
-import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
 import { afterPaint } from "../lib/after-paint";
 import { cx } from "../lib/cn";
 import type { ListProject } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
-import { endStill } from "../lib/map-still";
 import { mapRested } from "../lib/page-data";
 import { bakedBase, basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
 import { forgoWorker, glWorkerChosen, maplibreChosen } from "../lib/renderer-choice";
@@ -44,7 +42,6 @@ import { rootState } from "./root-state";
 import { ScaleBar } from "./scale-bar";
 import type { StreetPointer } from "./street-view-layer";
 import type { TransitPointer } from "./transit-pointer";
-import { underStill } from "./under-still";
 import type { EngineProps } from "./map-api";
 
 type Props = EngineProps & {
@@ -124,7 +121,6 @@ export default function PlanfriMap(props: Props) {
   useLayoutEffect(() => {
     states.current.standby(standby);
   }, [standby]);
-  const still = useRef<ReturnType<typeof underStill> | null>(null);
   // What draws the projects; under them, OpenStreetMap's candidates while
   // there are any, and the transit layer while it's on.
   const sink = useRef<GlProjectSink | null>(null);
@@ -153,7 +149,6 @@ export default function PlanfriMap(props: Props) {
             return [...worldOf([lat, lng]), -half, -half, half, half];
           }),
         );
-        still.current?.groupsUp();
       },
       gone() {
         sink.current = null;
@@ -196,8 +191,6 @@ export default function PlanfriMap(props: Props) {
     });
     // What each frame drew, for scripts/perf.ts; only in a browser run by automation.
     if (navigator.webdriver) Object.assign(element, { glMapForTests: map });
-    if (drawing) endStill(false, true);
-    const under = (still.current = underStill(map.surface));
     // Whether the base map has drawn everything for the view; for tests.
     states.current.attach(element.parentElement);
     const busy = () => states.current.set("data-basemap", "loading");
@@ -206,7 +199,6 @@ export default function PlanfriMap(props: Props) {
     map.on("idle", () => {
       states.current.set("data-basemap", "idle");
       mapRested();
-      under.drawn();
       latest.current.onIdle?.();
     });
     let up = false;
@@ -228,7 +220,6 @@ export default function PlanfriMap(props: Props) {
         if (!document.hidden) return makeAgain();
         return document.addEventListener("visibilitychange", makeAgain, { once: true });
       }
-      endStill(false, true);
       latest.current.onFail?.();
     });
     map.on("load", () => {
@@ -252,8 +243,6 @@ export default function PlanfriMap(props: Props) {
     return () => {
       document.removeEventListener("visibilitychange", makeAgain);
       engine.remove();
-      under.remove();
-      if (!again) endStill(false, true);
       setMap(null);
       map.remove();
     };

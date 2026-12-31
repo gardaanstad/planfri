@@ -47,6 +47,8 @@ export type Drawn = { complete: boolean; tiles: number; covered: number; dots: n
 
 /** The ground with no base map (the specs' builds), in each tone: near the overview's land. */
 const plainGround: Record<Tone, number[]> = { light: [0.949, 0.949, 0.937, 1], dark: [0.067, 0.071, 0.071, 1] };
+/** Until the first frame: the page's own ground under the map (`surface-muted` in globals.css), so that nothing shows but that. */
+const waitingGround: Record<Tone, number[]> = { light: [0.945, 0.953, 0.941], dark: [0.086, 0.102, 0.094] };
 /** OpenStreetMap's own ground. */
 const rasterGround = [0.95, 0.94, 0.91, 1];
 
@@ -220,6 +222,8 @@ export class GlRenderer {
         const height = Math.max(1, Math.round(camera.height * dpr));
         if (this.canvas.width !== width) this.canvas.width = width;
         if (this.canvas.height !== height) this.canvas.height = height;
+        // An opaque canvas is black until it's drawn on.
+        if (!this.layers) this.clear(waitingGround[this.tone]);
         this.camera = camera;
         this.heading = null;
         return;

@@ -8,13 +8,11 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
-import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
 import { Building2, X } from "lucide-react";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
-import { endStill } from "../lib/map-still";
 import { iconButton } from "../lib/ui";
 import { rootState } from "./root-state";
 import { palettes } from "./map-palette";
@@ -53,7 +51,6 @@ import { ScaleBar } from "./scale-bar";
 import { lazyPart } from "./lazy-part";
 import type { StreetPointer } from "./street-view-layer";
 import type { TransitPointer } from "./transit-pointer";
-import { underStill } from "./under-still";
 
 /** Streets drawn to scale, over the base map's shapes and under its labels: loaded with the first to show. */
 const MapStreets = lazyPart(() => import("./map-streets")).component((part) => part.MapStreets);
@@ -117,7 +114,6 @@ export default function ProjectMap(props: EngineProps) {
   useLayoutEffect(() => {
     states.current.standby(standby);
   }, [standby]);
-  const still = useRef<ReturnType<typeof underStill> | null>(null);
   // What draws the projects, holding their sources' data for a style set
   // afresh; the candidates, and their data as last given to the map, which
   // the style carries likewise; and the transit layer.
@@ -193,7 +189,6 @@ export default function ProjectMap(props: EngineProps) {
       onMarks(marks) {
         marksRef.current = marks;
         labelMarks.current?.();
-        still.current?.groupsUp();
       },
     };
   });
@@ -245,7 +240,6 @@ export default function ProjectMap(props: EngineProps) {
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });
     if (!map) {
-      endStill(false, true);
       setBlocked(true);
       latest.current.onFail?.();
       return;
@@ -258,7 +252,6 @@ export default function ProjectMap(props: EngineProps) {
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     const canvas = map.getCanvas();
-    // What the map's still waits on (map-still.css).
     canvas.setAttribute("data-map-canvas", "");
     watchRemoval(map);
     // The programs the map will draw with, compiled while the page is idle
@@ -274,8 +267,6 @@ export default function ProjectMap(props: EngineProps) {
     // Its sources are there once the style is read, before anything has
     // drawn: the projects go in then, so the first frame draws them.
     map.once("style.load", () => setStyled(true));
-    if (drawing || opened.frame) endStill(false, true);
-    const under = (still.current = underStill(surface));
     map.on("styleimagemissing", ({ id }: { id: string }) => {
       if (!addBaseImage(map, id) && !kitRef.current?.addTransitImage(map, id)) addRoadSign(map, id);
     });
@@ -373,14 +364,12 @@ export default function ProjectMap(props: EngineProps) {
     return () => {
       pointer.remove();
       engine.remove();
-      under.remove();
       element.removeEventListener("dblclick", gesture);
       element.removeEventListener("touchstart", pinch);
       element.removeEventListener("touchmove", pinchMove);
       element.removeEventListener("wheel", wheel);
       element.removeEventListener("keydown", key);
       restyle.current = () => {};
-      endStill(false, true);
       setMap(null);
       setStyled(false);
       stopWarming?.();
@@ -398,7 +387,6 @@ export default function ProjectMap(props: EngineProps) {
     styleInputs.current.layer = layer;
     if (!basemapEnabled()) {
       idle(true);
-      endStill(false, true);
       // Drawn whenever the map is still: there's nothing else to wait for.
       const rest = () => latest.current.onIdle?.();
       map.on("idle", rest);
@@ -433,13 +421,11 @@ export default function ProjectMap(props: EngineProps) {
     const rest = () => {
       if (!received) return;
       idle(true);
-      still.current?.drawn();
       latest.current.onIdle?.();
     };
     const error = () => {
       if (++failures <= 4) return;
       failed();
-      endStill(false, true);
     };
     // Only after failures, so loading tiles doesn't touch React state.
     const data = () => {
@@ -647,7 +633,6 @@ export default function ProjectMap(props: EngineProps) {
           className="pointer-events-none absolute inset-0 z-700 flex flex-col items-center justify-center gap-3.75 bg-surface-muted text-xs text-ink"
           role="status"
           aria-live="polite"
-          // Not over the map's still (map-still.css).
           data-map-loading=""
         >
           <Building2

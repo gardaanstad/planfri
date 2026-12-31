@@ -13,7 +13,6 @@ import { DayContext } from "../../app/components/relative-time";
 import dynamic from "next/dynamic";
 import { decodeList, type WireList } from "../../app/lib/project-wire";
 import type { CommunityData } from "../../app/lib/community";
-import type { ListProject } from "../../app/lib/data";
 import type { ProjectsToCome } from "../../app/lib/projects-to-come";
 
 // Few pages aren't there.
@@ -54,12 +53,6 @@ export type ExploreProps = {
   live?: boolean;
   routeProject?: string;
   notFound?: boolean;
-  /**
-   * The marks on the map's still, drawn from the projects the map gets
-   * (server/map-still.ts): on the server alone, a function, which the
-   * page's data (JSON) leaves out.
-   */
-  still?: (projects: ListProject[]) => string;
 };
 
 export default function ExplorePage(props: ExploreProps) {
@@ -83,7 +76,6 @@ export default function ExplorePage(props: ExploreProps) {
             reading={props.reading}
             routeProject={props.routeProject}
             notFound={props.notFound}
-            still={props.still}
           />
         </DayContext>
         {props.notFound && <NotFound />}
