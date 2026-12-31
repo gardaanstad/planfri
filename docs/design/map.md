@@ -182,10 +182,12 @@ onto whole pixels as it stops.
 
 ## The time rail
 
-Every year from the first railway (1854) to the last planned project, along
-the map's foot: a `mapTile` 54px tall and at most 640px wide, centred in what
-the sidebar leaves in sight, 16px up. On phones, where there's no room for
-it, "Tidsreise" among the map's controls brings it up over the map's top.
+Every year from the first railway (1854) to the last planned project. It's
+off at first: "Tidsreise", a mode among the map's controls, brings it up at
+today, and that or its ✕ puts it away, the map back at today. The browser
+keeps it; a link with a year opens with it. It lies along the map's foot, a
+`mapTile` 54px tall and at most 640px wide, centred in what the sidebar leaves
+in sight, 16px up; on phones over the map's top.
 
 From the left: play (from today or the end, the whole of it: 0.1s a year
 before the last thirty, 0.7s after), the year in `text-item` ("I dag" at this

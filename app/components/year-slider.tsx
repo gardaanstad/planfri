@@ -226,7 +226,7 @@ export default function YearSlider({
         <button
           type="button"
           className={cx(
-            "absolute top-[29px] flex h-4 -translate-x-1/2 items-center rounded-sm px-1 text-2xs leading-3 font-medium text-ink",
+            "absolute top-[29px] flex h-4 -translate-x-1/2 items-center rounded-sm px-1 text-2xs leading-3 font-medium whitespace-nowrap text-ink",
             // A finger's reach, down past the tile's edge; the knob's own is over it.
             "after:absolute after:-inset-x-1.5 after:-top-0.5 after:-bottom-2.5",
             away ? "hover:bg-ink/[0.05]" : "cursor-default",

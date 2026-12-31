@@ -2044,9 +2044,17 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const now = new Date().getFullYear();
     const year = () => new URL(page.url()).searchParams.get("ar");
     await page.goto(oslo);
-    // Its rail lies along the map's foot, not a mode with a button of its own.
-    await expect(page.getByRole("button", { name: "Tidsreise", exact: true })).toHaveCount(0);
-    await expect(page.locator("[data-time-rail] [data-time-travel-bar]")).toBeVisible();
+    // Off at first; its button brings the rail up along the map's foot, and puts it away.
+    const mode = page.getByRole("button", { name: "Tidsreise", exact: true });
+    const rail = page.locator("[data-time-rail] [data-time-travel-bar]");
+    await expect(mode).toHaveAttribute("aria-pressed", "false");
+    await expect(rail).toHaveCount(0);
+    await mode.click();
+    await expect(rail).toBeVisible();
+    await mode.click();
+    await expect(rail).toHaveCount(0);
+    await mode.click();
+    await expect(mode).toHaveAttribute("aria-pressed", "true");
     const transit = page.getByRole("button", { name: "Kollektivtransport", exact: true });
     const bar = page.getByRole("group", { name: "Tidsreise" });
     const slider = bar.getByRole("slider", { name: "År" });
@@ -2108,13 +2116,16 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect.poll(year).toBeNull();
     await expect(quay).toContainText("Planlegges");
 
-    // So does bringing the network forward: another year has no timetable.
+    // Bringing the network forward puts the rail away, and the map back at today: another year has no timetable.
     await slider.focus();
     await page.keyboard.press("End");
     await expect(page.locator("[data-year-count]")).toHaveCount(1);
     await transit.click();
     await expect(transit).toHaveAttribute("aria-pressed", "true");
-    await expect(bar.locator("[data-year]")).toHaveText("I dag");
+    await expect(rail).toHaveCount(0);
+    await expect(mode).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("[data-year-count]")).toHaveCount(0);
+    await expect.poll(year).toBeNull();
   });
 
   test("Tidsreise's bar stands over the phone's map, the list's drawer as it always is", async ({

@@ -11,9 +11,9 @@ import { doneByYear, firstYear, projectsInYear, yearRange } from "../lib/time-tr
 
 /**
  * Tidsreise: the map and the list as they stood, or will stand, in a year.
- * It's always there, at this year, until another is picked (`on`), and a
- * link with a year (`ar`) opens on it. Where the map has no room for its
- * rail (phones), a button brings it up (`open`), kept in the browser.
+ * Off at first: a button among the map's controls brings its rail up
+ * (`open`, kept in the browser), at this year until another is picked
+ * (`on`). A link with a year (`ar`) opens on it.
  */
 export function useTimeTravel({
   projects,

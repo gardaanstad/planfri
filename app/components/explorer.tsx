@@ -1514,7 +1514,7 @@ export default memo(function Explorer({
   );
 
   const timeTravelBar = (
-    <TimeTravelBar slider={timeTravel.slider} onClose={isMobile ? timeTravel.toggle : undefined} className={isMobile ? "animate-backdrop-in" : undefined} />
+    <TimeTravelBar slider={timeTravel.slider} onClose={timeTravel.toggle} phone={isMobile} className="animate-backdrop-in" />
   );
 
   // Kartlag's switches beside its base maps: the projects. Each mode has
@@ -1536,8 +1536,7 @@ export default memo(function Explorer({
   const mapModes = useMemo(() => {
     type Mode = { label: string; icon: ReactNode; on: boolean; toggle: () => void };
     const modes: Mode[] = [
-      // On desktop its rail is always there.
-      ...(isMobile ? [{ label: "Tidsreise", icon: <CalendarClock size={20} aria-hidden="true" />, on: timeTravel.open, toggle: timeTravel.toggle }] : []),
+      { label: "Tidsreise", icon: <CalendarClock size={20} aria-hidden="true" />, on: timeTravel.open, toggle: timeTravel.toggle },
       { label: "Kollektivtransport", icon: <TramFront size={20} aria-hidden="true" />, on: transit.on, toggle: toggleTransit },
       ...(osm.allowed
         ? [{ label: "Nye veier og baner", icon: <Construction size={20} aria-hidden="true" />, on: osm.on, toggle: osm.toggle }]
@@ -1552,7 +1551,7 @@ export default memo(function Explorer({
         mode.toggle();
       },
     }));
-  }, [isMobile, timeTravel.open, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
+  }, [timeTravel.open, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
 
   // Over them, close in: planned streets, or today's. With none in sight, a
   // press says so and offers the way to the nearest.
@@ -5560,10 +5559,11 @@ export default memo(function Explorer({
               }}
             />
             )}
-            {!isMobile && !osm.on && (
-              // Along the map's foot, in the middle of what's in sight: the time rail.
-              <div className="@container pointer-events-none absolute right-0 bottom-4 z-[640] flex justify-center px-20" style={{ left: liveLayers.length > 0 || sidebarMode !== "collapsed" ? sidebarCoverCss() : 0 }} data-time-rail="">
-                {timeTravelBar}
+            {!isMobile && timeTravel.open && !osm.on && (
+              // Along the map's foot, in the middle of what's in sight: the
+              // time rail. Where that's narrow, only clear of the controls.
+              <div className="@container pointer-events-none absolute right-0 bottom-4 z-[640]" style={{ left: liveLayers.length > 0 || sidebarMode !== "collapsed" ? sidebarCoverCss() : 0 }} data-time-rail="">
+                <div className="flex justify-center px-20 @max-[540px]:pl-3">{timeTravelBar}</div>
               </div>
             )}
             {!isMobile &&

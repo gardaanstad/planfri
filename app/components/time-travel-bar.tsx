@@ -2,7 +2,7 @@
 import { type ComponentProps, useMemo } from "react";
 import { X } from "lucide-react";
 import { cx } from "../lib/cn";
-import { cellRing, mapTile, phoneBar, phoneCellWash, tileCell } from "../lib/ui";
+import { cellRing, cellWash, mapTile, phoneBar, phoneCellWash, tileCell } from "../lib/ui";
 import type { TransitHistory } from "../lib/transit";
 import { useRailwayHistory } from "./use-railway-history";
 import YearSlider from "./year-slider";
@@ -17,17 +17,19 @@ function trackYears(history: TransitHistory | null): ReadonlyMap<number, number>
 }
 
 /**
- * The time rail in its tile: along the map's foot on desktop, always there;
- * on phones over the map's top, brought up by its button and put away by its
- * ✕ (`onClose`).
+ * The time rail in its tile, along the map's foot on desktop and over its
+ * top on phones: brought up by its button among the map's controls, put away
+ * by that or its ✕ (`onClose`).
  */
 export function TimeTravelBar({
   slider,
   onClose,
+  phone = false,
   className,
 }: {
   slider: Omit<ComponentProps<typeof YearSlider>, "track">;
-  onClose?: () => void;
+  onClose: () => void;
+  phone?: boolean;
   className?: string;
 }) {
   const history = useRailwayHistory();
@@ -36,7 +38,7 @@ export function TimeTravelBar({
     <div
       data-time-travel-bar=""
       className={cx(
-        onClose ? cx(phoneBar, "pr-[3px] pl-3") : cx(mapTile, "pointer-events-auto h-[54px] max-w-[640px] pr-3.5 pl-3.5 @max-[380px]:hidden"),
+        phone ? cx(phoneBar, "pr-[3px] pl-3") : cx(mapTile, "pointer-events-auto h-[54px] max-w-[640px] pr-2 pl-3.5"),
         "flex w-full items-stretch",
         className,
       )}
@@ -46,16 +48,12 @@ export function TimeTravelBar({
           <YearSlider {...slider} track={track} />
         </div>
       </div>
-      {onClose && (
-        <>
-          <span className="mr-0.5 ml-1 h-5 w-px shrink-0 self-center bg-border" aria-hidden="true" />
-          <button type="button" className={cx(tileCell, cellRing, "h-auto w-9")} aria-label="Slå av tidsreise" data-tooltip="Slå av tidsreise" onClick={onClose}>
-            <span className={phoneCellWash}>
-              <X size={18} aria-hidden="true" />
-            </span>
-          </button>
-        </>
-      )}
+      <span className={cx("h-5 w-px shrink-0 self-center bg-border", phone ? "mr-0.5 ml-1" : "mr-1.5 ml-2")} aria-hidden="true" />
+      <button type="button" className={cx(tileCell, cellRing, "h-auto w-9")} aria-label="Slå av tidsreise" data-tooltip="Slå av tidsreise" onClick={onClose}>
+        <span className={phone ? phoneCellWash : cellWash}>
+          <X size={18} aria-hidden="true" />
+        </span>
+      </button>
     </div>
   );
 }
