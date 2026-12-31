@@ -31,8 +31,11 @@ const line = (id: string, category: Category, status: Status, year: number): Pro
   updates: [],
   ...phased({ status, year: `${year}`, phaseDates: { construction: `${Math.min(year - 2, now - 1)}` }, skippedPhases: ["proposed", "planned"] }),
 });
-const drawsOf = (project: ListProject, shape: Partial<ShapeState> = {}) =>
+const allOf = (project: ListProject, shape: Partial<ShapeState> = {}) =>
   strokesOf({ drawn: drawnOf(project), shape: { ...hiddenShape, tier: Tier.Base, ...shape }, dot: hiddenDot, appear: 1 }, ink);
+/** Closer in, as what it is. */
+const drawsOf = (project: ListProject, shape: Partial<ShapeState> = {}) =>
+  allOf(project, shape).filter(({ layer }) => !layer.endsWith("-far"));
 const layersOf = (project: ListProject, shape: Partial<ShapeState> = {}) => drawsOf(project, shape).map(({ layer }) => layer);
 
 test("a finished road is the map's own, and all that's the project's is its outline, hollow", () => {
@@ -48,6 +51,18 @@ test("a finished road is the map's own, and all that's the project's is its outl
   expect(layersOf(line("new", "Vei", "completed", now))).toEqual(["p-decided-outline"]);
   // Open or under the pointer, it fills with its status.
   expect(layersOf(line("old", "Vei", "completed", now - 6), { tier: Tier.Top, emphasized: true })).toEqual(["p-up-lit", "p-up-outline"]);
+});
+
+test("far out every line is one stretch of its colour, and what it is comes as that goes", () => {
+  for (const [category, status] of [["Vei", "construction"], ["Jernbane", "construction"], ["Vei", "completed"], ["Jernbane", "proposed"]] as const) {
+    const all = allOf(line("somewhere", category, status, now + (status === "completed" ? 0 : 3)));
+    const far = all.filter(({ layer }) => layer.endsWith("-far"));
+    expect(far).toHaveLength(1);
+    expect(far[0].draw.color).toEqual(rgbaOf(statuses[status].color));
+    for (const { layer, draw } of all) if (layer !== far[0].layer) expect(draw.since).toBeDefined();
+  }
+  // Long done, it's the map's own from far off too.
+  expect(allOf(line("old", "Vei", "completed", now - 6))).toEqual([]);
 });
 
 test("a street done up is outlined, a new road is drawn whole in its status's colour", () => {

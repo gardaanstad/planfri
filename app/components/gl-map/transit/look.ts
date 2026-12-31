@@ -80,6 +80,8 @@ export const restPaint: Record<TransitTone, Record<TransitMode, string>> = {
   light: { rail: "#5a6368", metro: "#7d8487", tram: "#a0a4a3", ferry: "#9dbac6", cable: "#969b9b" },
   dark: { rail: "#8e9793", metro: "#717976", tram: "#5a615e", ferry: "#3d5866", cable: "#5a615e" },
 };
+/** How strong the network at rest is today, by the zoom: far out its railways are as quiet as the main roads, for the projects to be what stands out. */
+export const restStrength: TransitLadder = [[7.5, 0.45], [10.5, 1]];
 /** A line just opened in the year shown: Ferdigstilt's green, for as many years as a finished project is news (time-travel.ts). */
 export const freshPaint: Record<TransitTone, string> = { light: "#3f8f6f", dark: "#58ad8b" };
 export const freshYears = 2;

@@ -50,9 +50,14 @@ picture, not layers to choose between. Hold every addition to these:
   corners.
 - **An area is tinted**, what's there showing through, with a hairline to its
   shape as the map's buildings have.
-- **A dot is a plain disc** on a thin rim of the map's ground. It's 62% of its
-  size at zoom 10.5 and whole from 14 (`gl-map/sizes.ts`), as a city's
-  dots lie close before that.
+- **A dot is a plain disc** on a thin rim of the map's ground. It's 40% of its
+  size over the whole country, 62% at zoom 10.5 and whole from 14
+  (`gl-map/sizes.ts`), as a city's dots lie close before that.
+- **Far out, a line is one plain stretch of its colour**, where it runs, up to
+  zoom 9 (`farUntil`): Under bygging 3px, Planlegges 2.2, Ferdigstilt 2, a
+  proposal 1.3 and broken. However short, it's never a dot nor in a group.
+  What it is, a road or a track, on what's there or on new ground, comes in
+  between zoom 9 and 9.5, so the map never rests halfway.
 - **In the map, not on it**: over the roads, the streets and the network,
   under every name.
 - **Open or under the pointer** a line is wider or its outline a third firmer,
@@ -81,9 +86,16 @@ a boundary: a hairline in its status colour with a soft band inside it,
 no fill and no dashes, beneath every other project so those inside it
 still take the click. Anywhere inside the boundary hovers and opens it.
 
-**A group** is its place's name, written as the base map writes a city's, and
-its count in a ring of the ink at 45%, one tone whatever is in it, 26, 30 or 34px
-wide by how many. No pill, no shadow.
+**A group** is a place's name, written as the base map writes a town's
+(13.5px semibold), and how many projects it holds, in the same ink at 12px on
+a small grey plate of its own (`--group-plate`, 5px corners): roads and tracks
+run right up to it, and a halo doesn't keep so small a figure clear of them. No
+ring, no border, no shadow. Only dots and areas are grouped, and only by a
+place; those in none stay dots. The groups follow the map as it zooms,
+halfway from one step to the next (`map-project-layer.ts`): a place keeps its
+label and has its count changed, one coming or going fades over 140ms. Every
+step's groups are worked out while the page is idle, so a step costs the
+zoom next to nothing; keep it so.
 
 **The legend** (Tegnforklaring) is a table: the statuses down the side, Bane,
 Vei, Område and Punkt across, each cell drawn as on the map; under it the
@@ -166,9 +178,11 @@ the map's go while it's on. The letters are made from the font by
 `scripts/letters.ts`; one they lack (a Cyrillic name with no other) is in
 Noto Sans.
 
-**Names keep clear of the projects**: of dots, groups and lines alike. One in
-the way moves to another side of its place or goes; only a city's or a town's
-stays, under the line, if no side is clear. A name is written once where a
+**Names keep clear of the projects**: of groups at every zoom, of dots and
+lines from zoom 9.5; farther out names lie over those, on their places. One in
+the way moves just past its place (0.75em), to another side of it, or goes; only a
+city's or a town's stays, under the line, if no side is clear. It keeps the side
+it's on for as long as that's clear, so no name hops about as the map zooms. A name is written once where a
 part of town shares it with its station, and a street's again only 300px on.
 
 Borders are drawn on land only: a country's a line down a soft band, a
@@ -222,7 +236,8 @@ lines are named, with when they opened, but don't open. The years come from
 (`restPaint`): each corridor one line, thinner than any project's, the
 trains' firmest, then the metro's, then the trams'. The railways are there
 from the whole country, stations, the metro and the trams as the map comes
-closer: small rings on their lines, three quarters of a zoom later than when
+closer (far out they're 45% as strong, no more than the main roads, for the
+projects to stand out; whole from zoom 10.5): small rings on their lines, three quarters of a zoom later than when
 it's brought forward. The base map names the stations among its other places,
 and keeps its road plates. No badges, no vehicles, no boats (the base map has
 their routes). Close in, over the streets, it thins out, and a tram's line

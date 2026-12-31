@@ -3936,7 +3936,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect.poll(focusOutline).toBe("solid");
   });
 
-  test("zoomed out, an alignment becomes a dot that still opens it", async ({
+  test("however far out, an alignment is a line that opens it, never a dot", async ({
     page,
   }) => {
     const line = page.locator('[data-project-id="rogfast"]');
@@ -3944,10 +3944,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto("/?kart=59.1200,5.5000,8");
     await expect(line).toBeVisible();
     await expect(dot).toHaveCount(0);
-    await page.goto("/?kart=59.1200,5.5000,7.5");
-    await expect(dot).toBeVisible();
-    await expect(line).toBeHidden();
-    // The map takes the pointer: its stand-in only says where the dot is.
+    await page.goto("/?kart=59.1200,5.5000,6");
+    await expect(line).toBeVisible();
+    await expect(dot).toHaveCount(0);
+    // The map takes the pointer: its stand-in only says where the line is.
     await hoverOnMap(page, "rogfast");
     await expect(page.locator(".project-tooltip")).toContainText("E39 Rogfast");
     await pressOnMap(page, "rogfast");
@@ -3966,7 +3966,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto("/?kart=59.9100,10.7500,11");
     await expect(dot("bispevika-sor")).toBeVisible();
     await expect(shape("bispevika-sor")).toBeHidden();
-    await expect(dot("akerselva")).toBeVisible();
+    // A line is itself, however short.
+    await expect(shape("akerselva")).toBeVisible();
     await expect(shape("fornebubanen")).toBeVisible();
     await dot("bispevika-sor").focus();
     await page.keyboard.press("Enter");

@@ -29,6 +29,7 @@ import {
 } from "./map-projects";
 import { element, nameAnd } from "./map-dom";
 import { type GroupMarker, groupMarkers, markAt } from "./map-group-markers";
+import { underNames } from "./gl-map/sizes";
 import { clusterZoom, type Group, groupsAt, pillHeight } from "./map-groups";
 import {
   areaInSight,
@@ -91,6 +92,8 @@ const standsBy = { shape: "data-project-id", dot: "data-project-dot" } as const;
  * state as it changes.
  */
 export type ProjectSink = {
+  /** It draws an alignment as itself however far out, with none in a group or as a dot. */
+  linesFar?: boolean;
   setDrawn: (list: readonly Drawn[]) => void;
   /** A shape's state; only projects with a shape (`kind`) have one. */
   shape: (id: string, state: ShapeState) => void;
@@ -160,9 +163,13 @@ export function createProjectLayer(
   let highlightedId = options.highlighted;
   let laidOut: LaidOut = options.laidOut;
   let absorbed: ReadonlySet<string> = options.absorbed;
+  /** Whether a zoom step is one where the projects have their far look. */
+  const isFar = (zoom: number | null) => sink.linesFar === true && zoom !== null && underNames(zoom);
   /** A line the network has, with none of its own for now. */
   const inNetwork = (id: string) => {
     const { project, toCome } = entries.get(id)?.drawn ?? {};
+    // Far out it's a stretch of its own colour over the network's.
+    if (isFar(groupedAt)) return false;
     if (project?.status !== "completed" || toCome || !absorbed.has(id) || id === focusedId) return false;
     // Open, the network draws its track whole; brought out for a moment, or as one of a programme's, it has a line of its own.
     return id === selectedId || (!group.has(id) && id !== highlightedId && id !== pointedId);
@@ -205,13 +212,16 @@ export function createProjectLayer(
   // Whether the projects have been placed once: the dots placed first, as
   // the map comes up, show at once rather than fading in.
   let placed = false;
+  /** Being grouped as the map zooms. */
+  let regrouping = false;
   const setDot = (entry: Entry, next: DotState, force = false) => {
     if ((!force && same(entry.dotState, next)) || !sink.alive()) return;
     const appears = entry.dotState.tier === Tier.Hidden && next.tier !== Tier.Hidden;
     entry.dotState = next;
     const { id } = entry.drawn.project;
     sink.dot(id, next);
-    if (appears && placed && !force && !reducedMotion()) {
+    // As the map zooms, at once: a fade has every project's draws told anew each frame.
+    if (appears && placed && !regrouping && !force && !reducedMotion()) {
       appearing.set(id, performance.now());
       sink.appear(id, 0);
       appearFrame ||= requestAnimationFrame(fadeIn);
@@ -406,13 +416,22 @@ export function createProjectLayer(
     if (!groups) groupings.set(zoom, (groups = groupsFor(zoom)));
     return groups;
   };
+  let ahead = 0;
+  /** Every step's groups are worked out ahead, one an idle moment, the nearest first: crossing one as the map zooms is no wait. */
   const groupAhead = () => {
-    if (typeof requestIdleCallback !== "function") return;
-    for (const next of [stepAt() - step(), stepAt() + step()])
-      if (!groupings.has(next))
-        requestIdleCallback(() => {
-          if (map.alive()) groupsOn(next);
-        });
+    if (ahead || !idle) return;
+    const { min } = map.limits();
+    const now = stepAt();
+    const next = Array.from({ length: Math.ceil((clusterZoom - min) / step()) }, (_, i) => min + i * step())
+      .filter((zoom) => !groupings.has(zoom))
+      .sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+    if (next === undefined) return;
+    ahead = requestIdleCallback(() => {
+      ahead = 0;
+      if (!map.alive()) return;
+      groupsOn(next).forEach(listOf);
+      groupAhead();
+    });
   };
   /** The groups on a zoom step, as the map would draw them there. */
   const groupsFor = (zoom: number): Group[] => {
@@ -422,66 +441,60 @@ export function createProjectLayer(
     const open = selectedId ? entries.get(selectedId)?.drawn.project : undefined;
     const keepClear = open && open.geometry.length > 1 ? padBox(boxOf(open.geometry), 0.15) : null;
     return groupsAt(zoom, {
-      drawn: [...entries.values()].map(({ drawn }) => drawn),
+      drawn: [...entries.values()].map(({ drawn }) => drawn).filter((drawn) => !sink.linesFar || drawn.kind !== "line"),
       apart: ({ project }) => isSelected(project.id),
       step: step(),
       keepClear,
     });
   };
-  /** A group's projects, and the name its marker goes by: once for each, as those at rest come back. */
-  const named = new WeakMap<Group, { list: ListProject[]; ids: string[]; key: string }>();
-  const namesOf = (of: Group) => {
-    let names = named.get(of);
-    if (!names) {
-      const list = of.members.map(({ project }) => project);
-      const ids = list.map(({ id }) => id);
-      named.set(of, (names = { list, ids, key: [...ids].sort().join(" ") }));
-    }
-    return names;
+  /** A group's projects: one list for each, as those at rest come back. */
+  const lists = new WeakMap<Group, ListProject[]>();
+  const listOf = (group: Group) => {
+    let list = lists.get(group);
+    if (!list) lists.set(group, (list = group.members.map(({ project }) => project)));
+    return list;
   };
-  const cluster = () => {
+  /** `at`: the zoom step grouped on; `moving`: the map isn't at rest, and what only rest needs waits for it. */
+  const cluster = (at = stepAt(), moving = false) => {
     window.clearTimeout(firstGrouping);
     firstGrouping = 0;
     groupOf.clear();
     // Grouped on the zoom step at or below where the map is: a group
     // splits once the map is in far enough for its parts to stand apart.
-    const zoom = stepAt();
+    const zoom = at;
+    // Between the far look and the map's own, what the network has of them changes hands.
+    const turned = isFar(groupedAt) !== isFar(zoom);
     groupedAt = zoom;
     const grouped = new Set<string>();
-    const kept = new Set<string>();
-    // The projects of a group that had focus and went (split, or drawn
-    // afresh), for focus to stay with them.
-    let lostFocus: string[] = [];
-    const hadFocus = ({ marker }: GroupMarker, ids: string[]) => {
-      if (marker.element.contains(document.activeElement)) lostFocus = ids;
-    };
+    const kept = new Set<GroupMarker>();
     for (const grouping of groupsOn(zoom)) {
-      const { at, city, hides } = grouping;
-      const { list, ids, key } = namesOf(grouping);
-      kept.add(key);
-      const group = markers.place(key, list, city, at, (lost) => hadFocus(lost, ids));
-      group.hides = hides ?? [];
-      group.marker.element.classList.toggle("is-highlighted", ids.includes(highlightedId ?? ""));
-      for (const id of ids) {
+      const list = listOf(grouping);
+      const group = markers.place(grouping.city, list, grouping.at);
+      kept.add(group);
+      group.hides = grouping.hides;
+      group.marker.element.classList.toggle("is-highlighted", highlightedId !== null && group.ids.includes(highlightedId));
+      for (const { id } of list) {
         grouped.add(id);
         groupOf.set(id, group);
       }
     }
-    for (const [key, group] of [...markers.entries()])
-      if (!kept.has(key)) {
-        hadFocus(group, key.split(" "));
-        markers.drop(key);
+    // The projects of a group that had focus and went, for focus to stay with them.
+    let lostFocus: string[] = [];
+    for (const group of [...markers.values()])
+      if (!kept.has(group)) {
+        if (group.marker.element.contains(document.activeElement)) lostFocus = group.ids;
+        markers.drop(group);
       }
     for (const entry of entries.values()) {
       const { drawn } = entry;
-      const shown = grouped.has(drawn.project.id) ? null : drawn.isDotAt(zoom) ? "dot" : drawn.kind && "shape";
-      if (shown === entry.shown) continue;
+      const shown = grouped.has(drawn.project.id) ? null : !(sink.linesFar && drawn.kind === "line") && drawn.isDotAt(zoom) ? "dot" : drawn.kind && "shape";
+      if (shown === entry.shown && !turned) continue;
       entry.shown = shown;
       if (hovered?.drawn === drawn) hoverOn(null, null);
       drawAs(entry);
     }
-    if (placed) placeStandIns();
-    else laterStandIns();
+    if (!placed) laterStandIns();
+    else if (!moving) placeStandIns();
     placed = true;
     // Focus on a group that went moves to the first of its projects (its
     // own group now, its dot or its shape), rather than out of the map.
@@ -495,11 +508,11 @@ export function createProjectLayer(
   /** The dots and groups as placed, for the base map's labels to keep clear of. */
   const marks = (): ProjectMarks => ({
     type: "FeatureCollection",
-    cities: [...markers.values()].flatMap((group) => (group.city ? group.hides : [])),
+    cities: [...markers.values()].flatMap((group) => group.hides),
     features: [
       ...markers.marks(),
       ...[...entries.values()]
-        .filter((entry) => entry.dotState.tier !== Tier.Hidden)
+        .filter((entry) => entry.dotState.tier !== Tier.Hidden && !isFar(groupedAt))
         .map((entry) => markAt(entry.drawn.dot, dotRadius(entry.dotState.grown) * 2 + 2)),
     ],
   });
@@ -538,21 +551,15 @@ export function createProjectLayer(
     entry.standIn?.classList.toggle("is-selected", selected);
   };
   /**
-   * The first zoom step from `from` on where a group no longer stands as
-   * it is: a pill once no pill carries its name (Oslo's area gives way to
-   * Oslo, which still holds most of it), a circle once its projects part.
-   * With where it last stood, if it stood on past `from`.
+   * The first zoom step from `from` on where no group carries the place's
+   * name (Oslo's area gives way to Oslo, which still holds most of it). With
+   * where it last stood, if it stood on past `from`.
    */
-  const opening = (list: ListProject[], city: string | undefined, from: number) => {
-    const ids = new Set(list.map((project) => project.id));
-    const same = (group: Group) =>
-      city
-        ? group.city === city
-        : group.members.length === ids.size && group.members.every((entry) => ids.has(entry.project.id));
+  const opening = (city: string, from: number) => {
     let at: XY | null = null;
     let zoom = from;
     for (; zoom < clusterZoom; zoom += step()) {
-      const standing = groupsOn(zoom).find(same);
+      const standing = groupsOn(zoom).find((group) => group.city === city);
       if (!standing) break;
       at = standing.at;
     }
@@ -561,12 +568,12 @@ export function createProjectLayer(
   // Zooms in, at least a level, to where the group opens: framing its
   // projects if they show there, else on the spot it stood on until then.
   // In the part of the map no sheet covers.
-  const zoomToGroup = (list: ListProject[], city?: string) => {
+  const zoomToGroup = (list: ListProject[], city: string) => {
     let points = list.flatMap(projectPoints);
     // A city's pill (or its area's) frames the city, with its projects in
     // view; a county's or a region's frames its projects in its core, not
     // the mountains and forests around them, nor the odd project far out.
-    const { extent, core } = city ? mapGroupFraming(city) : {};
+    const { extent, core } = mapGroupFraming(city);
     if (extent) points.push(...extentPoints(extent));
     if (core && points.some((point) => extentContains(core, point)))
       points = points.filter((point) => extentContains(core, point));
@@ -580,7 +587,7 @@ export function createProjectLayer(
     const now = map.zoom();
     const fits = boundsZoom(view, box, [topLeft[0] + bottomRight[0], topLeft[1] + bottomRight[1]], limits);
     const from = Math.min(Math.max(fits, Math.ceil((now + 1) / snap - 1e-6) * snap), limits.max);
-    const open = opening(list, city, from);
+    const open = opening(city, from);
     const zoom = Math.min(open.zoom, limits.max);
     const scale = 2 ** zoom;
     // Along each side, the box's middle where it fits; where it doesn't,
@@ -700,7 +707,7 @@ export function createProjectLayer(
     } else at = entry.drawn.dot;
     // Clear of the marker or line the tooltip points at.
     const lift = marker
-      ? (marker.size ?? pillHeight) / 2
+      ? pillHeight / 2
       : dot
         ? dotRadius(true) + 1
         : line
@@ -717,6 +724,7 @@ export function createProjectLayer(
   const regroup = () => {
     cluster();
     placeHint();
+    groupAhead();
   };
   // Regrouped as the zoom crosses a step; the stand-ins follow every move.
   const settled = () => {
@@ -737,6 +745,19 @@ export function createProjectLayer(
     });
   };
   map.on("moveend", settleSoon);
+  /** Grouped as the map zooms, halfway from one step to the next; a little past it, so a hand held still there doesn't flicker. */
+  const zooming = () => {
+    if (groupedAt === null || !placed) return;
+    const zoom = map.zoom();
+    if (Math.abs(zoom - groupedAt) <= step() * 0.6) return;
+    const next = Math.max(map.limits().min, Math.round(zoom / step()) * step());
+    // Past where any group is, dots and shapes wait for rest as before.
+    if (next === groupedAt || (next >= clusterZoom && groupedAt >= clusterZoom)) return;
+    regrouping = true;
+    cluster(next, true);
+    regrouping = false;
+  };
+  map.on("zoom", zooming);
 
   return {
     pointer: {
@@ -827,6 +848,8 @@ export function createProjectLayer(
       modality.disconnect();
       window.removeEventListener("keydown", tabStops, true);
       map.off("moveend", settleSoon);
+      map.off("zoom", zooming);
+      if (ahead) cancelIdleCallback(ahead);
       hoverTip.remove();
       hintTip.remove();
       groupOf.clear();

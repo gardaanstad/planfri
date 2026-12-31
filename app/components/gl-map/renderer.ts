@@ -18,6 +18,7 @@ import { type Camera, cornerOf, type TileKey, tilesFor, tileTransform } from "./
 import { GroundDashes } from "./dashes";
 import { Fades } from "./fades";
 import { compile, drawRange, newTexture, premultiply, type Program, type Px } from "./gl";
+import { underNames } from "./sizes";
 import type { Command } from "./commands";
 import { LabelLayer, type Mark } from "./label-layer";
 import { BatchLooks } from "./looks";
@@ -460,9 +461,10 @@ export class GlRenderer {
       if (streets) streets.drawOver(frame!, over);
       this.transit?.drawLines(camera, px, this.dpr, this.dashes);
       shapes.drawStrokes(camera, px, this.dpr, this.dashes);
+      if (underNames(camera.zoom)) shapes.drawDots(camera, px, this.dpr);
     }
     const turning = this.transit?.drawMarks(camera, px, this.dpr) ?? false;
-    shapes.drawDots(camera, px, this.dpr);
+    if (!underNames(camera.zoom)) shapes.drawDots(camera, px, this.dpr);
     const animating = fading || turning || this.dashes.fading;
     // Standing still, it's kept as it is for the vehicles to glide over.
     if (this.transit?.vehiclesGlide && !this.moving && !animating) still.take(this.canvas);
@@ -557,6 +559,7 @@ export class GlRenderer {
     transit?.drawLines(camera, px, dpr, this.dashes);
     // The projects are in the map: over what they're of, under its names, signs and stations.
     this.layers!.shapes.drawStrokes(camera, px, dpr, this.dashes);
+    if (underNames(camera.zoom)) this.layers!.shapes.drawDots(camera, px, dpr);
     if (zoom >= repeatedFrom) tiles.relabel(view.drawn);
     // The roads' plates once the map is still and all its tiles are in.
     plates.off = (Boolean(transit) && !rest) || roads < 1;

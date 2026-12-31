@@ -171,7 +171,7 @@ export default function MapLegend({
         ))}
         <span className={row}>
           <span className="flex w-6.5 shrink-0 justify-center" aria-hidden="true">
-            <span className="grid size-4 place-items-center rounded-full border border-ink/45 bg-surface text-[8px] leading-none font-semibold text-ink tabular-nums">3</span>
+            <span className="rounded-[4px] bg-ink/12 px-1 py-0.5 text-[9px] leading-none font-semibold text-ink tabular-nums">12</span>
           </span>
           Flere prosjekter
         </span>

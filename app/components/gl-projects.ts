@@ -126,6 +126,7 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
   };
 
   return {
+    linesFar: true,
     setDrawn(list) {
       if (frozen) return;
       order = [...list];
@@ -196,7 +197,8 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       if (box && inSight(...box))
         for (const { layer, draw } of strokesNow(entry)) {
           const width = draw.band ? bandWidth(draw.band, 1, view.zoom - 1) : sizeAt(draw.width, view.zoom);
-          if (!draw.fill && width === 0) continue;
+          // Its far look farther out, what it is closer in.
+          if ((!draw.fill && width === 0) || (draw.until && view.zoom >= draw.until[1]) || (draw.since && view.zoom <= draw.since[0])) continue;
           out[layer] = { ...(!draw.fill && { width }), opacity: strengthNow(draw, selecting), color: hex(draw.color) };
         }
       for (const { layer, draw } of dotNow(entry)) {

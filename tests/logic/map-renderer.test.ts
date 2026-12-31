@@ -179,6 +179,31 @@ test("a name clears a project's line, and a town's stays though one lies over it
   expect(shown()).toEqual([true, true, true]);
 });
 
+test("a name set aside stays on its side as the map zooms, rather than hopping back and forth", () => {
+  const layer = new LabelLayer(blankGl, blankProgram, { version: 0, ready: () => [], show: () => {} } as never, new Fades());
+  const tile = tileOf(11, 1024, 1024, { Asker: [0.5, 0.5] });
+  // Over its place, or to the right or left of it.
+  tile.header.steps[0].placed = [0, -20, -6, 20, 6, 2, 29, 0, 9, -6, 49, 6, -29, 0, -49, -6, -9, 6];
+  const place = () =>
+    layer.update({ z: 11, drawn: [tile], pending: new Map(), visits: [], complete: true }, { x: 128, y: 128, zoom: 12, width: 800, height: 600 }, "light", { looks: { shows: () => true }, batches: [] } as never, false);
+  const shift = () => [...(layer as unknown as { live: Set<{ values: Float32Array }> }).live][0].values[1];
+  const at = (1024.5 * 256) / 2048;
+  /** A station's ring so far to the right of the place. */
+  const ring = (dx: number): [number, number, number, number, number, number] => [at, at, dx - 3, -3, dx + 3, 3];
+  place();
+  expect(shift()).toBe(0);
+  layer.setHidden(new Set(), [ring(0)]);
+  place();
+  expect(shift()).toBe(29);
+  // Clear again, it's no reason to move; something on its side is.
+  layer.setHidden(new Set(), []);
+  place();
+  expect(shift()).toBe(29);
+  layer.setHidden(new Set(), [ring(30)]);
+  place();
+  expect(shift()).toBe(0);
+});
+
 test("triangles written small come back the same ones, turned the same way", () => {
   const trip = (indices: number[]) => {
     const written: number[] = [];

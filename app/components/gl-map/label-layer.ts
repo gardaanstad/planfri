@@ -15,6 +15,7 @@ import { type Box, BoxGrid } from "./boxes";
 import { type Camera, cornerOf, tileTransform } from "./camera";
 import type { Fades } from "./fades";
 import { drawRange, dropMesh, type Layout, makeMesh, type Mesh, newTexture, type Program, type Px, bindTexture } from "./gl";
+import { underNames } from "./sizes";
 import type { MeshData } from "../../lib/line-strip";
 import type { BatchLooks } from "./looks";
 import { type Plate, type PlateLayer, platePadding } from "./plates";
@@ -109,6 +110,15 @@ const placeLayers = /^(poi_(station|subway)|place_(suburb|other|village))$/;
 const placeOf = (name: string) => name.replace(/ (T|stasjon)$/, "");
 const reachOf = (layer: string): [kind: string, reach: number] =>
   layer.startsWith("highway_name") ? [layer, sameStreet] : placeLayers.test(layer) ? ["place", samePlace] : [layer, sameName];
+/** How long a name's side is remembered once it's no longer up, in milliseconds: from one tile's to the next's as the map zooms. */
+const sideKept = 1500;
+/** Which side of its place a box lies on: over it (0), to its right or left, under or over it. */
+const sideOf = (x0: number, y0: number, x1: number, y1: number) => {
+  const [x, y] = [(x0 + x1) / (x1 - x0), (y0 + y1) / (y1 - y0)];
+  return Math.abs(x) > 0.5 ? Math.sign(x) : Math.abs(y) > 0.5 ? Math.sign(y) * 2 : 0;
+};
+/** Where the box of a label's anchor is among a step's numbers: its first's, or another's, after its shift. */
+const boxAt = (at: number, k: number) => (k ? at + 2 + k * 6 : at + 1);
 /** Between placings while the map zooms and nothing else changes, in milliseconds: the names' places among the marks shift with the zoom. */
 const placedEvery = 100;
 
@@ -202,6 +212,8 @@ export class LabelLayer {
   private placedFor = "";
   private placedZoom = NaN;
   private placedAt = -Infinity;
+  /** Which side of their places names were last up on, and when: by name, each place of it on the world. */
+  private sides = new Map<string, { x: number; y: number; side: number; at: number }[]>();
   /** Whether the view has been drawn whole once: its first labels come at once, with it. */
   private shownOnce = false;
   /** Whether what they keep clear of has been told: those under the map's first groups go at once too, as those come. */
@@ -229,6 +241,33 @@ export class LabelLayer {
   /** Whether a label's name is on the map already, over it. */
   private isNamed(name: string, layer: string) {
     return this.titles.has(name) || (cityLayers.has(layer) && this.names.has(name)) || (this.stations.size > 0 && placeLayers.test(layer) && this.stations.has(placeOf(name)));
+  }
+
+  /** A name's side now, if it's up or was a moment ago: at a place on the world, give or take 40 pixels. */
+  private sideNear(name: string, x: number, y: number, scale: number) {
+    return this.sides.get(name)?.find((other) => this.placedAt - other.at < sideKept && Math.hypot(other.x - x, other.y - y) * scale < sameName);
+  }
+
+  /** The anchor a name is to try first: the one on the side it's up on, for it not to hop about its place as what's round it shifts with the zoom. */
+  private anchorKept(name: string, x: number, y: number, scale: number, placed: readonly number[], at: number) {
+    const tries = placed[at + 5];
+    const up = tries ? this.sideNear(name, x, y, scale) : undefined;
+    if (!up) return 0;
+    for (let k = 0; k <= tries; k++) {
+      const o = boxAt(at, k);
+      if (sideOf(placed[o], placed[o + 1], placed[o + 2], placed[o + 3]) === up.side) return k;
+    }
+    return 0;
+  }
+
+  /** A name is up by its `k`th anchor. */
+  private keepSide(name: string, x: number, y: number, scale: number, placed: readonly number[], at: number, k: number) {
+    if (!placed[at + 5]) return;
+    const o = boxAt(at, k);
+    const side = sideOf(placed[o], placed[o + 1], placed[o + 2], placed[o + 3]);
+    const up = this.sideNear(name, x, y, scale);
+    if (up) Object.assign(up, { side, at: this.placedAt });
+    else this.sides.set(name, [...(this.sides.get(name) ?? []).filter((other) => this.placedAt - other.at < sideKept), { x, y, side, at: this.placedAt }]);
   }
 
   /** The projects' lines, which names and plates lie clear of rather than under: placed anew as others are drawn, not as one grows under the pointer. */
@@ -399,10 +438,11 @@ export class LabelLayer {
     const marks = new BoxGrid();
     for (const [x, y, x1, y1, x2, y2] of this.marks) marks.add([x * scale - left + x1, y * scale - top + y1, x * scale - left + x2, y * scale - top + y2]);
     const lines = new BoxGrid();
-    boxLines(lines, this.lines, scale, left, top, frameOf([...baked, ...standIns.keys()], scale, left, top));
+    // Far out they lie over them, on their places.
+    if (!underNames(camera.zoom)) boxLines(lines, this.lines, scale, left, top, frameOf([...baked, ...standIns.keys()], scale, left, top));
     const shown = new BoxGrid();
-    /** Those under a mark, with others of their anchors to try once the rest are placed. */
-    const crowded: { wanted: Float32Array; label: number; at: number; x: number; y: number; placed: readonly number[]; city: boolean }[] = [];
+    /** Those under a mark, or up by another of their anchors, with theirs to try once the rest are placed. */
+    const crowded: { wanted: Float32Array; label: number; name: string; at: number; x: number; y: number; placed: readonly number[]; city: boolean; kept: number }[] = [];
     for (const [tile, parts] of [...baked.map((tile) => [tile, null] as const), ...standIns]) {
       const { header } = tile;
       const step = stepAt(header, camera.zoom - 1);
@@ -416,25 +456,26 @@ export class LabelLayer {
         const x = t.x + lx * t.perUnit;
         const y = t.y + ly * t.perUnit;
         const box: Box = [x + placed[at + 1], y + placed[at + 2], x + placed[at + 3], y + placed[at + 4]];
-        if (marks.free(box) && lines.free(box)) {
+        const [wx, wy] = [(x + left) / scale, (y + top) / scale];
+        const kept = this.anchorKept(name, wx, wy, scale, placed, at);
+        if (!kept && marks.free(box) && lines.free(box)) {
           wanted[label * 3] = 1;
           shown.add(box);
-        } else if (placed[at + 5]) crowded.push({ wanted, label, at, x, y, placed, city: cityLayers.has(layer) });
+          this.keepSide(name, wx, wy, scale, placed, at, 0);
+        } else if (placed[at + 5]) crowded.push({ wanted, label, name, at, x, y, placed, city: cityLayers.has(layer), kept });
       }
     }
-    for (const { wanted, label, at, x, y, placed, city } of crowded) {
-      // A city's or a town's goes under a line rather than away: at its first anchor, or another clear of the rest.
-      const tries = placed[at + 5];
-      for (let k = 1; k <= tries * (city ? 2 : 1) + (city ? 1 : 0); k++) {
-        const under = k > tries;
-        const o = under ? at + (k - tries - 1) * 6 : at + k * 6;
-        const first = o === at;
-        const box: Box = first
-          ? [x + placed[at + 1], y + placed[at + 2], x + placed[at + 3], y + placed[at + 4]]
-          : [x + placed[o + 2], y + placed[o + 3], x + placed[o + 4], y + placed[o + 5]];
-        if (!marks.free(box) || !shown.free(box) || (!under && !lines.free(box))) continue;
-        wanted.set(first ? [1, 0, 0] : [1, placed[o], placed[o + 1]], label * 3);
+    for (const { wanted, label, name, at, x, y, placed, city, kept } of crowded) {
+      // The one it's up by, then each in turn. A city's or a town's goes under a line rather than away.
+      const anchors = placed[at + 5] + 1;
+      for (let turn = -1; turn < anchors * (city ? 2 : 1); turn++) {
+        const k = turn < 0 ? kept : turn % anchors;
+        const o = boxAt(at, k);
+        const box: Box = [x + placed[o], y + placed[o + 1], x + placed[o + 2], y + placed[o + 3]];
+        if (!marks.free(box) || !shown.free(box) || (turn < anchors && !lines.free(box))) continue;
+        wanted.set([1, k ? placed[o - 2] : 0, k ? placed[o - 1] : 0], label * 3);
         shown.add(box);
+        this.keepSide(name, (x + left) / scale, (y + top) / scale, scale, placed, at, k);
         break;
       }
     }
@@ -594,14 +635,17 @@ export class LabelLayer {
       if (alike.some((other) => Math.hypot(other[0] - x, other[1] - y) < reach)) continue;
       // A city's or a town's goes under a line rather than away.
       const tries = placed[at + 5] + 1;
-      for (let turn = 0; turn < tries * (city ? 2 : 1); turn++) {
-        const k = turn % tries;
-        const o = k ? at + 2 + k * 6 : at + 1;
+      const said = name.slice(name.indexOf("|") + 1);
+      const kept = this.anchorKept(said, x / scale, y / scale, scale, placed, at);
+      for (let turn = -1; turn < tries * (city ? 2 : 1); turn++) {
+        const k = turn < 0 ? kept : turn % tries;
+        const o = boxAt(at, k);
         const box: Box = [x + placed[o], y + placed[o + 1], x + placed[o + 2], y + placed[o + 3]];
         if (!grid.free(box) || (turn < tries && !lines.free(box))) continue;
         grid.add(box);
         wanted.set([1, k ? placed[o - 2] : 0, k ? placed[o - 1] : 0], label * 3);
         named.set(name, [...alike, [x, y]]);
+        this.keepSide(said, x / scale, y / scale, scale, placed, at, k);
         break;
       }
     }

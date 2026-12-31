@@ -74,10 +74,11 @@ const abroad = ["has", "abroad"] as unknown as Expression;
 
 const font = (name: MapFont) => [name];
 /**
- * Where a project's dot or group stands on a place, its name steps aside to
- * whichever side is clear (see projectMarks in base-style.ts).
+ * Where a project's dot or a station stands on a place, its name steps aside
+ * to whichever side is clear, just past it (see projectMarks in
+ * base-style.ts): farther off, it's another place's.
  */
-const aside = (x: number, y: number) => ({
+const aside = (x = 0.75, y = 0.8) => ({
   "text-variable-anchor-offset": ["center", [0, 0], "left", [x, 0], "right", [-x, 0], "top", [0, y], "bottom", [0, -y]],
 });
 
@@ -286,21 +287,21 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
     watery,
   );
   const quiet = { "text-font": font("Plex Sans Regular"), "text-size": byZoom(1, [10, 10.5], [15, 12.5]) };
-  name({ id: "place_other", of: "place", filter: all(point, is("class", "hamlet", "isolated_dwelling", "neighbourhood", "quarter", "island")), min: 10, max: 15.5, layout: { ...quiet, "text-padding": 6, ...aside(1, 0.9) } }, c.ink.hamlet);
+  name({ id: "place_other", of: "place", filter: all(point, is("class", "hamlet", "isolated_dwelling", "neighbourhood", "quarter", "island")), min: 10, max: 15.5, layout: { ...quiet, "text-padding": 6, ...aside() } }, c.ink.hamlet);
   signed(
     mapSigns.airport,
     0.65,
     { id: "aerodrome_label", of: "aerodrome_label", filter: all(["has", "iata"] as unknown as Expression, not(abroad)), min: 8, layout: { "text-size": byZoom(1, [8, 10.5], [13, 12.5]), "text-font": font("Plex Sans Medium") } },
     c.ink.airport,
   );
-  name({ id: "place_suburb", of: "place", filter: all(point, is("class", "suburb")), min: 10, max: 15.5, layout: { "text-font": font("Plex Sans Medium"), "text-size": byZoom(1, [10, 10.5], [12, 11.5], [15, 14.5]), "text-padding": byZoom(1, [10, 14], [12, 8], [14, 4]), ...aside(1, 0.9) } }, c.ink.part);
+  name({ id: "place_suburb", of: "place", filter: all(point, is("class", "suburb")), min: 10, max: 15.5, layout: { "text-font": font("Plex Sans Medium"), "text-size": byZoom(1, [10, 10.5], [12, 11.5], [15, 14.5]), "text-padding": byZoom(1, [10, 14], [12, 8], [14, 4]), ...aside() } }, c.ink.part);
   // Stations: rings on the line, for the ways they're on to be told by.
   const stations = (subway: boolean) => all(point, hasName, is("class", "railway"), subway ? is("subclass", "subway") : is("subclass", "station", "halt"));
   signed(mapSigns.station, 0.5, { id: "poi_subway", of: "poi", filter: stations(true), min: 13, layout: { "text-size": byZoom(1, [13, 10], [17, 12.5]), "text-font": font("Plex Sans Regular") } }, c.ink.station);
   signed(mapSigns.station, 0.5, { id: "poi_station", of: "poi", filter: stations(false), min: 12, layout: { "text-size": byZoom(1, [12, 10.5], [17, 13.5]), "text-font": font("Plex Sans Medium") } }, c.ink.station);
 
   const at = (kind: string, home: Expression) => all(point, is("class", kind), home);
-  const village = { "text-font": font("Plex Sans Regular"), "text-size": byZoom(1, [8, 11], [14, 14]), "text-padding": 4, ...aside(1.9, 1.4) };
+  const village = { "text-font": font("Plex Sans Regular"), "text-size": byZoom(1, [8, 11], [14, 14]), "text-padding": 4, ...aside() };
   name({ id: "place_village_abroad", of: "place", filter: at("village", abroad), max: 14.5, layout: village }, c.ink.abroad);
   name({ id: "place_village", of: "place", filter: at("village", not(abroad)), max: 14.5, layout: village }, c.ink.village);
 
@@ -332,10 +333,10 @@ export function overviewLayers(tone: BaseTone): LayerSpecification[] {
   // The roads' numbers over the names of suburbs and villages, which would
   // otherwise hide most of them, and under those of towns and cities.
   layers.push(roadSignLayer(tone));
-  const town = { "text-font": font("Plex Sans Medium"), "text-size": byZoom(1, [6, 11.5], [9, 13], [13, 17]), ...aside(1.9, 1.4) };
+  const town = { "text-font": font("Plex Sans Medium"), "text-size": byZoom(1, [6, 11.5], [9, 13], [13, 17]), ...aside() };
   name({ id: "place_town_abroad", of: "place", filter: at("town", abroad), max: 15, layout: { ...town, "text-font": font("Plex Sans Regular") } }, c.ink.abroad);
   name({ id: "place_town", of: "place", filter: at("town", not(abroad)), max: 15, layout: town }, c.ink.town);
-  const city = { "text-font": font("Plex Sans SemiBold"), "text-letter-spacing": -0.005, ...aside(1.9, 1.4) };
+  const city = { "text-font": font("Plex Sans SemiBold"), "text-letter-spacing": -0.005, ...aside() };
   name({ id: "place_city_abroad", of: "place", filter: at("city", abroad), max: 14, layout: { ...city, "text-font": font("Plex Sans Regular"), "text-size": byZoom(1, [4, 11.5], [9, 14.5], [13, 19]) } }, c.ink.abroad);
   const ranked = (large: boolean) => [large ? "<=" : ">", get("rank"), 3] as unknown as Expression;
   name({ id: "place_city", of: "place", filter: all(point, is("class", "city"), not(abroad), ranked(false)), max: 14, layout: { ...city, "text-size": byZoom(1, [5, 12.5], [9, 16], [13, 20]) } }, c.ink.city, { width: 1.8 });

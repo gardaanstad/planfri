@@ -13,7 +13,7 @@ import { isLongDone } from "../lib/time-travel";
 import type { TransitLadder } from "../lib/transit";
 import type { Rgba } from "./gl-map/gl";
 import type { ProjectDot, ProjectStroke } from "./gl-map/shapes";
-import type { Size } from "./gl-map/sizes";
+import { farUntil, type Size } from "./gl-map/sizes";
 import { areaWeight, brighter, districtBand, type DotState, type Drawn, innerWidthOf, type ShapeState, Tier } from "./map-projects";
 import { isAlongExisting, type LineOf, lineOf, nativeLine, newLine, outlineOf } from "./native-shapes";
 
@@ -60,14 +60,45 @@ export function strokesOf(entry: PaintEntry, ink: Ink, year: number | null = nul
   if (!drawn.kind || shape.tier === Tier.Hidden || isUnmarked(entry, year)) return [];
   return layersOf(entry)
     .filter(({ holds }) => holds(entry))
+    .flatMap(farther)
     .map(({ id: layer, look, clear }) => {
       const { opacity, ...rest } = look(entry, ink);
       return {
         layer,
-        at: layerAt.get(layer)!,
+        at: layerAt.get(layer.replace(/-far$/, ""))!,
         draw: { fill: false, join: "round", cap: "round", width: 0, ...rest, ...strengthOf(drawn, shape.selected, opacity), ...(clear && { clear }) },
       };
     });
+}
+
+/** How wide a line is far out, by its status. */
+const farWidth: Record<Status, number> = { proposed: 1.3, planned: 2.2, construction: 3, completed: 2 };
+const farLadder = (status: Status, wider: number): TransitLadder => {
+  const wide = farWidth[status] + wider;
+  return [[4, wide * 0.85], [7, wide], [10, wide * 1.3]];
+};
+const farDashes: [number, number] = [3, 2.5];
+/** Far out every line is one plain stretch of its colour, whatever it's of; what it is comes as that goes (`farUntil`). */
+function farther(layer: Layer): Layer[] {
+  const [, name] = /-(ground|lit|track|outline|casing|line)$/.exec(layer.id) ?? [];
+  if (!name) return [layer];
+  const near: Layer = { ...layer, look: (entry, ink) => {
+    const look = layer.look(entry, ink);
+    return { ...look, since: look.since ?? farUntil };
+  } };
+  if (name !== "outline" && name !== "line") return [near];
+  return [{ id: `${layer.id}-far`, holds: layer.holds, look: farLook }, near];
+}
+function farLook(entry: PaintEntry, ink: Ink): ReturnType<Layer["look"]> {
+  const { shape, drawn } = entry;
+  const { status } = drawn.project;
+  return {
+    color: shape.focused ? ink.accent : colorOf(entry, shape.lit),
+    opacity: 1,
+    width: farLadder(status, shape.focused ? 2.5 : shape.emphasized ? 1.6 : 0),
+    until: farUntil,
+    ...(status === "proposed" && { dashes: farDashes, cap: "butt" as const }),
+  };
 }
 
 /** How strong a stroke or dot is: open, at its own strength; else faded by its project's own, and stepped back while another's open. */

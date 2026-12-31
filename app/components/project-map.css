@@ -248,63 +248,35 @@
   }
 }
 
-/* Grouped projects: a count in place of their shapes. */
+/* Grouped projects. */
+
+/* A place's name, as the map writes a town's, its projects' count beside it,
+   the two centred on its point. */
 [data-project-map] .project-cluster {
   display: block;
+  width: max-content;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: none;
-  color: inherit;
+  color: var(--group-ink, #1f2622);
   font: inherit;
   cursor: pointer;
 }
 
-/*
- * The count stands on the map's ground in a ring of the map's ink, thinned:
- * one tone whatever is in it, as a status's colour is a project's own.
- */
-[data-project-map] .project-cluster:not(.is-named) > span,
-[data-project-map] .project-cluster.is-named i {
-  display: grid;
-  box-sizing: border-box;
-  place-items: center;
-  border: 1.5px solid color-mix(in srgb, var(--group-ink, #1f2622) 45%, var(--group-ground, #fdfcfa));
-  border-radius: 999px;
-  background: var(--group-ground, #fdfcfa);
-  color: var(--group-ink, #1f2622);
-  font-size: 12px;
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  line-height: 1;
-}
-
 [data-project-map] .project-cluster > span {
-  width: 100%;
+  display: inline-flex;
   height: 100%;
+  align-items: center;
+  gap: 4px;
+  line-height: 1;
+  white-space: nowrap;
   /* The marker itself carries the map's positioning transform. */
   transition: transform 120ms ease;
 }
 
-/* A group standing for a place: its name, as the map writes a town's, and
-   its count beside it, centred on its point. */
-[data-project-map] .project-cluster.is-named {
-  width: max-content;
-  height: 32px;
-}
-
-[data-project-map] .project-cluster.is-named > span {
-  display: inline-flex;
-  width: auto;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-[data-project-map] .project-cluster.is-named b {
-  color: var(--group-ink, #1f2622);
-  font-size: 15px;
+[data-project-map] .project-cluster b {
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.005em;
   /* The halo the map's own names stand on. */
@@ -312,11 +284,16 @@
   paint-order: stroke fill;
 }
 
-[data-project-map] .project-cluster.is-named i {
-  min-width: 24px;
-  height: 24px;
-  padding: 0 5px;
-  font-size: 11.5px;
+/* The count, on a ground of its own: roads, tracks and projects run right up
+   to it, and no halo keeps so small a figure clear of them. */
+[data-project-map] .project-cluster i {
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: var(--group-plate, #e3e2dc);
+  font-size: 12px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 /* In the base map's tone (map-palette.ts's ink and halo). */
@@ -324,18 +301,34 @@
   --group-ground: #1a1f1c;
   --group-ink: #eceee9;
   --group-halo: rgb(18 22 20 / 0.9);
+  --group-plate: #3a413d;
+}
+
+/* Coming and going while the map zooms: opacity alone, which the compositor does by itself. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-project-map] .project-cluster > span {
+    animation: group-in 140ms ease-out;
+  }
+  [data-project-map] .project-cluster.is-going > span {
+    opacity: 0;
+    transition: opacity 120ms ease-in;
+  }
+}
+
+@keyframes group-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-project-map] .project-cluster:hover > span {
-    transform: scale(1.08);
+    transform: scale(1.05);
   }
 }
 
-/* A hovered project inside the group, e.g. its card in the list: the ring fills. */
-[data-project-map] .project-cluster.is-highlighted:not(.is-named) > span,
-[data-project-map] .project-cluster.is-named.is-highlighted i {
-  border-color: var(--group-ink, #1f2622);
+/* A hovered project inside the group, e.g. its card in the list: the count fills. */
+[data-project-map] .project-cluster.is-highlighted i {
   background: var(--group-ink, #1f2622);
   color: var(--group-ground, #fdfcfa);
 }
@@ -351,12 +344,6 @@
   box-shadow:
     0 0 0 2px var(--color-surface),
     0 0 0 4px var(--color-focus);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [data-project-map] .project-cluster.is-named:hover > span {
-    transform: scale(1.05);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

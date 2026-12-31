@@ -20,6 +20,7 @@ import type { GroundDashes } from "../dashes";
 import type { Fades } from "../fades";
 import { bindTexture, compile, newTexture, type Program, type Px } from "../gl";
 import type { Mark } from "../label-layer";
+import { underNames } from "../sizes";
 import { Letters } from "./letters";
 import { type DrawnLine, Lines, type LinesLook, rgbOf } from "./lines";
 import {
@@ -46,6 +47,7 @@ import {
   railwaysUntil,
   restCloseIn,
   restPaint,
+  restStrength,
   showsFrom,
   speedPaint,
   strandSpacing,
@@ -516,7 +518,7 @@ export class TransitLayer {
     else this.turning = null;
     if (stands.view === "rest") {
       // The network stays as it is, a step back, and what's brought out lies over it in its own colours.
-      coming?.draw(camera, px, dpr, dashes, { ...this.look("rest", camera, turned, 0), keep: 1 - 0.45 * dim });
+      coming?.draw(camera, px, dpr, dashes, { ...this.look("rest", camera, turned, 0), keep: (1 - 0.45 * dim) * (stands.year === null ? ladderAt(restStrength, camera.zoom) : 1) });
       this.drawRound(camera, px, dpr, dashes, now);
       if (dim > 0 && this.bringing) this.linesOf("lines", stands.tone, camera.zoom)?.draw(camera, px, dpr, dashes, { ...this.look("lines", camera, turned, dim), keep: 1, litOnly: true });
     } else coming?.draw(camera, px, dpr, dashes, this.look(stands.view, camera, turned, dim));
@@ -605,7 +607,7 @@ export class TransitLayer {
   /** At rest, the track finished projects made, outlined in their status's colour a little off its lines: there's something to read there. Brought forward, the lines' own colours are what's read. */
   private drawMade(camera: Camera, px: Px, dpr: number, dashes: GroundDashes, opacity: number) {
     const { stands, read } = this;
-    if (!stands?.made || !read || stands.view !== "rest") return;
+    if (!stands?.made || underNames(camera.zoom) || !read || stands.view !== "rest") return;
     const { view, made, tone } = stands;
     const set = this.set(`made ${made.of}`, () => this.under(made.pieces, false));
     const look: LinesLook = { ...this.look(view, camera, opacity, 0), fresh: null };
