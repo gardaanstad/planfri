@@ -263,7 +263,7 @@ test.describe("on a phone", () => {
   const { viewport, userAgent } = devices["iPhone 13"];
   test.use({ viewport, userAgent, hasTouch: true, isMobile: true });
 
-  test("the project's sheet folds out of its street's way, and closes only from there", async ({ page, request }) => {
+  test("the project's sheet folds out of its street's way, by a tap on the map too", async ({ page, request }) => {
     const moderator = await newModerator();
     // Away from other specs' projects, one of which a tap on the map could open.
     const [lat, lng] = [63.72, 11.93];
@@ -285,7 +285,7 @@ test.describe("on a phone", () => {
       let at = { x: 0, y: 0 };
       await expect
         .poll(async () => {
-          const box = (await sheet.locator(":scope > [aria-hidden]").first().boundingBox())!;
+          const box = (await sheet.locator("[data-drawer-grip]").boundingBox())!;
           at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
           const still = at.y === last;
           last = at.y;
@@ -296,13 +296,13 @@ test.describe("on a phone", () => {
     };
     // Swiped down, it's folded to its header, the project still open.
     let from = await grip();
-    await touchMove(page, from, { x: from.x, y: from.y + 300 }, { steps: 8 });
+    await touchMove(page, from, { x: from.x, y: from.y + 200 });
     await expect(sheet).toHaveAttribute("data-snap", "folded");
     await expect(page.locator("[data-project-close]")).toBeInViewport();
     // A tap on the map leaves it so, to look about; one on the sheet unfolds it, and one on the map folds it again.
     await page.touchscreen.tap(40, 160);
     await expect(sheet).toHaveAttribute("data-snap", "folded");
-    await sheet.locator(":scope > [aria-hidden]").first().tap();
+    await sheet.locator("[data-drawer-grip]").tap();
     await expect(sheet).toHaveAttribute("data-snap", "partial");
     await page.touchscreen.tap(40, 160);
     await expect(sheet).toHaveAttribute("data-snap", "folded");

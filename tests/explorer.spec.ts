@@ -80,6 +80,19 @@ async function expectDrawerHeight(
     .toBeCloseTo(fraction, 1);
 }
 
+/** What a panel's drawer is dragged by, at its top. */
+const gripOf = (drawer: Locator) => drawer.locator("[data-drawer-grip]");
+/** Swipes a panel's drawer down a step, by how far: how fast a finger goes here is the machine's (tests/logic/drawer-landing.test.ts has the rest). */
+const swipeStep = (page: Page, drawer: Locator) => drag(page, gripOf(drawer), 200);
+/** Drags a panel's drawer off the screen, past its header. */
+async function dragOff(page: Page, drawer: Locator) {
+  const from = await middleOf(gripOf(drawer));
+  await touchMove(page, from, { x: from.x, y: page.viewportSize()!.height - 2 }, { steps: 40, stepMs: 4 });
+}
+/** The list's sheet, put away while a project's over it is lowered. */
+const listSheet = (page: Page) =>
+  page.locator("[data-slot=drawer-viewport]:has(> [data-explorer-drawer])");
+
 /** Folds the list down from the middle height it opens at. */
 async function foldList(page: Page) {
   await expectDrawerHeight(page, 0.58);
@@ -387,9 +400,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // folded list stays folded behind it.
     await expectDrawerHeight(page, 0.58, "project");
     await expectDrawerHeight(page, compact);
-    // Swiping the project away goes back to the folded list.
-    // By its grip: the map controls ride above it.
-    await swipeDown(page, projectDrawer.locator(":scope > [aria-hidden]"));
+    // Dragged off the screen, it goes back to the folded list.
+    await dragOff(page, projectDrawer);
     await expect(page).toHaveURL(atList);
     await expect(projectDrawer).toBeHidden();
     await expectDrawerHeight(page, compact);
@@ -680,7 +692,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await drawer.getByRole("button", { name: "Les mer", exact: true }).click();
     await expectDrawerHeight(page, 1, "project");
     // Dragged back to the middle height, the text folds as "Vis mindre" would.
-    await drag(page, drawer.locator(":scope > [aria-hidden]"), 220);
+    await drag(page, gripOf(drawer), 220);
     await expectDrawerHeight(page, 0.58, "project");
     await expect(
       drawer.getByRole("button", { name: "Les mer", exact: true }),
@@ -797,7 +809,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.goto(aboveDrawer);
-    // From the list at the middle height, which folds under the project.
+    // From the list at the middle height, which stays so under the project.
     await expectDrawerHeight(page, 0.58);
     await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
@@ -806,10 +818,10 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, 0.58);
     // A finger across the map above it folds it down to its header, the
     // title and its buttons, what's under it out of sight below, and
-    // folds the list down under it; the project stays open.
+    // puts the list away under it; the project stays open.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expect(drawer).toHaveAttribute("data-snap", "folded");
-    await expectDrawerHeight(page, compact);
+    await expect(listSheet(page)).toHaveCSS("opacity", "0");
     await expect(drawer.locator("[data-project-close]")).toBeInViewport();
     await expect
       .poll(() =>
@@ -830,18 +842,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(page).toHaveURL(atProject);
     await expect(page.locator("[data-map-controls]")).toBeVisible();
     await shot(page, "mobile-project-folded");
-    // A tap on it unfolds it, and the list with it.
-    await drawer.locator(":scope > [aria-hidden]").tap();
+    // A tap on it unfolds it.
+    await drawer.locator("[data-project-header]").tap({ position: { x: 24, y: 24 } });
     await expectDrawerHeight(page, 0.58, "project");
-    await expectDrawerHeight(page, 0.58);
     // Folded again, a flick down closes it, short as it is, and the list
-    // comes back up to the middle height.
+    // comes back up at the middle height.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expect(drawer).toHaveAttribute("data-snap", "folded");
-    const grip = await middleOf(drawer.locator(":scope > [aria-hidden]"));
+    const grip = await middleOf(gripOf(drawer));
     await touchMove(page, grip, { x: grip.x, y: viewport.height - 2 }, { steps: 3 });
     await expect(page).toHaveURL(atList);
     await expect(drawer).toBeHidden();
+    await expect(listSheet(page)).toHaveCSS("opacity", "1");
     await expectDrawerHeight(page, 0.58);
   });
 
@@ -859,6 +871,184 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // And the next press is one: its photo opens.
     await page.locator("[data-project-drawer] [data-lead-gallery] img").first().tap();
     await expect(page.locator("dialog[open]")).toHaveCount(1);
+  });
+
+  test("a project opened by its link folds down to its title over the map it's on, a step at a time", async ({
+    page,
+  }) => {
+    await page.goto(projectPath);
+    await settled(page);
+    const drawer = page.locator("[data-project-drawer]");
+    const grip = gripOf(drawer);
+    await expectDrawerHeight(page, 1, "project");
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    // A step down, the map behind it is on the project, the list out of the way.
+    await swipeStep(page, drawer);
+    await expectDrawerHeight(page, 0.58, "project");
+    await expect(listSheet(page)).toHaveCSS("opacity", "0");
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
+    await expect
+      .poll(() =>
+        shape.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return box.top > 0 && box.bottom < window.innerHeight * 0.42;
+        }),
+      )
+      .toBe(true);
+    // Another, and it's its title and buttons, though a photo leads it.
+    await swipeStep(page, drawer);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    const face = drawer.locator("[data-folded-face]");
+    await expect(face).toHaveText(project.title);
+    await expect(face).toHaveCSS("opacity", "1");
+    await expect(page.locator("[data-project-close]")).toBeInViewport();
+    // Its grip is a button too: a step up at a time, and from the top all the way down.
+    await grip.tap();
+    await expectDrawerHeight(page, 0.58, "project");
+    await expect(face).toBeHidden();
+    await grip.tap();
+    await expectDrawerHeight(page, 1, "project");
+    await grip.tap();
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await grip.tap();
+    await expectDrawerHeight(page, 0.58, "project");
+    // Dragged on past its header, off the screen, it closes in one go.
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    await dragOff(page, drawer);
+    await expect(page).toHaveURL(atList);
+    await expect(drawer).toBeHidden();
+    await expect(listSheet(page)).toHaveCSS("opacity", "1");
+    await expectDrawerHeight(page, 0.58);
+  });
+
+  test("a project opened from Lagret folds over the map, and Lagret comes back as it closes", async ({
+    page,
+    context,
+    request,
+  }) => {
+    const person = await member({ username: uniqueName("fold") });
+    await signIn(context, person);
+    await mutation(request, "/api/community", { action: "save", projectId: project.id, saved: true }, person);
+    await page.goto("/");
+    await openSaved(page);
+    const saved = page.locator('[data-panel-drawer="saved"]');
+    const card = saved.locator(`[data-card-id="${project.id}"] [data-card-link]`).first();
+    await card.click();
+    const drawer = page.locator("[data-project-drawer]");
+    await expectDrawerHeight(page, 1, "project");
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    await swipeStep(page, drawer);
+    await expectDrawerHeight(page, 0.58, "project");
+    // The map is what's behind it: a tap there folds it, where closing it
+    // would bring Lagret over the map tapped on; folded, it stays.
+    const under = page.locator("[data-slot=drawer-viewport]:has(> [data-panel-drawer=saved])");
+    await expect(under).toHaveCSS("opacity", "0");
+    await page.touchscreen.tap(20, 60);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await page.touchscreen.tap(20, 60);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await expect(page).toHaveURL(atProject);
+    await page.locator("[data-project-close]").click();
+    await expect(drawer).toBeHidden();
+    await expect(under).toHaveCSS("opacity", "1");
+    await expectDrawerHeight(page, 1, "saved");
+    await expect(card).toBeFocused();
+  });
+
+  test("a project edited on a phone folds from its full height, and asks about unsaved edits there", async ({
+    page,
+    context,
+  }) => {
+    await signIn(context, await member({ username: uniqueName("fold") }));
+    await page.goto(aboveDrawer);
+    await pressOnMap(page, project.id);
+    await expectDrawerHeight(page, 0.58, "project");
+    const drawer = page.locator("[data-project-drawer]");
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    await swipeStep(page, drawer);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    // Up from its header, as the dock that sends it is at its foot.
+    await page.locator("[data-project-menu]").click();
+    await page
+      .getByRole("dialog", { name: "Handlinger" })
+      .getByRole("button", { name: "Foreslå endring", exact: true })
+      .click();
+    await expectDrawerHeight(page, 1, "project");
+    const dock = drawer.locator("[data-edit-dock]");
+    await expect(dock).toBeInViewport();
+    const title = drawer.locator("[data-project-header] textarea");
+    await title.fill(`${project.title} øst`);
+    // Folded in a step, the title let go of, and the keyboard with it.
+    await drag(page, gripOf(drawer), 300);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await expect(title).not.toBeFocused();
+    // Swiped away with edits, it comes back up to ask.
+    const grip = await middleOf(gripOf(drawer));
+    await touchMove(page, grip, { x: grip.x, y: viewport.height - 2 }, { steps: 3 });
+    await expectDrawerHeight(page, 1, "project");
+    await expect(dock).toHaveAttribute("data-stage", "discard");
+    await dock.getByRole("button", { name: "Forkast" }).click();
+    await expect(dock).toHaveCount(0);
+    await expect(page).toHaveURL(atProject);
+  });
+
+  test("every other panel folds to its header too, over the map alone, and comes back up", async ({ page, context }) => {
+    await signIn(context, await member({ username: uniqueName("fold") }));
+    const drawerOf = (name: string) => page.locator(`[data-panel-drawer="${name}"]`);
+    /** Down a step at a time to its header, then by its grip back up. */
+    const folds = async (name: string, title: string, steps: number) => {
+      const drawer = drawerOf(name);
+      await expect(drawer).toHaveAttribute("data-settled", "true");
+      for (let step = 1; step <= steps; step++) {
+        await drag(page, gripOf(drawer), step === steps && steps === 1 ? 460 : 200);
+        await expect(drawer).toHaveAttribute("data-snap", step === steps ? "folded" : "partial");
+      }
+      await expect(drawer.getByRole("heading", { name: title, exact: true })).toBeInViewport();
+      await expect(listSheet(page)).toHaveCSS("opacity", "0");
+      // The map's controls come down with it, and a tap on the map leaves it.
+      await expect(page.locator("[data-map-controls]")).toBeVisible();
+      await page.touchscreen.tap(20, 60);
+      await expect(drawer).toHaveAttribute("data-snap", "folded");
+      await gripOf(drawer).tap();
+      await expect(drawer).not.toHaveAttribute("data-snap", "folded");
+    };
+    await page.goto("/");
+    await openSaved(page);
+    await folds("saved", "Lagret", 2);
+    // The map moved, it folds as a project does; back, the list is as it was.
+    await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
+    await expect(drawerOf("saved")).toHaveAttribute("data-snap", "folded");
+    await page.goBack();
+    await expect(drawerOf("saved")).toHaveCount(0);
+    await expect(listSheet(page)).toHaveCSS("opacity", "1");
+    await expectDrawerHeight(page, 0.58);
+    // Opened again, it is at its full height.
+    await openSaved(page);
+    await expectDrawerHeight(page, 1, "saved");
+    await page.goto("/sted/oslo");
+    await folds("entry", "Oslo", 2);
+  });
+
+  test("a new project folds from its full height, and what's pressed on the map leaves its draft be", async ({ page, context }) => {
+    await signIn(context, await member({ username: uniqueName("fold") }));
+    await page.goto(aboveDrawer);
+    await settled(page);
+    await page.getByRole("button", { name: "Foreslå prosjekt" }).first().click();
+    const drawer = page.locator('[data-panel-drawer="editor"]');
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    const title = drawer.locator("textarea").first();
+    await title.fill("En ny tunnel");
+    await drag(page, gripOf(drawer), 460);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    // A project on the map isn't opened over it.
+    await pressOnMap(page, project.id);
+    await expect(page.locator("[data-project-drawer]")).toHaveCount(0);
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    // Closed from there, it comes back up to ask.
+    await drawer.getByRole("button", { name: "Lukk", exact: true }).click();
+    await expect(drawer).not.toHaveAttribute("data-snap", "folded");
+    await expect(drawer.getByRole("button", { name: "Forkast" })).toBeInViewport();
+    await expect(title).toHaveValue("En ny tunnel");
   });
 
   test("a tap on the map closes a project opened from it", async ({ page }) => {

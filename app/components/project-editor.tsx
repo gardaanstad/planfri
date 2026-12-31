@@ -21,7 +21,7 @@ import { errorMessage } from "../lib/api-client";
 import { radioKeys, radioTab } from "./radio-keys";
 import { cx } from "../lib/cn";
 import { panelTitle, segmentedOption, underHeader } from "../lib/ui";
-import { PanelHeader } from "./panel";
+import { PanelHeader, usePanelExpand, usePanelUnfold } from "./panel";
 import ProjectFields, { TitleField } from "./project-fields";
 import { usePhotoCredits } from "./photo-credit";
 import {
@@ -126,10 +126,16 @@ export default function ProjectEditor({
   }
   const written = () =>
     images.length > 0 || JSON.stringify(draft) !== JSON.stringify(start);
+  // Phones: the sheet up to its full height; and whether it's folded.
+  const expandPanel = usePanelExpand();
+  const folded = usePanelUnfold() !== null;
   function close() {
-    if (discarding) setDiscarding(false);
-    else if (written()) setDiscarding(true);
-    else onClose();
+    // Folded, the question isn't in sight: it's asked again.
+    if (discarding && !folded) return setDiscarding(false);
+    if (!written()) return onClose();
+    setDiscarding(true);
+    // Asked in the dock at its foot: from a sheet swiped away, once it has come back.
+    if (expandPanel) requestAnimationFrame(() => setTimeout(expandPanel));
   }
   useLayoutEffect(() => {
     closeRef.current = close;

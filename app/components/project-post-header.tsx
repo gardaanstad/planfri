@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import {
@@ -31,8 +31,9 @@ import {
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
+import { useFoldedFace } from "./drawer-follow";
 import { OverflowMenu } from "./header-overflow";
-import { headerControl, markPhoto } from "./panel";
+import { FoldedSurface, headerControl, markPhoto } from "./panel";
 import { useProjectEdit } from "./project-edit-context";
 
 const EmbedCode = dynamic(() => import("./embed-code"));
@@ -80,28 +81,41 @@ type HeaderProps = {
    * that has scrolled under it.
    */
   photos?: boolean;
+  /** Out of sight under a view of its own (Historikk), which no photo leads. */
+  covered?: boolean;
 };
 
 /**
- * Phones, over the photo: a soft disc that reads on any image, the gallery's
- * own arrows' look. The buttons stand where a photo-less post's header has
- * them. The disc fades as the bar's blur comes in (`--bar-in`, set by the
- * scroll); the button never moves or resizes.
+ * Phones, over the photo: each button on a soft disc that reads on any image
+ * (`Disc`), the gallery's own arrows' look. The buttons stand where a
+ * photo-less post's header has them, and never move or resize.
  */
 const floatingButton = (solid: boolean) =>
   cx(
-    "isolate transition-[color,background-color] duration-240 ease-out-soft",
-    // No backdrop blur: this close to the sheet's edge, Chrome's spills
-    // past it as dark smudges while the sheet floats in its clip.
-    "before:absolute before:inset-0.5 before:-z-1 before:rounded-full before:bg-surface/92 before:shadow-control",
-    "before:opacity-[calc(1-var(--bar-in,0))] before:scale-[calc(1-var(--bar-in,0)*0.1)]",
+    "group/floating isolate transition-[color,background-color] duration-240 ease-out-soft",
     // A press darkens the disc rather than washing the square behind it.
     !solid && [
-      "text-ink hover:bg-transparent hover:before:bg-surface",
+      "text-ink hover:bg-transparent",
       "pointer-coarse:active:bg-transparent dark:pointer-coarse:active:bg-transparent",
-      "pointer-coarse:active:before:bg-surface-muted",
     ],
   );
+/**
+ * Its disc, in the button: it fades as the bar's blur comes in (`--bar-in`,
+ * set by the scroll), and as the sheet folds (`useFoldedFace`).
+ */
+const Disc = ({ solid }: { solid: boolean }) => (
+  <span
+    aria-hidden="true"
+    data-disc=""
+    className={cx(
+      // No backdrop blur: this close to the sheet's edge, Chrome's spills
+      // past it as dark smudges while the sheet floats in its clip.
+      "pointer-events-none absolute inset-0.5 -z-1 rounded-full bg-surface/92 shadow-control",
+      "opacity-[calc(1-var(--bar-in,0))] scale-[calc(1-var(--bar-in,0)*0.1)]",
+      !solid && "group-hover/floating:bg-surface pointer-coarse:group-active/floating:bg-surface-muted",
+    )}
+  />
+);
 
 /**
  * Phones: a project's title under its lead photo, at the top of its
@@ -123,6 +137,8 @@ export function ProjectTitle({ project }: { project: ListProject }) {
           // Docking into the bar over the photo: over the bar's backdrop,
           // letting presses through to its buttons.
           "data-dock:pointer-events-none data-dock:sticky data-dock:z-30",
+          // Folded, the sheet's own title is over all it holds.
+          "group-data-[snap=folded]/drawer-popup:z-0!",
         )}
       >
         {project.title}
@@ -271,8 +287,9 @@ function DesktopActions(props: ProjectActionsProps) {
 /** Phones: one button opening a sheet with every action, saving first. */
 function MobileActions({
   buttonClassName,
+  disc,
   ...props
-}: ProjectActionsProps & { buttonClassName?: string }) {
+}: ProjectActionsProps & { buttonClassName?: string; disc?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const actions = projectActions(props, 20);
   if (!actions.length) return null;
@@ -287,6 +304,7 @@ function MobileActions({
         data-project-menu=""
         onClick={() => setOpen(true)}
       >
+        {disc}
         <Ellipsis size={20} />
       </button>
       {open && (
@@ -347,6 +365,7 @@ export default function ProjectPostHeader({
   mobile = false,
   scrollRootRef,
   photos = false,
+  covered = false,
 }: HeaderProps) {
   // "Bygg inn": the code to embed the project elsewhere, over the page.
   const [embedding, setEmbedding] = useState(false);
@@ -367,7 +386,7 @@ export default function ProjectPostHeader({
   // Lesemodus: a page, not a sheet: closing it is going back, an arrow
   // before the title in place of the ✕.
   const backCloses = !!readingMode?.reading;
-  const back = (className: string) => (
+  const back = (className: string, disc?: ReactNode) => (
     <button
       type="button"
       data-project-close=""
@@ -376,6 +395,7 @@ export default function ProjectPostHeader({
       aria-label="Tilbake"
       data-tooltip={mobile ? undefined : "Tilbake"}
     >
+      {disc}
       <ArrowLeft size={20} />
     </button>
   );
@@ -387,9 +407,16 @@ export default function ProjectPostHeader({
   const title = useRef<HTMLHeadingElement>(null);
   useClamped(title, edit || below ? "" : project.title);
   // Floating over the photo: whether it has scrolled from under the bar.
-  const [solid, setSolid] = useState(false);
+  const [scrolled, setSolid] = useState(false);
+  // The sheet folded down to the bar: its title over the photo, which is
+  // but a strip then.
+  const face = useRef<HTMLDivElement>(null);
+  const [faced, setFaced] = useState(false);
+  useFoldedFace(face, { off: "[data-disc]", on: below, onFaced: setFaced });
+  const solid = scrolled || faced;
   // The sheet's grip turns white over the photo.
-  useLayoutEffect(() => markPhoto(header.current, "data-over-photo", below && !solid), [below, solid]);
+  const overPhoto = below && !solid && !covered;
+  useLayoutEffect(() => markPhoto(header.current, "data-over-photo", overPhoto), [overPhoto]);
   const barTitle = useRef<HTMLParagraphElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
 
@@ -493,7 +520,7 @@ export default function ProjectPostHeader({
         />
         {backCloses && (
           <div className="pointer-events-auto -ml-2.5 flex shrink-0">
-            {back(cx(headerControl(true), floatingButton(solid)))}
+            {back(cx(headerControl(true), floatingButton(solid)), <Disc solid={solid} />)}
           </div>
         )}
         {/* The title proper is under the photo; this one keeps it in view
@@ -514,11 +541,42 @@ export default function ProjectPostHeader({
         >
           {project.title}
         </p>
+        {/* Folded, the sheet is its title and buttons on its own surface, as a
+            project without photos is: laid out as the bar is, its foot
+            blurring out over the photo as it comes in. */}
         <div
-          className="pointer-events-auto -mr-2.25 flex shrink-0 items-center"
+          ref={face}
+          aria-hidden="true"
+          className={cx(
+            "absolute inset-x-0 top-0 hidden items-start gap-2 px-4.5 pt-2 pb-1 opacity-0",
+            faced && "pointer-events-auto",
+          )}
+          data-folded-face=""
+        >
+          <div className="absolute inset-x-0 top-0 -bottom-9 rounded-t-sheet border-t border-border bg-[linear-gradient(var(--color-surface)_calc(100%-24px),transparent)]" />
+          <p
+            className={cx(
+              "relative m-0 min-w-0 flex-1 line-clamp-2 text-balance text-ink",
+              wrapTitle,
+              panelTitleTop.mobile,
+              panelTitleBottom.mobile,
+              panelTitle,
+            )}
+          >
+            {project.title}
+          </p>
+          {/* The buttons' room. */}
+          <div className="-mr-2.25 w-20 shrink-0" />
+        </div>
+        <div
+          className="pointer-events-auto relative -mr-2.25 flex shrink-0 items-center"
           data-project-actions=""
         >
-          <MobileActions {...actions} buttonClassName={floatingButton(solid)} />
+          <MobileActions
+            {...actions}
+            buttonClassName={floatingButton(solid)}
+            disc={<Disc solid={solid} />}
+          />
           {!backCloses && (
             <button
               type="button"
@@ -527,6 +585,7 @@ export default function ProjectPostHeader({
               onClick={onClose}
               aria-label="Lukk prosjekt"
             >
+              <Disc solid={solid} />
               <X size={20} />
             </button>
           )}
@@ -552,6 +611,7 @@ export default function ProjectPostHeader({
         corners={mobile ? sheetEdgeCorners : undefined}
         style={{ bottom: -edgeReach }}
       />
+      <FoldedSurface on={mobile} />
       {/* The arrow's glyph, not its hit area, on the content's edge. */}
       {backCloses && back(cx(headerControl(mobile), "-mr-1.5", mobile ? "-ml-2.5" : "-ml-3"))}
       <div className="flex min-w-0 flex-1 flex-col">

@@ -78,6 +78,7 @@ export function useTransit({
   cover,
   closeOnMapTap = true,
   sheets = false,
+  taken,
   year = null,
 }: {
   onPick?: (pick: TransitPick) => void;
@@ -87,6 +88,8 @@ export function useTransit({
   closeOnMapTap?: boolean;
   /** Panels are sheets over the map (phones): a vehicle opens in one too, not in a card on it. */
   sheets?: boolean;
+  /** Whether the map's presses pick nothing for now, as over something being written. */
+  taken?: () => boolean;
   /** Another year than this that the map's shown in (Tidsreise), or null. */
   year?: number | null;
 } = {}) {
@@ -161,9 +164,9 @@ export function useTransit({
     setPointed(null);
   }, []);
   const reopen = useCallback(() => setPicks(left.current), []);
-  const latest = useRef({ onPick, onFrame, cover, closeOnMapTap, routes });
+  const latest = useRef({ onPick, onFrame, cover, closeOnMapTap, routes, taken });
   useEffect(() => {
-    latest.current = { onPick, onFrame, cover, closeOnMapTap, routes };
+    latest.current = { onPick, onFrame, cover, closeOnMapTap, routes, taken };
   });
   const frame = useCallback((next: TransitPick) => {
     const points = next.kind === "line" ? latest.current.routes?.of(next.id)?.stops.map((stop) => stop.point) : [next.point];
@@ -175,6 +178,7 @@ export function useTransit({
       if (latest.current.closeOnMapTap) setPicks([]);
       return;
     }
+    if (latest.current.taken?.()) return;
     setPicks([next]);
     latest.current.onPick?.(next);
   }, []);

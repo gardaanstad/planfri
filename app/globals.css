@@ -522,6 +522,10 @@
   --sheet-gap: 8px;
   --sheet-bottom: 8px;
 }
+/* Under a project's sheet that has been lowered (sheets-under.ts): the map shows round it, not what it was opened over. */
+[data-slot="drawer-viewport"][data-put-away] {
+  opacity: 0;
+}
 /*
  * How far the page is pushed back behind a phone's sheet, and how far a
  * drag on the sheet has brought it forward (background-push.ts). The

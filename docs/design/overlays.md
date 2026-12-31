@@ -10,7 +10,7 @@ Pick the overlay by **what it holds**, not by where it's opened from.
 | Several filter sections                   | **Drawer** (`FilterSheet`), titled | Popover (`FilterPopover`) |
 | A yes/no question before a destructive or account action | **Drawer** (`ActionSheet`) titled with the question | `Dialog` |
 | A short form (profile, username, login)   | Drawer                      | `Dialog`                         |
-| Settings (Innstillinger)                  | Sheet, full height          | `Dialog`                         |
+| Settings (Innstillinger)                  | Sheet, full or folded       | `Dialog`                         |
 | Feedback after an action                  | Toast, top                  | Toast, bottom centre             |
 | An icon-only control's name               | —                           | Tooltip (`data-tooltip`)         |
 
@@ -18,31 +18,45 @@ Pick the overlay by **what it holds**, not by where it's opened from.
 
 A sheet is a non-modal drawer that holds a page and rests at set heights.
 
-- **Heights**: `middle` (58% of the screen, map above) and `full`, for
-  pages that go with the map: the list, a project opened from the map, a
-  profile, the account. A sheet that sits over the map may also **fold**
-  down to its header (the list to its head at 72px, still floating 8px
-  clear of the bottom, a project to its
-  header alone) when the map is touched; a tap on a folded sheet
-  unfolds it a step. A project whose street is drawn on the map has that
-  height as a stop of its own: a swipe down from the middle, or a tap on
-  the map, folds it, where else it would close; a swipe down from there
-  closes it. A live vehicle's holds a header and two lines, so it
+- **Heights**: `full`, `middle` (58% of the screen, map above) and
+  **folded**: the list to its head at 72px, still floating 8px clear of the
+  bottom, a panel to its header (`headerPoint`, measured), its title and
+  buttons. A tap on a folded sheet unfolds it a step.
+- **Every sheet folds**, whatever it holds and wherever it was opened from
+  (`layerSnap` in `explorer.tsx`): swiped down, it goes a step at a time,
+  full, middle, folded, and from there closes. Flung from the middle
+  (`flingVelocity`, some twice an ordinary swipe), it goes on past its header
+  and closes. Moving the map folds it too.
+- **One that's written in has no middle height**: a project edited or new, and
+  Innstillinger, as the dock that saves it stands at its foot. While
+  something unsaved lies folded, presses on the map open nothing. What a
+  sheet asks (unsaved edits) or opens (Historikk, a form) from its header
+  alone brings it up.
+- **A tap on the map** closes what was picked there: a station, a street, a
+  project. A project folds instead where its street is drawn there, or where
+  closing it would bring what it was opened from (Lagret, the full list) over
+  the map tapped on. Any other sheet folds. Folded, those stay.
+- **Under a lowered sheet is the map alone**: the list, or the panel
+  it was opened from, is put away as the sheet first comes down
+  (`sheets-under.ts`), and rises again, as it was and scrolled where it was,
+  as the sheet closes. A project opened at full height has the map brought to
+  it before it comes down.
+- A live vehicle's sheet holds a header and two lines, so it
   is only as high as that (`whole`: no blur along its edge), the search and
   the transit bar staying over the map; moving the map or a swipe down folds
   it, a swipe more closes it.
 - Below full height, a wheel or trackpad scroll on a sheet unfolds it a
   step, as a tap on a folded one does.
-- **Full height only** for pages that stand on their own: Lagret, Forslag,
-  Innstillinger, the editor, and a project opened from the list, which
-  covers the list it came from.
-- A sheet with a middle height opens there, unless the user asked for the
-  whole page (a deep link, "Les mer", writing a comment), which takes it to
-  `full`.
+- **Opened at full height**: pages that stand on their own (Lagret, Varsler,
+  Forslag, Brukere, Innstillinger, the editor).
+- Any other opens at its middle height, unless the user asked for the
+  whole page (a deep link, "Les mer", writing a comment) or it is opened from
+  one at full height (a project from Lagret), which takes it to `full`.
 - **Grip** (`SheetGrip`, the same as every drawer's), centred in a 20px
   strip (`gripStrip`) that the content rises all the way under, to the
   sheet's top edge, the grip drawn over it; only the grip's middle takes a
-  press. Nothing solid sits behind the grip: content scrolls up under it.
+  press. On a sheet with heights it is a button: a step up at a time, and
+  from the highest ("Vis mer av kartet") down to the lowest. Nothing solid sits behind the grip: content scrolls up under it.
   Sheets keep their grips behind a modal drawer; the list at full height,
   which can go no higher, has none.
 - **Header** (`PanelHeader`): back (if any), the title, the panel's actions,
@@ -61,6 +75,11 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   it scrolls. A blur along the screen's bottom edge says there is more.
 - Swiping below the lowest height closes it. Never a scrim: the map stays
   live.
+- A folded sheet always **names itself**, on its own surface: nothing that
+  has scrolled under its header shows (`FoldedSurface`). A project led by its photo, whose
+  header is but a strip of it then, has its title on the sheet's own surface
+  instead, as one without photos has (`useFoldedFace`), fading in over the
+  last of the way down, by where the sheet is.
 - Floating at `middle`, a sheet stands 8px clear of the screen edges and
   grows into them on its way to `full`; its text doesn't reflow as it does.
   Between folded and `middle` it stays the card it is.

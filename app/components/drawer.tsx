@@ -5,15 +5,21 @@ import { flushSync } from "react-dom";
 
 import { cx } from "@/app/lib/cn";
 import { mapFlying } from "@/app/lib/map-flight";
+import { whenSheetRests } from "@/app/lib/sheet-rest";
+import {
+  drawerMotion,
+  DrawerPlacesContext,
+  followDrawer,
+  headerPoint,
+  slideOf,
+  startSlide,
+} from "./drawer-follow";
 import type { watchKeyboard } from "./drawer-keyboard";
 import {
   changeDetails,
   createDrawerSwipe,
-  joinSlide,
   resolveSnapPoints,
-  slideOf,
   snapOffset,
-  startSlide,
   takeRelease,
   type DrawerChangeDetails,
   type DrawerSnapPoint,
@@ -95,19 +101,6 @@ function useHydrating() {
   );
 }
 
-/**
- * Where a drawer has `popup` now: how far down from the top of its height
- * it rests at its snap point, and how far a swipe has moved it.
- */
-function drawerMotion(popup: HTMLElement) {
-  const style = popup.style;
-  const read = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
-  return {
-    offset: read("--drawer-snap-point-offset"),
-    movement: read("--drawer-swipe-movement-y"),
-  };
-}
-
 // The popup's own transition time.
 const drawerDuration = 450;
 
@@ -185,9 +178,6 @@ function useDrawerMotion(
   }, [content, tracking, restOffset]);
 }
 
-/** The highest offset a drawer floats at (`floatingUpTo` in DrawerContent), for what it holds. */
-const FloatingUpToContext = React.createContext<() => number | null>(() => null);
-
 /**
  * How much shows of `fade`, a blur along a floating drawer's bottom edge: by
  * where the drawer is and nothing else, so it can't lag it, nor come or go
@@ -199,7 +189,7 @@ const FloatingUpToContext = React.createContext<() => number | null>(() => null)
  * from below the screen, or going out, the same.
  *
  * Under a finger it is placed on each move; along a slide it is run by an
- * animation with the drawer's own length, curve and start (`joinSlide`),
+ * animation with the drawer's own length, curve and start (`followDrawer`),
  * which the compositor runs as it runs the drawer's. On the popup (not
  * `held`), what carries it with the popup is undone the same way: eased back
  * by a transition of its own, it strayed up the sheet, over what it holds,
@@ -209,7 +199,7 @@ function useEdgeFade(
   fade: React.RefObject<HTMLElement | null>,
   { head, held }: { head: string; held: boolean },
 ) {
-  const floatingUpTo = React.useContext(FloatingUpToContext);
+  const { floatingUpTo } = React.useContext(DrawerPlacesContext);
   React.useLayoutEffect(() => {
     const element = fade.current;
     const popup =
@@ -219,7 +209,6 @@ function useEdgeFade(
     const style = element.style;
     let height = popup.offsetHeight;
     let reach = element.offsetHeight;
-    let animation: Animation | null = null;
     /**
      * How far down the drawer goes (from its full height) before its head
      * meets its bottom edge. Read as it sets off, and again as any of them
@@ -268,83 +257,27 @@ function useEdgeFade(
       if (filled > 0.5 && filled < reach) style.setProperty("transform", look(y, y, false));
       else style.removeProperty("transform");
     };
-    /** Under a finger last: a slide let go from there starts from how it stood. */
-    let dragged = false;
-    // Where the drawer was last followed to; other writes to its style
-    // leave it be.
-    let followed = "";
-    const follow = (again = false) => {
-      // Hydrating, it isn't placed yet; see `data-unmeasured`.
-      if (popup.hasAttribute("data-unmeasured") || reach <= 0) return;
-      const { offset, movement } = drawerMotion(popup);
-      const swiping = popup.hasAttribute("data-swiping");
-      // Below the screen, before it comes in and as it goes out (`--closed-transform`).
-      const closed = height + 2;
-      const away = popup.hasAttribute("data-starting-style") || popup.hasAttribute("data-ending-style");
-      const to = away ? closed : offset + movement;
-      const at = `${to} ${swiping}`;
-      if (at === followed && !again) return;
-      followed = at;
+    const followed = followDrawer(popup, {
+      height: () => height,
+      ready: () => reach > 0,
       // Setting off: a photo at its head may have scrolled since.
-      if (!dragged && !animation) meet = null;
-      animation?.cancel();
-      animation = null;
-      if (swiping) {
-        dragged = true;
-        style.setProperty("transform", look(to, to, true));
+      setOff: () => {
+        meet = null;
+      },
+      drag: (y) => {
+        style.setProperty("transform", look(y, y, true));
         style.setProperty("visibility", "visible");
-        return;
-      }
-      const released = dragged;
-      dragged = false;
-      // On the popup, its own `translate` holds it against the popup's
-      // offset, which a popup going out leaves as it was.
-      const stood = away ? offset + movement : to;
-      const slide = slideOf(popup);
-      const [from, end] =
-        (slide?.effect as KeyframeEffect | null | undefined)?.getKeyframes().map((frame) => {
-          const transform = String(frame.transform);
-          return transform.includes("%") ? closed : new DOMMatrixReadOnly(transform).m42;
-        }) ?? [];
-      rest(to);
-      if (!slide || from === undefined || end === undefined || from === end) return;
-      // Even in the drawer's travel but where it bends: keyframes there, as
-      // shares of the slide, whose curve the animation takes as a whole.
-      const bends = [floatingUpTo() ?? 0, meeting() - reach, meeting()];
-      const shares = [0, 1, ...bends.map((y) => (y - from) / (end - from))]
-        .filter((share) => share >= 0 && share <= 1)
-        .sort((a, b) => a - b);
-      const frames = shares.map((share) => ({
-        offset: share,
-        transform: look(from + (end - from) * share, stood, share === 0 && released),
-      }));
-      // It stands as it rests all the way: whole, or out of the way.
-      if (frames.every((frame) => frame.transform === frames[0].transform)) return;
-      style.setProperty("visibility", "visible");
-      const timing = slide.effect?.getTiming();
-      const own = element.animate(frames, {
-        duration: Number(timing?.duration) || 0,
-        easing: timing?.easing,
-        fill: "both",
-      });
-      joinSlide(slide, own);
-      animation = own;
-      own.finished.then(
-        () => {
-          if (animation !== own) return;
-          rest(to);
-          own.cancel();
-          animation = null;
+      },
+      rest,
+      bends: () => [floatingUpTo() ?? 0, meeting() - reach, meeting()],
+      tracks: [
+        {
+          element,
+          // On the popup, its own `translate` holds it against the popup's offset.
+          look: (y, { stood, released }, first) => ({ transform: look(y, stood, first && released) }),
         },
-        () => {},
-      );
-    };
-    // After the drawer's own hooks have heard of the write: let go, they
-    // set its slide back to the release (`takeRelease`).
-    const mutations = new MutationObserver(() => queueMicrotask(follow));
-    mutations.observe(popup, {
-      attributes: true,
-      attributeFilter: ["style", "data-swiping", "data-unmeasured", "data-starting-style", "data-ending-style"],
+      ],
+      run: () => style.setProperty("visibility", "visible"),
     });
     const resize = new ResizeObserver(() => {
       const [popupNow, reachNow] = [popup.offsetHeight, element.offsetHeight];
@@ -355,15 +288,14 @@ function useEdgeFade(
       meet = null;
       // Laid out anew as it sets off or comes to rest, it stands as it did.
       if (same && Math.abs(meeting() - before!) < 0.5) return;
-      follow(true);
+      followed.again();
     });
     resize.observe(popup);
     resize.observe(element);
-    follow(true);
+    followed.again();
     return () => {
-      mutations.disconnect();
+      followed.stop();
       resize.disconnect();
-      animation?.cancel();
       style.removeProperty("transform");
       style.removeProperty("visibility");
     };
@@ -690,7 +622,7 @@ function useScrolledMark(content: HTMLElement | null, enabled: boolean) {
 
 type DrawerProps = {
   open: boolean;
-  /** Heights it rests at: fractions of the screen's height, or pixels ("66px"). */
+  /** Heights it rests at: fractions of the screen's height, pixels ("66px"), or its header's (`headerPoint`). */
   snapPoints?: DrawerSnapPoint[];
   /** It stays where it is under a finger, what it holds scrolling: a page, not a sheet. */
   fixed?: boolean;
@@ -764,6 +696,34 @@ function afterAnimations(element: HTMLElement, aborted: () => boolean, run: () =
   return () => cancelAnimationFrame(frame);
 }
 
+/** Under a header a drawer is folded to: the room a flick down needs to close it. */
+const headerRoom = 8;
+/** However low its header, a folded drawer shows this much, as the list's does. */
+const headerLeast = 66;
+
+/** The header a drawer folds down to: the one drawn in it, of those it holds. */
+const headerOf = (popup: HTMLElement) =>
+  [...popup.querySelectorAll<HTMLElement>("[data-project-header], [data-panel-header]")].find(
+    (element) => element.offsetHeight > 0,
+  );
+
+/**
+ * How much of a drawer shows folded to `header`. As laid out: a sheet on its
+ * way draws what it holds elsewhere.
+ */
+function headerHeight(popup: HTMLElement, header: HTMLElement | undefined, viewportHeight: number) {
+  if (!header) return headerLeast;
+  let bottom = header.offsetHeight;
+  for (
+    let element: Element | null = header;
+    element instanceof HTMLElement && element !== popup;
+    element = element.offsetParent
+  )
+    bottom += element.offsetTop;
+  // Never so tall that it isn't out of the way.
+  return Math.min(Math.max(headerLeast, bottom + headerRoom), viewportHeight / 2);
+}
+
 const compositeKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]);
 
 function setRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
@@ -831,8 +791,8 @@ function DrawerContent({
   screenEdge?: React.ReactNode;
   /** The viewport's layer, over other drawers': `z-50` unless given. */
   layer?: string;
-  /** Moving at once (`instant`), or faster than usual (`quick`). */
-  motion?: "instant" | "quick";
+  /** Moving faster than usual (`quick`). */
+  motion?: "quick";
   /** Mounted open, it comes in from below, as one opened later does, rather than standing in place. */
   enters?: boolean;
   /** Size the content to the settled snap point; see `useDrawerMotion`. */
@@ -868,7 +828,7 @@ function DrawerContent({
   const popup = React.useRef<HTMLDivElement | null>(null);
   const [content, setContent] = React.useState<HTMLDivElement | null>(null);
   // Heights, kept from their last resize, and the offset last written.
-  const geometry = React.useRef({ popup: 0, viewport: 0, offset: "" });
+  const geometry = React.useRef({ popup: 0, viewport: 0, header: 0, offset: "" });
   const keyboardWatch = React.useRef<ReturnType<typeof watchKeyboard> | null>(null);
   const withKeyboard = React.useContext(KeyboardContext);
 
@@ -880,13 +840,33 @@ function DrawerContent({
     cancel(): void;
   } | null>(null);
 
-  const [{ host, writeOffset, letGoFloating, floatingUpTo }] = React.useState(() => {
-    const points = () =>
-      resolveSnapPoints(latest.current.snapPoints, geometry.current.popup, geometry.current.viewport);
+  // The header its `headerPoint` is measured by, watched as it grows a line.
+  const headerWatch = React.useRef<{ observer: ResizeObserver; header?: HTMLElement } | null>(null);
+
+  const [{ host, measureHeader, writeOffset, letGoFloating, places }] = React.useState(() => {
+    const points = () => {
+      const { popup, viewport, header } = geometry.current;
+      return resolveSnapPoints(latest.current.snapPoints, popup, viewport, header);
+    };
     const snapPoint = () =>
       letGoTo.current?.point ?? latest.current.snapPoint ?? latest.current.snapPoints?.[0] ?? null;
-    const activeOffset = () =>
-      snapOffset(points(), snapPoint(), geometry.current.popup, geometry.current.viewport);
+    const activeOffset = () => {
+      const { popup, viewport, header } = geometry.current;
+      return snapOffset(points(), snapPoint(), popup, viewport, header);
+    };
+    /** How high its header stands now, for its `headerPoint`, if it has one. */
+    const measureHeader = () => {
+      const element = popup.current;
+      if (!element || !latest.current.snapPoints?.includes(headerPoint)) return;
+      const header = headerOf(element);
+      const watch = headerWatch.current;
+      if (watch && watch.header !== header) {
+        watch.observer.disconnect();
+        watch.header = header;
+        if (header) watch.observer.observe(header);
+      }
+      geometry.current.header = headerHeight(element, header, geometry.current.viewport);
+    };
     /** Its point's offset, written to the popup when it moves. */
     const writeOffset = () => {
       const element = popup.current;
@@ -947,9 +927,10 @@ function DrawerContent({
       points,
       activeOffset,
       popupHeight: () => geometry.current.popup,
+      measure: measureHeader,
       // The popup's own, by its classes below.
       slideDuration: () =>
-        pace.current === "instant" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? 0
           : pace.current === "quick"
             ? 340
@@ -959,12 +940,14 @@ function DrawerContent({
       onOpenChange: (next, details) => latest.current.onOpenChange?.(next, details),
       keyboard: () => keyboardWatch.current,
     };
-    return { host, writeOffset, letGoFloating, floatingUpTo };
+    /** Folded to its header, that far down. */
+    const foldedAt = () => points().find(({ value }) => value === headerPoint)?.offset ?? null;
+    return { host, measureHeader, writeOffset, letGoFloating, places: { floatingUpTo, foldedAt } };
   });
   const [swipe] = React.useState(() => createDrawerSwipe(host));
 
   useDrawerMotion(content, restOffset, onMotion);
-  useFloatingShape(content, floating, letGoFloating, floatingUpTo);
+  useFloatingShape(content, floating, letGoFloating, places.floatingUpTo);
   useScrolledMark(content, hasSnapPoints);
   const measured = useMeasured();
   const inLayer = React.useContext(SheetLayerContext);
@@ -980,17 +963,34 @@ function DrawerContent({
       // its bottom edge or runs past it, by its shape (`--sheet-bottom`).
       geometry.current.viewport =
         frame.offsetHeight + (Number.parseFloat(getComputedStyle(frame).bottom) || 0);
+      measureHeader();
       writeOffset();
+    };
+    // Its header a line taller, folded to it: once it rests, or a slide on
+    // its way would turn to another place.
+    let waiting = () => {};
+    headerWatch.current = {
+      observer: new ResizeObserver(() => {
+        waiting();
+        waiting = whenSheetRests(element, () => {
+          if (element.hasAttribute("data-swiping")) return;
+          measureHeader();
+          writeOffset();
+        });
+      }),
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(frame);
     return () => {
+      waiting();
       observer.disconnect();
-      geometry.current = { popup: 0, viewport: 0, offset: "" };
+      headerWatch.current?.observer.disconnect();
+      headerWatch.current = null;
+      geometry.current = { popup: 0, viewport: 0, header: 0, offset: "" };
     };
-  }, [mounted, writeOffset]);
+  }, [mounted, measureHeader, writeOffset]);
   // A new point, or new points: written only when the offset moves. The
   // parent's own point, set while one let go to waited, wins.
   React.useLayoutEffect(() => {
@@ -999,7 +999,10 @@ function DrawerContent({
       request.cancel();
       letGoTo.current = null;
     }
-    if (mounted) writeOffset();
+    if (!mounted) return;
+    // By the header it has now, which may be another since it was measured.
+    if (latest.current.snapPoint === headerPoint) measureHeader();
+    writeOffset();
   });
   // Gone, it tells no one where it was let go.
   React.useEffect(() => () => letGoTo.current?.cancel(), []);
@@ -1099,7 +1102,6 @@ function DrawerContent({
         floating === undefined
           ? "inset-0"
           : "top-0 right-(--sheet-gap) bottom-(--sheet-bottom) left-(--sheet-gap) origin-top overflow-clip rounded-b-sheet [contain:layout]",
-        floating === undefined && motion === "instant" && "transition-none",
         floating === undefined && motion === "quick" && "duration-340",
       )}
       onPointerDown={(event) => swipe.pointerDown(event.nativeEvent)}
@@ -1143,7 +1145,7 @@ function DrawerContent({
             : "[--sheet-gap:inherit] [--sheet-bottom:inherit] bottom-[calc(-1*var(--sheet-bottom))]",
           // Its slide's length is the host's (`slideDuration`); let go, its
           // curve is a spring's (`glide` in drawer-swipe.ts).
-          motion === "instant" ? "transition-none" : "transition-[transform,height,opacity,filter]",
+          "transition-[transform,height,opacity,filter]",
           motion === "quick" ? "duration-340" : "duration-450",
           className,
         )}
@@ -1152,7 +1154,7 @@ function DrawerContent({
           if (compositeKeys.has(event.key)) event.stopPropagation();
         }}
       >
-        <FloatingUpToContext value={floatingUpTo}>{edge}</FloatingUpToContext>
+        <DrawerPlacesContext value={places}>{edge}</DrawerPlacesContext>
         {handle}
         <div
           ref={setContent}
@@ -1168,10 +1170,10 @@ function DrawerContent({
             contentClassName ?? "min-h-0 flex-1 overflow-hidden select-text",
           )}
         >
-          {children}
+          <DrawerPlacesContext value={places}>{children}</DrawerPlacesContext>
         </div>
       </div>
-      <FloatingUpToContext value={floatingUpTo}>{screenEdge}</FloatingUpToContext>
+      <DrawerPlacesContext value={places}>{screenEdge}</DrawerPlacesContext>
     </div>
   );
 }

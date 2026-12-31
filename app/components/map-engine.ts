@@ -167,8 +167,8 @@ export function mapEngine(
     flightStarted(500);
   };
   // A change of zoom flies; at the same zoom it pans in step with a drawer sliding.
-  const moveTo = (center: Point, zoom: number) => {
-    if (reducedMotion()) surface.jumpTo(center, zoom);
+  const moveTo = (center: Point, zoom: number, unseen = false) => {
+    if (unseen || reducedMotion()) surface.jumpTo(center, zoom);
     else if (zoom !== surface.zoom()) fly(center, zoom);
     else {
       surface.easeTo(center, zoom, { duration: 450, easing: panEase });
@@ -204,25 +204,25 @@ export function mapEngine(
 
   report();
   return {
-    fit(points, { bottom = covered().bottom, left = covered().left, top = 0, maxZoom = 15 } = {}) {
+    fit(points, { bottom = covered().bottom, left = covered().left, top = 0, maxZoom = 15, unseen = false } = {}) {
       if (!points.length) return;
       const { center, zoom } = framing(surface.view(), boxOf(points), { ...margins({ left, top, bottom }), maxZoom }, mapLimits);
-      if (reducedMotion()) surface.jumpTo(center, zoom);
+      if (unseen || reducedMotion()) surface.jumpTo(center, zoom);
       else fly(center, zoom);
     },
-    center(points, { bottom = covered().bottom, maxZoom = 14 } = {}) {
+    center(points, { bottom = covered().bottom, maxZoom = 14, unseen = false } = {}) {
       if (!points.length) return;
       const { left } = covered();
       const box = boxOf(points);
       const current = surface.zoom();
       // Larger than the map in sight: out until all of it shows.
       const whole = framing(surface.view(), box, margins({ left, bottom }), mapLimits);
-      if (whole.zoom < current) return moveTo(whole.center, whole.zoom);
+      if (whole.zoom < current) return moveTo(whole.center, whole.zoom, unseen);
       const framingZoom = Math.min(boundsZoom(surface.view(), box, [128 + left, 128 + bottom], mapLimits), maxZoom);
       // Far enough out that the project is a speck: frame it instead.
       const zoom = current < framingZoom - 4 ? framingZoom : current;
       const scale = 2 ** zoom;
-      moveTo(pointOf([(box[0] + box[2]) / 2 - left / 2 / scale, (box[1] + box[3]) / 2 + bottom / 2 / scale]), zoom);
+      moveTo(pointOf([(box[0] + box[2]) / 2 - left / 2 / scale, (box[1] + box[3]) / 2 + bottom / 2 / scale]), zoom, unseen);
     },
     show(to, area, bottom = covered().bottom) {
       // At the zoom it had, the middle of that area centered in the part of

@@ -180,7 +180,8 @@ export type MapOverlay = {
 export type MapApi = {
   /**
    * Frames the points; `bottom` keeps room for a sheet over the map, `left`
-   * for a panel over its left edge, `top` for a card over its top.
+   * for a panel over its left edge, `top` for a card over its top. `unseen`,
+   * a sheet covering all of it: at once.
    */
   fit: (
     points: Point[],
@@ -189,6 +190,7 @@ export type MapApi = {
       left?: number;
       top?: number;
       maxZoom?: number;
+      unseen?: boolean;
     },
   ) => void;
   /**
@@ -196,7 +198,7 @@ export type MapApi = {
    * current zoom; it zooms out if they reach past that part, till all of
    * them show, and, zoomed far out, in to frame them.
    */
-  center: (points: Point[], options?: { bottom?: number; maxZoom?: number }) => void;
+  center: (points: Point[], options?: { bottom?: number; maxZoom?: number; unseen?: boolean }) => void;
   /**
    * Shows the view; with `area`, the middle of that area is centered above
    * a sheet that may have changed height since, at the view's zoom.

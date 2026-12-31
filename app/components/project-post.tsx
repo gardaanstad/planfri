@@ -108,7 +108,7 @@ import ProjectRelations, {
   ProgrammeSections,
 } from "./project-relations";
 import { programmeBudget, sectionsOf } from "../lib/programmes";
-import { markPhoto, PanelFrameContext, usePanelExpand } from "./panel";
+import { markPhoto, PanelFrameContext, usePanelExpand, usePanelUnfold } from "./panel";
 
 // The editor's fields, only in edit mode and with the composer's photos:
 // loaded then, or ahead while the page is idle (explorer.tsx).
@@ -235,6 +235,8 @@ type Props = {
   closeOnEscape?: boolean;
   /** What closes it while it holds unsaved edits: it asks first. Empty otherwise. */
   closeRef?: RefObject<(() => void) | null>;
+  /** Edit mode begun, or ended. */
+  onEditing?: (editing: boolean) => void;
   onClose: () => void;
   feedback?: ReactNode;
   saved: boolean;
@@ -1683,6 +1685,7 @@ function ProjectPost({
   initialResearch,
   closeOnEscape = false,
   closeRef,
+  onEditing,
   onClose,
   mobile = false,
   feedback,
@@ -1706,6 +1709,9 @@ function ProjectPost({
   const tabScroll = useRef<Record<string, number>>({});
   const { user, canModerate, requireLogin } = useAuth();
   const { editProject, mutate, suggest, projects } = useCommunity();
+  // Phones: the sheet up to its full height, or up a step from its header alone.
+  const expandPanel = usePanelExpand();
+  const unfoldPanel = usePanelUnfold();
   // The research edit mode first opens with, then what saving resolves.
   const research = useRef(initialResearch);
   const researched = useRef<(() => void) | null>(null);
@@ -1895,6 +1901,8 @@ function ProjectPost({
     setNote("");
     setStage("edit");
     contentRef.current?.scrollTo({ top: 0 });
+    // Its dock, with what saves it, stands at the sheet's foot.
+    expandPanel?.();
   }
   function stopEditing() {
     setDraft(null);
@@ -1921,6 +1929,7 @@ function ProjectPost({
   function openHistory() {
     scrolledTo.current = contentRef.current?.scrollTop ?? 0;
     setHistory(true);
+    unfoldPanel?.();
   }
   function closeHistory() {
     flushSync(() => setHistory(false));
@@ -1931,13 +1940,22 @@ function ProjectPost({
   function close() {
     if (history) return closeHistory();
     if (!draft) return onClose();
-    if (stage !== "edit") return setStage("edit");
-    if (dirty) setStage("discard");
-    else stopEditing();
+    // Folded, what the dock asks isn't in sight: it's asked again.
+    if (stage !== "edit" && !unfoldPanel) return setStage("edit");
+    if (!dirty) return stopEditing();
+    setStage("discard");
+    // Asked in the dock: from a sheet swiped away, once it has come back.
+    if (expandPanel) requestAnimationFrame(() => setTimeout(expandPanel));
   }
   useLayoutEffect(() => {
     if (closeRef) closeRef.current = dirty ? close : null;
   });
+  const editing = Boolean(draft);
+  useLayoutEffect(() => {
+    if (!editing || !onEditing) return;
+    onEditing(true);
+    return () => onEditing(false);
+  }, [editing, onEditing]);
   // Back from logging in to suggest a change: edit mode again.
   const member = Boolean(user?.username);
   const resumeEdit = useEffectEvent(() => startEditing());
@@ -2332,11 +2350,11 @@ function ProjectPost({
   };
   // Phones: the photo leads the post, out to the sheet's top edge.
   const leadPhoto = mobile && Boolean(gallery) && !draft;
-  useLayoutEffect(() => markPhoto(contentRef.current, "data-photo-led", leadPhoto));
+  const told = history && !draft;
+  useLayoutEffect(() => markPhoto(contentRef.current, "data-photo-led", leadPhoto && !told));
   // Bounced past its top, the photo grows to fill the gap over it.
   useOverscrollStretch(contentRef, "[data-lead-gallery]", leadPhoto);
   const yearHistory = yearDrift(project);
-  const told = history && !draft;
   const content = (
     <ProjectEditContext value={edit}>
       {told && (
@@ -2366,6 +2384,7 @@ function ProjectPost({
           actions={actions}
           scrollRootRef={contentRef}
           photos={Boolean(gallery)}
+          covered={told}
         />
         <div className="relative flex min-h-0 flex-1 flex-col" data-project-sheet="">
         <div
@@ -2413,7 +2432,7 @@ function ProjectPost({
                           top. */}
                       <div
                         className={cx(
-                          "relative -mx-4.5 -mt-0.5 mb-4",
+                          "relative -mx-4.5 -mt-0.5 mb-4 group-data-faced/drawer-popup:invisible",
                           "after:pointer-events-none after:absolute after:inset-x-0 after:top-0 after:h-20 after:bg-linear-to-b after:from-scrim/30 after:to-transparent",
                         )}
                         data-lead-gallery=""

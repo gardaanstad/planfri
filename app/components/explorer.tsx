@@ -1,4 +1,12 @@
 "use client";
+/*
+ * React Compiler's own checks, off for this file: until Dec 31 2026 its lint
+ * crashed on the explorer and told nothing ("Unexpected hoisted function").
+ * What it tells since is of how the whole is written (functions called above
+ * where they're declared, refs that handlers write), to be gone through when
+ * the compiler is taken into use, not piece by piece.
+ */
+/* eslint-disable react-hooks/immutability, react-hooks/preserve-manual-memoization, react-hooks/refs */
 
 import {
   type ComponentProps,
@@ -149,6 +157,7 @@ import {
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer-part";
+import { drawerMotion, headerPoint } from "./drawer-follow";
 import {
   CoveredLayer,
   DrawerGrip,
@@ -156,6 +165,7 @@ import {
   gripTarget,
   mobileDrawerClasses,
   Panel,
+  PanelHeader,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
 import { fold, searchIndex, searchNames, searchOptionId, searchProjects } from "../lib/search";
@@ -378,24 +388,24 @@ const drawerSnapPoints: DrawerSnapPoint[] = [
 // How long the full list takes to come down to meet a project; the drawers'
 // own 450ms otherwise.
 const meetTime = 340;
-// A project over the map rests at the middle height or the full one. A touch
-// on the map folds it down to its header's tiles (a height in
-// pixels, measured; see `foldHeight`), over the folded list. The folded
-// height is a stop only while it rests there: a swipe down from the middle
-// height closes the project in one go. But while its street is drawn on the
-// map, which is then what's looked at, that swipe folds it too.
-const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
+// Every panel, wherever it was opened from, folds down to its header, out of
+// the map's way: by a swipe down from the middle, or as the map is moved. A
+// swipe down from there closes it, as does a fling from the middle. One
+// that's written in (a project edited or new, settings) has no middle
+// height: its fields and the dock that saves them want all of it.
+const panelSnapPoints: DrawerSnapPoint[] = [headerPoint, middleSnapPoint, 1];
+const writtenSnapPoints: DrawerSnapPoint[] = [headerPoint, 1];
 /**
  * A vehicle's sheet, which holds a header and two lines: all of it, or, out of
  * the map's way as the map is moved or it's swiped down, its header, over
  * the folded list.
  */
 const vehicleSnapPoint = "123px";
-const vehicleSnapPoints: DrawerSnapPoint[] = [compactSnapPoint, vehicleSnapPoint];
+const vehicleSnapPoints: DrawerSnapPoint[] = [headerPoint, vehicleSnapPoint];
 /** The map it covers. */
 const vehicleMapInset = Number.parseInt(vehicleSnapPoint) + 8;
-/** Folded, a project's snap point is its height in pixels. */
-const isFolded = (point: DrawerSnapPoint | null) => typeof point === "string";
+/** The list down to its head, or a panel to its header. */
+const isFolded = (point: DrawerSnapPoint | null) => point === compactSnapPoint || point === headerPoint;
 /** The place menu's first option: the place the map is in. */
 /**
  * What the search finds places by, in "Sted"'s order: the main cities, then
@@ -442,30 +452,18 @@ function zoomedIntoPlace(name: string, view: Bounds) {
 /** Whether a linked place is all of Norway: `?sted=Norge`. */
 const isNorway = (name: string | undefined) => name?.trim().toLocaleLowerCase("nb") === "norge";
 
-/** The open project's drawer, the last one in while another leaves. */
-const projectDrawer = () =>
+/** An open panel's drawer, the last one in while another project's leaves. */
+const drawerOf = (layer: Layer) =>
   [
     ...document.querySelectorAll<HTMLElement>(
-      "[data-project-drawer]:not([data-ending-style])",
+      `[data-panel-drawer="${layer}"]:not([data-ending-style])`,
     ),
   ].at(-1);
 
-/**
- * How much of the open project's drawer shows folded: its header
- * alone, the title and its buttons, out of the map's way. Never lower than
- * the folded list, which it covers.
- */
-function foldHeight(): DrawerSnapPoint {
-  const drawer = projectDrawer();
-  const bar = drawer?.querySelector("[data-project-header]");
-  if (!drawer || !bar) return compactSnapPoint;
-  const popup = drawer.closest("[data-slot=drawer-popup]") ?? drawer;
-  // 8px under the header: the room a
-  // flick down needs to close it.
-  const height = Math.round(
-    bar.getBoundingClientRect().bottom - popup.getBoundingClientRect().top + 8,
-  );
-  return `${Math.max(compactMapInset, height)}px`;
+/** How much of a panel's drawer shows where it rests, in pixels. */
+function drawerInset(layer: Layer) {
+  const drawer = drawerOf(layer);
+  return drawer ? drawer.offsetHeight - drawerMotion(drawer).offset : compactMapInset;
 }
 // The map controls ride a drawer's top edge, 14px clear of its border.
 // They fade out midway up a swipe (`coverControls`), on a layer of their own
@@ -545,27 +543,28 @@ function coverControls(slot: HTMLElement | null, motion: DrawerMotion) {
 }
 /** A drawer's slot for the map controls, once it's drawn: heard of by the map alone (`MapInSlot`). */
 type ControlsSlot = { current: HTMLDivElement | null; subscribe: (listener: () => void) => () => void };
+const makeSlot = () => {
+  const listeners = new Set<() => void>();
+  const slot: ControlsSlot = {
+    current: null,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const node = (element: HTMLDivElement | null) => {
+    slot.current = element;
+    for (const listener of listeners) listener();
+  };
+  return { slot, node };
+};
 /**
  * A drawer's slot for the map controls, which follow its motion. Its element
  * isn't the explorer's state: that rendered the whole explorer again in the
  * commit a sheet came in with, before its first frame.
  */
 function useControlsSlot() {
-  const [{ slot, node }] = useState(() => {
-    const listeners = new Set<() => void>();
-    const slot: ControlsSlot = {
-      current: null,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    };
-    const node = (element: HTMLDivElement | null) => {
-      slot.current = element;
-      for (const listener of listeners) listener();
-    };
-    return { slot, node };
-  });
+  const [{ slot, node }] = useState(makeSlot);
   const follow = useCallback(
     (motion: DrawerMotion) => coverControls(slot.current, motion),
     [slot],
@@ -611,6 +610,18 @@ function SearchInput({
       />
     </>
   );
+}
+/** Every panel's slot, by its layer, on its drawer: the map's controls stand in that of the one on top while it's over the map. */
+function usePanelSlots() {
+  const [slotOf] = useState(() => {
+    const slots = new Map<Layer, ReturnType<typeof makeSlot>>();
+    return (layer: Layer) => {
+      let made = slots.get(layer);
+      if (!made) slots.set(layer, (made = makeSlot()));
+      return made;
+    };
+  });
+  return slotOf;
 }
 /** The search's ✕: its wash a step smaller than the bar's (`cellWash`). */
 const clearWash = cx(
@@ -1052,22 +1063,14 @@ export default memo(function Explorer({
   // A project opened over the map rests at the middle height with the list
   // at the same height behind it, so closing it leaves the list there. From
   // the full list, the list comes down to meet it, in step, and goes back up
-  // as it closes (see `backToFullList`); from under a folded project, the
-  // list rises behind it, unseen, once it is up.
+  // as it closes (see `backToFullList`). Otherwise the list stays as it was,
+  // put away while the project's sheet is lowered (sheets-under.ts).
   const meetPost = useRef(false);
   const meetPending = useRef(false);
-  const raiseBehindPost = useRef(false);
-  // A project folded over the map has the list folded under it; the list
-  // comes back up to the middle height as the project closes.
-  const listUnderFolded = useRef(false);
-  // Opened over the folded list, a project leaves it folded: closing the
-  // project goes back to it.
-  const listStaysFolded = useRef(false);
   // Opened from the full list, a project leaves it as it was: closing the
   // project takes the list back to full height, scrolled where it was, its
   // projects kept in place until it comes down over the map again.
   const backToFullList = useRef(false);
-  const [snapInstantly, setSnapInstantly] = useState(false);
   // Coming down to meet a project, the list moves a little quicker than the
   // project rises, so it is out from under it first.
   const [meetQuickly, setMeetQuickly] = useState(false);
@@ -1076,13 +1079,6 @@ export default memo(function Explorer({
     const timer = window.setTimeout(() => setMeetQuickly(false), meetTime);
     return () => window.clearTimeout(timer);
   }, [meetQuickly]);
-  useLayoutEffect(() => {
-    if (!snapInstantly) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setSnapInstantly(false));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [snapInstantly]);
   const drawerHandleRef = useRef<HTMLButtonElement>(null);
   // What opened each open project, for focus to go back to as it closes.
   const projectTriggers = useRef(new Map<string, HTMLElement | SVGElement>());
@@ -1157,13 +1153,14 @@ export default memo(function Explorer({
   const [postTarget, setPostTarget] = useState<PostTarget>({});
   const [postId, setPostId] = useState<string | null>(initialProjectId || null);
   // Phones: a project opened from the map or the list opens at the middle
-  // height, over the map centered on it; dragged up, it takes the full height.
-  const [postSnap, setPostSnap] = useState<{
-    id: string;
-    point: DrawerSnapPoint;
-    /** Its folded height, once it's been drawn. */
-    fold?: DrawerSnapPoint;
-  } | null>(null);
+  // height, over the map centered on it; from elsewhere (its own address,
+  // Lagret, another project), at the full one. From either it goes to any of
+  // its heights (`panelSnapPoints`).
+  const [postSnap, setPostSnap] = useState<{ id: string; point: DrawerSnapPoint } | null>(null);
+  const pointOf = (id: string | null): DrawerSnapPoint => (postSnap && postSnap.id === id ? postSnap.point : 1);
+  const postPoint = pointOf(postId);
+  // It's being edited: at its full height, or folded.
+  const [editingPost, setEditingPost] = useState(false);
   // Its cross-sections or intersections drawn on the map.
   const postStreet = Boolean(useOpenStreet(postId ?? ""));
   // Desktop: the explorer list hidden, the map at full width. Panels still
@@ -1242,8 +1239,8 @@ export default memo(function Explorer({
   const [postScroll, setPostScroll] = useState(0);
   // An entry asked to be framed, once its panel is drawn (`openEntry`).
   const frameAsked = useRef<string | null>(null);
-  // Phones: an entry's drawer rests at the middle height or the full one;
-  // swiped down from the middle, it closes. One the page was opened on
+  // Phones: an entry's drawer rests at the middle height or the full one, or
+  // folded to its header. One the page was opened on
   // stands at full height, as the server renders it.
   const [entrySnap, setEntrySnap] = useState<DrawerSnapPoint>(
     initialEntry ? 1 : middleSnapPoint,
@@ -1255,13 +1252,16 @@ export default memo(function Explorer({
   // Phones, signed out: the account tile's settings drawer.
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   // Phones: a profile's drawer, and one's own, rests at the middle height or
-  // the full one; swiped down from the middle, it closes. One the page was
+  // the full one, or folded to its header. One the page was
   // opened on stands at full height, as the server renders it.
   const [profileSnap, setProfileSnap] = useState<DrawerSnapPoint>(
     initialProfile ? 1 : middleSnapPoint,
   );
   const [accountSnap, setAccountSnap] =
     useState<DrawerSnapPoint>(middleSnapPoint);
+  // Phones: Lagret, Varsler, Forslag, Brukere and a new project open at full
+  // height; the heights those open have been moved to since.
+  const [pageSnaps, setPageSnaps] = useState<Partial<Record<Layer, DrawerSnapPoint>>>({});
   // The account panel opens on the profile, or on its settings; `n` starts
   // it afresh when the menu picks one while it is open.
   const [accountStart, setAccountStart] = useState<{
@@ -1372,11 +1372,12 @@ export default memo(function Explorer({
   const [vehicleSnap, setVehicleSnap] = useState<DrawerSnapPoint>(vehicleSnapPoint);
   const transit = useTransit({
     onPick: (pick) => {
+      // Another picked over a folded one comes up from it.
       if (pick.kind === "vehicle") {
         setVehicleSnap(vehicleSnapPoint);
         // The list lies no higher under it than it does folded.
         setSnapPoint(compactSnapPoint);
-      } else if (!transit.pick || transit.pick.kind === "vehicle") setTransitSnap(middleSnapPoint);
+      } else if (!transit.pick || transit.pick.kind === "vehicle" || isFolded(transitSnap)) setTransitSnap(middleSnapPoint);
       // It shows over what's open, which stays a step back; another picked
       // from it takes its place.
       const again = Boolean(window.history.state?.station);
@@ -1408,6 +1409,7 @@ export default memo(function Explorer({
       ),
     closeOnMapTap: isMobile,
     sheets: isMobile,
+    taken: writingOverMap,
     year: timeTravel.on ? timeTravel.year : null,
   });
   // Closed otherwise than by a step back (the layer turned off, a tap on
@@ -1434,7 +1436,8 @@ export default memo(function Explorer({
   const streetPicked = useRef<(at: Point) => void>(() => {});
   const showOnStreet = useRef<(places: Point[]) => void>(() => {});
   const streets = useStreets({
-    pressable: !postId,
+    // Phones: nor under what lies over a street's sheet, lowered.
+    pressable: !postId && !(isMobile && (entryPath || profileName || editorOpen)),
     onPick: ({ on }) => streetPicked.current(on.foot),
     onShow: useCallback((places: Point[]) => showOnStreet.current(places), []),
   });
@@ -1442,7 +1445,7 @@ export default memo(function Explorer({
     streetPicked.current = (at: Point) => {
       if (postId) closePost(false);
       transit.close();
-      if (!streets.pick) setStreetSnap(middleSnapPoint);
+      if (!streets.pick || isFolded(streetSnap)) setStreetSnap(middleSnapPoint);
       // Under the sheet or the panel it opens, it moves clear, to the middle
       // of the map left in sight.
       const bottom = isMobile ? middleMapInset() : 0;
@@ -1457,15 +1460,8 @@ export default memo(function Explorer({
     showOnStreet.current = (places: Point[]) => {
       // Lesemodus has no map to show it on.
       if (reading) toggleReading();
-      // On phones the project's sheet steps down to its middle, the cut above
-      // it, and so does the list it was opened from, behind it.
-      if (isMobile && postId) {
-        setPostSnap({ id: postId, point: middleSnapPoint, fold: foldHeight() });
-        if (snapPoint === 1) {
-          backToFullList.current = true;
-          setSnapPoint(middleSnapPoint);
-        }
-      }
+      // On phones the project's sheet steps down to its middle, the cut above it.
+      if (isMobile) movePost(middleSnapPoint);
       withMap((api) => api.fit(places, { bottom: isMobile ? middleMapInset() : undefined, maxZoom: 18.5 }));
     };
   });
@@ -1644,14 +1640,35 @@ export default memo(function Explorer({
           ? { ...view, bounds: mapApi.current.boundsAbove(mapInset.current) }
           : view,
     };
+    // Phones: under its sheet; see `framePostUnder`.
     if (isMobile) return;
     const project = projects.find((item) => item.id === id);
     // Clear of the panel, over the map's left edge (`leftInset`), once
     // the panel is drawn.
-    // One drawn as the street it plans is framed as near as that shows well.
-    const maxZoom = streets.plans.some(({ projectId }) => projectId === id) ? 17.5 : undefined;
     if (frame && project)
-      afterPaint(() => mapApi.current?.fit(framePoints(project, projects), { maxZoom }));
+      afterPaint(() => mapApi.current?.fit(framePoints(project, projects), { maxZoom: postZoom(id) }));
+  }
+  /** How near a project is framed: one drawn as the street it plans, as near as that shows well. */
+  const postZoom = (id: string) =>
+    streets.plans.some(({ projectId }) => projectId === id) ? 17.5 : undefined;
+  // Phones: the project the map has been brought to, once each time it's open.
+  const framedPost = useRef<string | null>(null);
+  /**
+   * Phones: a project opened at its full height leaves the map where it was,
+   * out of sight. Before its sheet comes down, the map under it is brought to
+   * the project, above where the sheet comes to rest, still unseen. One
+   * linked to with a view of the map keeps its zoom.
+   */
+  function framePostUnder() {
+    if (!isMobile || !postId || postPoint !== 1 || framedPost.current === postId) return;
+    const project = projects.find((item) => item.id === postId);
+    if (!project) return;
+    framedPost.current = postId;
+    const points = framePoints(project, projects);
+    const options = { bottom: middleMapInset(), maxZoom: postZoom(postId), unseen: true };
+    withMap((api) =>
+      initial.view && postId === initialProjectId ? api.center(points, options) : api.fit(points, options),
+    );
   }
   /** What opened in the year shown, over the time rail and beside the list. */
   const showInYear = useCallback(
@@ -1687,6 +1704,15 @@ export default memo(function Explorer({
         listMapInset(listPointAfterPost()),
       );
     else if (view.before) mapApi.current?.show(view.before);
+    else if (isMobile && mapViewRef.current && mapApi.current) {
+      // Moved by hand meanwhile, it stays: the list follows it there now,
+      // another list, from its top, as when the map is moved over it.
+      listRef.current?.scrollTo({ top: 0 });
+      return onMapView({
+        ...mapViewRef.current,
+        bounds: mapApi.current.boundsAbove(listMapInset(listPointAfterPost())),
+      });
+    }
     // The folded list shows only its filters, so it stays at its top.
     if (isMobile && snapPoint === compactSnapPoint) return;
     // Opened from the map, its card isn't what the list was showing: the
@@ -1746,7 +1772,10 @@ export default memo(function Explorer({
     showSection(path === "/forslag" ? "suggestions" : (state.section ?? state.sectionBelow ?? null));
     // As does a station, whose panel its step brings back.
     if (!state.station) transit.close();
-    else if (transit.near && !transit.pick) transit.reopen();
+    else if (transit.near && !transit.pick) {
+      if (isFolded(transitSnap)) setTransitSnap(middleSnapPoint);
+      transit.reopen();
+    }
     const profile = routeParam(path, "/profil/");
     if (profile) {
       // Moving forward into a profile keeps whatever it was opened over,
@@ -1775,6 +1804,16 @@ export default memo(function Explorer({
     setEntryPath(nextEntry);
     setEntryFrom(entryHere ? (state.entryFrom ?? null) : null);
     setEntryOverPost(over !== null);
+    // A project come back to stands over the map again where it did, up from
+    // its header if it was folded; or, as when it opened, at its full height
+    // over a panel that has it.
+    const reopened = next !== null && next !== postId;
+    const page: SectionLayer | null = state.section ?? state.sectionBelow ?? null;
+    const overPanel = (page !== null && layerPoint(page) === 1) || (nextEntry !== null && entrySnap === 1);
+    const overMap = isMobile && reopened && pointOf(next) !== 1 && !overPanel;
+    if (reopened) setPostSnap(overMap ? { id: next, point: middleSnapPoint } : null);
+    // The full list comes down to it.
+    if (overMap && snapPoint === 1) meetPost.current = backToFullList.current = true;
     setPostId(next);
     // Closed by the browser's Back, a project gives focus back to what
     // opened it, as by its own; or, one lying ready under it (Lesemodus on
@@ -1806,8 +1845,15 @@ export default memo(function Explorer({
       if (view && !leftPlace) afterPaint(() => withMap((api) => api.show(view)));
       return;
     }
-    if (next && next !== postId) enterPostView(next);
-    else if (!next) leavePostView();
+    if (reopened) {
+      enterPostView(next);
+      // Phones: over the map again, the map comes to it as when it opened.
+      const project = projects.find((item) => item.id === next);
+      if (overMap && project) {
+        framedPost.current = next;
+        afterPaint(() => mapApi.current?.center(framePoints(project, projects), { bottom: middleMapInset() }));
+      }
+    } else if (!next) leavePostView();
   });
   useEffect(() => {
     if (toCome || !popped.current) return;
@@ -2066,6 +2112,10 @@ export default memo(function Explorer({
   if (!profileName && !leaving("profile") && panelProfileName)
     setPanelProfileName(null);
   if (!entryPath && !leaving("entry") && panelEntryPath) setPanelEntryPath(null);
+  // Closed, a page opens at full height again.
+  const closedPages = (Object.keys(pageSnaps) as Layer[]).filter((layer) => !liveLayers.includes(layer) && !leaving(layer));
+  if (closedPages.length)
+    setPageSnaps(Object.fromEntries(Object.entries(pageSnaps).filter(([layer]) => !closedPages.includes(layer as Layer))));
   // The station's panel keeps it while sliding away.
   const [panelPick, setPanelPick] = useState(transit.pick);
   if (transit.pick && transit.pick !== panelPick) setPanelPick(transit.pick);
@@ -2308,59 +2358,120 @@ export default memo(function Explorer({
     if (initialProjectId) enterPostView(initialProjectId, !initial.view);
   }
   /**
-   * On phones, a tap on the map closes a project opened from it at once; a
-   * drag or a pinch folds it instead (see `onMapGesture`). So does a tap
-   * while its street is drawn there, to see more of it; folded, it stays.
+   * On phones, a tap on the map closes what was picked on it (a station, a
+   * street, a project) at once; a drag or a pinch folds it instead (see
+   * `onMapGesture`). So does a tap on a project while its street is drawn
+   * there, to see more of it, while it's edited, or where closing it would
+   * bring what it was opened from (Lagret, the full list) over the map tapped
+   * on; and on any other panel. Folded, those stay.
    */
   function onMapTap() {
     setSelectedId(topLayer === "entry" ? null : postId);
-    if (isMobile && topLayer === "street") streets.close();
-    if (postOverMap && postStreet) foldPost();
-    else if (postOverMap) closePost();
+    if (isMobile && topLayer === "street") return streets.close();
+    // A station's closes by itself (`closeOnMapTap`).
+    if (!panelOverMap || topLayer === "transit") return;
+    if (topLayer !== "project" || postStreet || editingPost || coveredAfterPost()) foldPanel();
+    else closePost();
   }
-  function foldPost() {
-    if (postOverMap && postSnap?.point === middleSnapPoint)
-      movePost(foldHeight());
+  /** Whether the map is out of sight once the open project closes. */
+  function coveredAfterPost() {
+    const under = liveLayers[liveLayers.indexOf("project") - 1];
+    return (under ? layerPoint(under) : listPointAfterPost()) === 1;
+  }
+  /** Phones: the panel over the map, down to its header. */
+  function foldPanel() {
+    if (panelOverMap && topLayer && !isFolded(layerPoint(topLayer))) movePanel(topLayer, headerPoint);
+  }
+  /** Phones: the height a panel's sheet rests at. */
+  function layerPoint(layer: Layer): DrawerSnapPoint {
+    switch (layer) {
+      case "project":
+        return postPoint;
+      case "entry":
+        return entrySnap;
+      case "profile":
+        return profileSnap;
+      case "account":
+        return accountSnap;
+      case "street":
+        return streetSnap;
+      case "transit":
+        return (transit.pick ?? panelPick)?.kind === "vehicle" ? vehicleSnap : transitSnap;
+      default:
+        return pageSnaps[layer] ?? 1;
+    }
+  }
+  /** Phones: moves a panel's sheet between its heights. */
+  function movePanel(layer: Layer, point: DrawerSnapPoint) {
+    if (point !== 1) uncoverMap(layer);
+    switch (layer) {
+      case "project":
+        return movePost(point);
+      case "entry":
+        return setEntrySnap(point);
+      case "profile":
+        return setProfileSnap(point);
+      case "account":
+        return setAccountSnap(point);
+      case "street":
+        return setStreetSnap(point);
+      case "transit":
+        return (transit.pick ?? panelPick)?.kind === "vehicle" ? setVehicleSnap(point) : setTransitSnap(point);
+      default:
+        setPageSnaps((now) => ({ ...now, [layer]: point }));
+    }
+  }
+  function movePost(point: DrawerSnapPoint) {
+    if (!postId) return;
+    if (point !== 1) uncoverMap("project");
+    setPostSnap({ id: postId, point });
+  }
+  // The panels whose sheets have been lowered, the map under them seen to.
+  const uncovered = useRef(new Set<Layer>());
+  /**
+   * Phones: the sheet on top is coming down. What it was opened over (the
+   * list, Lagret, an entry) is put away, still covered, so the map alone is
+   * behind it, framed on it if it's a project's; it comes back as the sheet
+   * closes.
+   */
+  function uncoverMap(layer: Layer) {
+    // Lesemodus has no map under it.
+    if (reading || layer !== topLayer) return;
+    if (layer === "project") framePostUnder();
+    if (uncovered.current.has(layer)) return;
+    const drawer = drawerOf(layer);
+    // Caught on its way up, it covers nothing yet; see `onOpened`.
+    if (drawer?.hasAttribute("data-settled")) putAwayUnder(layer, drawer);
+  }
+  function putAwayUnder(layer: Layer, drawer: HTMLElement) {
+    uncovered.current.add(layer);
+    drawerPart.loaded?.putAwayUnder(drawer);
   }
   /**
-   * Moves a project resting over the map between its heights. Folded, the
-   * list folds down behind it; unfolded, it comes back up behind it, so
-   * closing the project leaves it where it was.
+   * Phones: something being written lies folded over the map, a new project
+   * or edits not yet saved: what's pressed on the map would take its place.
    */
-  function movePost(point: DrawerSnapPoint) {
-    const from = postSnap?.point;
-    setPostSnap((current) => current && { ...current, point });
-    if (listStaysFolded.current) return;
-    if (isFolded(point)) {
-      // Folded before the list was up behind it: it stays down, under the
-      // project, and comes up as the project closes.
-      backToFullList.current = false;
-      meetPost.current = false;
-      meetPending.current = false;
-      raiseBehindPost.current = false;
-      listUnderFolded.current = true;
-      setSnapPoint(compactSnapPoint);
-    } else if (from !== undefined && isFolded(from)) {
-      listUnderFolded.current = false;
-      setSnapPoint(middleSnapPoint);
-    }
+  function writingOverMap() {
+    return isMobile && (editorOpen || Boolean(editsClose.current));
   }
   /**
    * Moved by hand while a project is open, the map stays where it was taken:
-   * closing the project no longer returns it to where it was opened from.
+   * closing the project no longer returns it to where it was opened from. Nor
+   * does closing any panel put the full list back over it.
    */
   function onMapMove() {
+    if (isMobile && topLayer && snapPoint === 1) setSnapPoint(middleSnapPoint);
     if (!postView.current) return;
     postView.current.before = null;
     backToFullList.current = false;
   }
   /**
-   * On phones, panning or zooming the map folds the list down out of its way.
+   * On phones, panning or zooming the map folds the sheet over it down out of
+   * its way, a panel's or the list's.
    */
   function onMapGesture() {
     mapGesture.current = true;
-    if (isMobile) foldPost();
-    if (isMobile && topLayer === "transit" && transit.pick?.kind === "vehicle") setVehicleSnap(compactSnapPoint);
+    foldPanel();
     if (isMobile && !topLayer && snapPoint === middleSnapPoint)
       setSnapPoint(compactSnapPoint);
   }
@@ -2400,7 +2511,7 @@ export default memo(function Explorer({
    * it rests over the map (folded counts), else the full one.
    */
   function projectHeight(id: string): DrawerSnapPoint {
-    return postSnap?.id === id && postSnap.point !== 1 ? middleSnapPoint : 1;
+    return pointOf(id) === 1 ? 1 : middleSnapPoint;
   }
   /**
    * Phones: the height a drawer opened from what's on top opens at. Over a
@@ -2409,25 +2520,7 @@ export default memo(function Explorer({
    * with what it shows on the map above it.
    */
   function openingHeight(): DrawerSnapPoint {
-    const point: DrawerSnapPoint =
-      topLayer === null
-        ? snapPoint ?? middleSnapPoint
-        : topLayer === "project"
-          ? postId
-            ? projectHeight(postId)
-            : 1
-          : topLayer === "entry"
-            ? entrySnap
-            : topLayer === "profile"
-              ? profileSnap
-              : topLayer === "transit"
-                ? transitSnap
-                : topLayer === "street"
-                  ? streetSnap
-                  : topLayer === "account" && accountStart.view !== "settings"
-                    ? accountSnap
-                    : 1;
-    return point === 1 ? 1 : middleSnapPoint;
+    return (topLayer === null ? snapPoint : layerPoint(topLayer)) === 1 ? 1 : middleSnapPoint;
   }
   /**
    * An entry beside the map, from a link to it or the search: over the
@@ -2674,8 +2767,7 @@ export default memo(function Explorer({
 
   // Mobile: the map controls sit on the popup of the drawer over the map,
   // just above its top edge, so whatever moves the drawer moves them too:
-  // the list's, or a project's or a station's resting at the middle height
-  // above it. Above
+  // the list's, or a panel's resting at the middle height above it. Above
   // the middle stop, where the drawer would cover them, they fade out
   // instead of riding up.
   const {
@@ -2683,84 +2775,87 @@ export default memo(function Explorer({
     node: controlsSlotNode,
     follow: followDrawer,
   } = useControlsSlot();
-  const {
-    slot: postControlsSlot,
-    node: postControlsSlotNode,
-    follow: followPostDrawer,
-  } = useControlsSlot();
-  const {
-    slot: stationControlsSlot,
-    node: stationControlsSlotNode,
-    follow: followStationDrawer,
-  } = useControlsSlot();
-  const {
-    slot: entryControlsSlot,
-    node: entryControlsSlotNode,
-    follow: followEntryDrawer,
-  } = useControlsSlot();
-  // Phones: a station's departures resting at the middle height.
-  const stationOverMap =
-    isMobile && ((topLayer === "transit" && transitSnap !== 1) || (topLayer === "street" && streetSnap !== 1));
+  const panelSlot = usePanelSlots();
+  // Touched, a project over an unseen map may be about to come down: the map
+  // is brought to it ahead, once the page is idle, and has drawn it by then.
+  const frameLatest = useRef(framePostUnder);
+  useLayoutEffect(() => {
+    frameLatest.current = framePostUnder;
+  });
+  useEffect(() => {
+    if (!isMobile || !postId || reading) return;
+    let timer = 0;
+    const touched = () => {
+      timer = window.setTimeout(() => {
+        if (drawerOf("project")?.hasAttribute("data-settled")) frameLatest.current();
+      }, 200);
+    };
+    document.addEventListener("pointerdown", touched, { once: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerdown", touched);
+    };
+  }, [isMobile, postId, reading]);
+  // Phones: a panel resting below its full height, the map above it.
+  const topPoint = topLayer && layerPoint(topLayer);
+  const panelOverMap = isMobile && topPoint !== null && topPoint !== 1;
   // Its own small sheet, where it's a vehicle's.
-  const vehicleOverMap = stationOverMap && topLayer === "transit" && transit.pick?.kind === "vehicle";
+  const vehicleOverMap = panelOverMap && topLayer === "transit" && transit.pick?.kind === "vehicle";
   // Phones: the bar over the map's top, which other panels take the place of.
   const barShown = liveLayers.length === 0 || vehicleOverMap;
-  // Phones: an entry resting at the middle height, its projects above it,
-  // unless it lies over a project standing at full height.
-  const entryOverMap =
-    isMobile &&
-    topLayer === "entry" &&
-    entrySnap !== 1 &&
-    (!entryOverPost || (postSnap?.id === postId && postSnap.point !== 1));
-  // Phones: a project resting at the middle height, the map above it.
-  const postOverMap =
-    isMobile &&
-    topLayer === "project" &&
-    postSnap?.id === postId &&
-    postSnap.point !== 1;
   // What of the map's bottom a drawer covers, for framing and the list.
   const mapInset = useRef(compactMapInset);
   const listAtMiddle = isMobile && snapPoint === middleSnapPoint;
-  const postFolded =
-    postOverMap && postSnap && isFolded(postSnap.point)
-      ? Number.parseInt(String(postSnap.point))
-      : 0;
+  const foldedLayer = panelOverMap && isFolded(topPoint) ? topLayer : null;
   useLayoutEffect(() => {
-    mapInset.current = postFolded
-      ? postFolded
+    mapInset.current = foldedLayer
+      ? drawerInset(foldedLayer)
       : vehicleOverMap
         ? vehicleMapInset
-        : postOverMap || stationOverMap || entryOverMap || listAtMiddle
+        : panelOverMap || listAtMiddle
           ? middleMapInset()
           : compactMapInset;
-  }, [postOverMap, stationOverMap, vehicleOverMap, entryOverMap, postFolded, listAtMiddle]);
+  }, [panelOverMap, vehicleOverMap, foldedLayer, listAtMiddle]);
   const mobileMapInset = useCallback(() => mapInset.current, []);
-  // A project closed before the list reached it, or while folded over it,
-  // leaves the list at the middle height all the same.
-  function listRisesAfterPost() {
-    return (
-      meetPost.current ||
-      meetPending.current ||
-      raiseBehindPost.current ||
-      listUnderFolded.current
-    );
-  }
+  /** A project closed before the list came down to it leaves the list at the middle height all the same. */
+  const listComesDown = () => meetPost.current || meetPending.current;
   /** Where the list comes to rest once the open project closes. */
   function listPointAfterPost() {
     if (backToFullList.current) return 1;
-    return listRisesAfterPost() ? middleSnapPoint : snapPoint;
+    return listComesDown() ? middleSnapPoint : snapPoint;
   }
+  // What was put away under a panel comes back once that is gone. Another
+  // panel in its place has the map as it had it.
+  const liveKey = liveLayers.join();
+  const liveBefore = useRef<Layer[]>([]);
   useLayoutEffect(() => {
-    if (!postId) listStaysFolded.current = false;
-    if (postId || !(backToFullList.current || listRisesAfterPost())) return;
+    const live = liveKey ? (liveKey.split(",") as Layer[]) : [];
+    const before = liveBefore.current;
+    liveBefore.current = live;
+    if (!isMobile) return uncovered.current.clear();
+    const top = live.at(-1);
+    const came = top !== undefined && !before.includes(top);
+    const again = came && drawerOf(top);
+    if (again) drawerPart.loaded?.showAgain(again);
+    const gone = before.filter((layer) => !live.includes(layer) && uncovered.current.delete(layer)).at(-1);
+    if (!gone) return;
+    if (came) return void uncovered.current.add(top);
+    drawerPart.loaded?.bringBack(
+      [...document.querySelectorAll<HTMLElement>(`[data-panel-drawer="${gone}"]`)].at(-1),
+      [...uncovered.current].flatMap((layer) => drawerOf(layer) ?? []),
+    );
+  }, [liveKey, isMobile]);
+  useLayoutEffect(() => {
+    if (postId) return;
+    framedPost.current = null;
+    if (!(backToFullList.current || listComesDown())) return;
     meetPost.current = false;
     meetPending.current = false;
-    raiseBehindPost.current = false;
-    listUnderFolded.current = false;
     setSnapPoint(backToFullList.current ? 1 : middleSnapPoint);
   }, [postId]);
 
   function openPost(id: string, target: PostTarget = {}, overMap = false) {
+    if (overMap && id !== postId && writingOverMap()) return;
     // Its code not loaded yet (it loads ahead while the page is idle): it
     // opens once it has, whole, rather than as an empty sheet that can't
     // take focus or Escape.
@@ -2774,8 +2869,8 @@ export default memo(function Explorer({
       return;
     }
     // The project folded over the map, tapped on it: it unfolds.
-    if (isMobile && overMap && id === postId && postSnap?.id === id) {
-      if (isFolded(postSnap.point)) movePost(middleSnapPoint);
+    if (isMobile && overMap && id === postId && postPoint !== 1) {
+      if (isFolded(postPoint)) movePost(editingPost ? 1 : middleSnapPoint);
       return;
     }
     // The project the entry on top was opened from: back to it.
@@ -2797,21 +2892,16 @@ export default memo(function Explorer({
     // It takes the place of a station's panel, or a street's.
     transit.close();
     streets.close();
-    if (!(isMobile && overMap)) listStaysFolded.current = false;
     setPostSnap(isMobile && overMap ? { id, point: middleSnapPoint } : null);
     // Before the map moves, so closing returns to where it was.
     enterPostView(id, true, overMap);
     const project = projects.find((item) => item.id === id);
     if (isMobile && overMap) {
-      // The list comes to the middle height behind it, unless it was folded
-      // down, and the map centers the project above it.
-      const folded = snapPoint === compactSnapPoint;
+      // The full list comes down to the middle height behind it, and the map
+      // centers the project above it.
       meetPost.current = snapPoint === 1;
-      if (snapPoint === 1 && !postId) {
-        backToFullList.current = true;
-      }
-      raiseBehindPost.current = folded && listUnderFolded.current;
-      listStaysFolded.current = folded && (!postId || listStaysFolded.current);
+      if (snapPoint === 1) backToFullList.current = true;
+      framedPost.current = id;
       mapInset.current = middleMapInset();
       // Once the project's sheet is drawn, as on a desktop: the map steps
       // its flight on this thread, and rendering the project would hold up
@@ -4482,6 +4572,7 @@ export default memo(function Explorer({
         initialScroll={live ? postScroll : postTrail.under?.scroll}
         closeOnEscape={live && !panelClosing && topLayer === "project" && !searchOver}
         closeRef={live ? editsClose : undefined}
+        onEditing={live ? setEditingPost : undefined}
         onClose={closeOpenPost}
         mobile={isMobile}
         saved={savedIds.has(post.id)}
@@ -4489,16 +4580,6 @@ export default memo(function Explorer({
         onNotify={notify}
       />
     </Suspense>
-  );
-
-  const missingProject = (
-    <div className="flex min-h-[250px] flex-col items-center justify-center gap-[18px] px-6 py-[55px] text-center text-muted">
-      <MapPin size={24} />
-      <h2 className="text-body font-medium text-ink">Prosjektet finnes ikke</h2>
-      <button className={primaryCta} onClick={() => closePost()}>
-        Tilbake til prosjektene
-      </button>
-    </div>
   );
 
   /**
@@ -4943,12 +5024,24 @@ export default memo(function Explorer({
     users: "Brukere",
     editor: canModerate ? "Nytt prosjekt" : "Foreslå prosjekt",
   };
+  /** What a panel holds when what it was opened on isn't there: under a header, as any other's. */
+  const missingPage = (title: string, back: string, onBack: () => void) => (
+    <>
+      <PanelHeader title={title} />
+      <div className="flex min-h-[250px] flex-col items-center justify-center gap-[18px] px-6 py-[55px] text-center text-muted">
+        <MapPin size={24} />
+        <button className={primaryCta} onClick={onBack}>
+          {back}
+        </button>
+      </div>
+    </>
+  );
   /**
    * A panel's content, written once: a sidebar layer in its current mode on
    * desktop, a drawer on phones.
    */
   function layerContent(layer: Layer) {
-    if (layer === "project") return post ? projectPage(post) : missingProject;
+    if (layer === "project" && post) return projectPage(post);
     const frame = {
       mobile: isMobile,
       name: layer,
@@ -4956,6 +5049,12 @@ export default memo(function Explorer({
       onClose: () => closeLayer(layer),
     };
     switch (layer) {
+      case "project":
+        return (
+          <Panel {...frame} closeLabel="Lukk prosjekt">
+            {missingPage("Prosjektet finnes ikke", "Tilbake til prosjektene", () => closePost())}
+          </Panel>
+        );
       case "entry":
         return (
           <Panel {...frame}>
@@ -4970,13 +5069,7 @@ export default memo(function Explorer({
             ) : toCome ? (
               <LoadingState className="flex-1 py-10">Henter prosjektene …</LoadingState>
             ) : (
-              <div className="flex min-h-[250px] flex-col items-center justify-center gap-[18px] px-6 py-[55px] text-center text-muted">
-                <MapPin size={24} />
-                <h2 className="text-body font-medium text-ink">Fant ikke oppslaget</h2>
-                <button className={primaryCta} onClick={() => closeEntry()}>
-                  Tilbake
-                </button>
-              </div>
+              missingPage("Fant ikke oppslaget", "Tilbake", () => closeEntry())
             )}
           </Panel>
         );
@@ -5008,7 +5101,8 @@ export default memo(function Explorer({
               activity={activity}
               density={density}
               news={news}
-              onOpen={openCard}
+              // As the list's, where it's lowered as the list is.
+              onOpen={layerPoint("saved") === 1 ? openCard : openListCard}
               onSave={saveCard}
               // Read when the pointer moves, by when it is defined below.
       onHover={(id, hovering) => hoverCard(id, hovering)}
@@ -5153,53 +5247,19 @@ export default memo(function Explorer({
   function layerSnap(layer: Layer) {
     // Lesemodus: every panel at full height, as a page.
     if (reading) return undefined;
-    if (layer === "transit" && panelPick?.kind === "vehicle")
-      return {
-        points: vehicleSnapPoints,
-        point: vehicleSnap,
-        onChange: setVehicleSnap,
-        folded: vehicleSnap === compactSnapPoint,
-        whole: true,
-      };
-    if (layer === "transit")
-      return {
-        points: projectSnapPoints,
-        point: transitSnap,
-        onChange: setTransitSnap,
-      };
-    if (layer === "street")
-      return {
-        points: projectSnapPoints,
-        point: streetSnap,
-        onChange: setStreetSnap,
-      };
-    if (layer === "profile")
-      return {
-        points: projectSnapPoints,
-        point: profileSnap,
-        onChange: setProfileSnap,
-      };
-    if (layer === "entry")
-      return {
-        points: projectSnapPoints,
-        point: entrySnap,
-        onChange: setEntrySnap,
-      };
-    if (layer === "account")
-      return accountStart.view === "settings"
-        ? undefined
-        : {
-            points: projectSnapPoints,
-            point: accountSnap,
-            onChange: setAccountSnap,
-          };
-    if (layer !== "project" || postSnap?.id !== panelPostId) return undefined;
-    const fold = isFolded(postSnap.point) ? postSnap.point : postStreet && (postSnap.fold ?? compactSnapPoint);
+    // A project keeps its height as it slides away.
+    const point = layer === "project" ? pointOf(panelPostId) : layerPoint(layer);
+    const vehicle = layer === "transit" && panelPick?.kind === "vehicle";
+    const written =
+      layer === "editor" ||
+      (layer === "account" && accountStart.view === "settings") ||
+      (layer === "project" && editingPost);
     return {
-      points: fold ? [fold, ...projectSnapPoints] : projectSnapPoints,
-      point: postSnap.point,
-      onChange: movePost,
-      folded: isFolded(postSnap.point),
+      points: vehicle ? vehicleSnapPoints : written ? writtenSnapPoints : panelSnapPoints,
+      point,
+      onChange: (next: DrawerSnapPoint) => movePanel(layer, next),
+      folded: isFolded(point),
+      whole: vehicle,
     };
   }
   /** Lesemodus: the page under a layer's, or the one on its way out over it (`useTrail`). */
@@ -5258,12 +5318,11 @@ export default memo(function Explorer({
       }}
       onOpened={() => {
         if (layer === topLayer && held.length) setHeld([]);
-        if (layer !== "project") return;
-        startTransition(() => setPostSnap((current) => current && { ...current, fold: foldHeight() }));
-        if (!raiseBehindPost.current) return;
-        raiseBehindPost.current = false;
-        setSnapInstantly(true);
-        setSnapPoint(middleSnapPoint);
+        // Let go lower while it still came up, opened over a higher one, or
+        // back as the window is a phone's again: what stands over it is put
+        // away only now.
+        const drawer = layer === topLayer && panelOverMap && !reading ? drawerOf(layer) : undefined;
+        if (drawer && drawerPart.loaded?.showsUnder(drawer)) putAwayUnder(layer, drawer);
       }}
       onClosed={() => exited(layer)}
       onEnter={
@@ -5282,38 +5341,19 @@ export default memo(function Explorer({
             }
           : undefined
       }
-      // Resting over the map, a project or a station carries the map
-      // controls.
+      // Resting over the map, it carries the map controls.
       edge={
-        layer === "project" && postSnap?.id === panelPostId ? (
-          <div
-            ref={postControlsSlotNode}
-            data-map-controls-slot=""
-            className={controlsSlotClasses}
-          />
-        ) : layer === "transit" || layer === "street" ? (
-          <div
-            ref={stationControlsSlotNode}
-            data-map-controls-slot=""
-            className={controlsSlotClasses}
-          />
-        ) : layer === "entry" ? (
-          <div
-            ref={entryControlsSlotNode}
-            data-map-controls-slot=""
-            className={controlsSlotClasses}
-          />
-        ) : undefined
+        <div
+          ref={panelSlot(layer).node}
+          data-map-controls-slot={layer}
+          className={controlsSlotClasses}
+        />
       }
-      onMotion={
-        layer === "project" && postSnap?.id === panelPostId
-          ? followPostDrawer
-          : layer === "transit" || layer === "street"
-            ? followStationDrawer
-            : layer === "entry"
-              ? followEntryDrawer
-              : undefined
-      }
+      onMotion={(motion) => {
+        coverControls(panelSlot(layer).slot.current, motion);
+        // Dragged, the map under it is seen to first.
+        if (motion.swiping) uncoverMap(layer);
+      }}
       snap={layerSnap(layer)}
     >
       {layerContent(layer)}
@@ -5652,13 +5692,9 @@ export default memo(function Explorer({
               foldCredits={isMobile && nothingMatches}
               slot={
                 isMobile
-                  ? postOverMap
-                    ? postControlsSlot
-                    : stationOverMap
-                      ? stationControlsSlot
-                      : entryOverMap
-                        ? entryControlsSlot
-                        : controlsSlot
+                  ? panelOverMap && topLayer
+                    ? panelSlot(topLayer).slot
+                    : controlsSlot
                   : undefined
               }
               selectedId={selectedId}
@@ -5803,7 +5839,7 @@ export default memo(function Explorer({
                   "pointer-events-none absolute inset-x-2 z-[640] flex flex-col items-center gap-2 *:pointer-events-auto",
                   "transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
                   // A sheet at full height leaves only its upper edge in sight.
-                  liveLayers.length > 0 && !postOverMap && !stationOverMap && !entryOverMap && "invisible opacity-0",
+                  liveLayers.length > 0 && !panelOverMap && "invisible opacity-0",
                   // Under the bar, or in its place under a panel.
                   barShown
                     ? "top-[calc(60px+env(safe-area-inset-top))]"
@@ -5947,7 +5983,7 @@ export default memo(function Explorer({
                 data-explorer-drawer=""
                 data-panel-open={liveLayers.length > 0 || undefined}
                 data-map-covered={liveLayers.length > 0 || resultsShown || undefined}
-                motion={snapInstantly ? "instant" : meetQuickly ? "quick" : undefined}
+                motion={meetQuickly ? "quick" : undefined}
                 className={cx(
                   explorerDrawerClasses,
                   // Lesemodus: a page under the bar, not a sheet.

@@ -16,6 +16,7 @@ import { mapFlying, useMapFlight } from "../lib/map-flight";
 import { useReading } from "./reading-mode";
 import { clampRoom, iconFrame, iconHover, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
 import { SheetGrip } from "./sheet-grip";
+import { useFoldedFace } from "./drawer-follow";
 import {
   EdgeBlur,
   edgeReach,
@@ -54,6 +55,8 @@ export const drawerSurface = cx(
   // (over 200px tall, 3:2 on the narrowest phone), the surface, past
   // the scroll's end and in the safe area under it.
   "data-photo-led:border-t-0 data-photo-led:bg-[linear-gradient(var(--color-scrim)_200px,var(--color-surface)_200px)]",
+  // Folded, its title is over the photo, on the surface.
+  "data-faced:bg-none!",
 );
 /**
  * What a project says of its photo to the sheet it is in (`element` anywhere
@@ -137,6 +140,16 @@ export function usePanelExpand() {
   return use(PanelExpandContext);
 }
 
+/**
+ * Unfolds the panel's drawer a step while it is folded to its header, for a
+ * view of its own opened from there, like a project's Historikk.
+ */
+export const PanelUnfoldContext = createContext<(() => void) | null>(null);
+
+export function usePanelUnfold() {
+  return use(PanelUnfoldContext);
+}
+
 
 // Built from `iconButton`'s parts: `cx` doesn't merge, so a size or a
 // radius given over `iconButton`'s own wouldn't reliably win.
@@ -167,6 +180,27 @@ export type PanelFrame = {
   closeUntipped?: boolean;
 };
 export const PanelFrameContext = createContext<PanelFrame | null>(null);
+
+/**
+ * Phones: the sheet's own surface behind a header it is folded to, over
+ * what has scrolled under it: a strip of a row, blurred, would be all that
+ * showed of it. It comes in over the last of the way down (`useFoldedFace`).
+ * In the header, before what it holds.
+ */
+export function FoldedSurface({ on = true }: { on?: boolean }) {
+  const surface = useRef<HTMLDivElement>(null);
+  useFoldedFace(surface, { on });
+  return (
+    on && (
+      <div
+        ref={surface}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -bottom-9 -z-1 hidden rounded-t-sheet bg-[linear-gradient(var(--color-surface)_calc(100%-24px),transparent)] opacity-0"
+        data-folded-surface=""
+      />
+    )
+  );
+}
 
 /**
  * The header of a panel whose content names itself (Lagret, Forslag, a new
@@ -228,6 +262,7 @@ export function PanelHeader({
         corners={mobile ? sheetEdgeCorners : undefined}
         style={{ bottom: -edgeReach }}
       />
+      <FoldedSurface on={mobile} />
       <div
         className={cx(
           "flex min-w-0 flex-1 items-center gap-2.5",

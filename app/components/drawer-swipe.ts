@@ -18,8 +18,10 @@
 
 import { goesOn, markLetGo } from "../lib/media";
 import { fingerSpeed, leaveTiming, letGoAway, springTiming } from "../lib/sheet-spring";
+import { headerPoint, slideOf, startSlide } from "./drawer-follow";
 
 export type DrawerSnapPoint = number | string;
+
 
 export type DrawerChangeDetails = {
   reason: "swipe" | "escape-key";
@@ -50,9 +52,10 @@ export type ResolvedPoint = { value: DrawerSnapPoint; height: number; offset: nu
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
-function pointHeight(point: DrawerSnapPoint, viewportHeight: number) {
+function pointHeight(point: DrawerSnapPoint, viewportHeight: number, headerHeight: number) {
   if (typeof point === "number")
     return point <= 1 ? clamp(point, 0, 1) * viewportHeight : point;
+  if (point === headerPoint) return headerHeight;
   const value = Number.parseFloat(point);
   return point.trim().endsWith("px") && Number.isFinite(value) ? value : null;
 }
@@ -66,12 +69,13 @@ export function resolveSnapPoints(
   points: readonly DrawerSnapPoint[] | undefined,
   popupHeight: number,
   viewportHeight: number,
+  headerHeight = 0,
 ): ResolvedPoint[] {
   if (!points?.length || popupHeight <= 0 || viewportHeight <= 0) return [];
   const max = Math.min(popupHeight, viewportHeight);
   const resolved: ResolvedPoint[] = [];
   for (const value of points) {
-    const height = pointHeight(value, viewportHeight);
+    const height = pointHeight(value, viewportHeight, headerHeight);
     if (height === null) continue;
     const clamped = clamp(height, 0, max);
     resolved.push({ value, height: clamped, offset: Math.max(0, popupHeight - clamped) });
@@ -102,14 +106,77 @@ export function snapOffset(
   point: DrawerSnapPoint | null,
   popupHeight: number,
   viewportHeight: number,
+  headerHeight = 0,
 ) {
   if (point === null) return null;
   const exact = points.find((other) => Object.is(other.value, point));
   if (exact) return exact.offset;
-  const height = pointHeight(point, viewportHeight);
+  const height = pointHeight(point, viewportHeight, headerHeight);
   if (height === null || !points.length) return null;
   const clamped = clamp(height, 0, Math.min(popupHeight, viewportHeight));
   return points[closestIndex(points.map((other) => other.height), clamped)].offset;
+}
+
+const minSwipe = 10;
+const snapVelocity = 0.5;
+/**
+ * Folded to its header, a drawer is out of the way, not gone: a swipe down
+ * from the height over it stops there. Flung (this fast, in px/ms, some twice
+ * an ordinary swipe), it goes on past it and away, where that speed would
+ * take it off the screen within `flingCarry` ms: the faster, the shorter it
+ * need be.
+ */
+const flingVelocity = 2;
+const flingCarry = 150;
+
+/**
+ * Where a drawer let go settles: at one of its `points`, or past the lowest
+ * (`away`). Dragged `dy` from the offset `from`, let go at `velocity` px/ms,
+ * down positive: at the point nearest to where it is, or the next one on from
+ * a flick. One step at a time, but for a fling past its header.
+ */
+export function landing({
+  points,
+  height,
+  from,
+  dy,
+  velocity,
+}: {
+  points: readonly ResolvedPoint[];
+  /** The popup's: past it, it is gone. */
+  height: number;
+  from: number;
+  dy: number;
+  velocity: number;
+}): { point: ResolvedPoint; away: boolean } {
+  const target = clamp(from + dy, 0, height);
+  const direction = Math.sign(dy);
+  const ordered = [...points].sort((a, b) => a.offset - b.offset);
+  const offsets = ordered.map((point) => point.offset);
+  const current = closestIndex(offsets, from);
+  let point = ordered[closestIndex(offsets, target)];
+  let effective = target;
+  if (direction !== 0 && Math.sign(velocity) === direction && Math.abs(velocity) >= snapVelocity) {
+    const next = clamp(current + direction, 0, ordered.length - 1);
+    if (next === current) {
+      if (direction > 0) return { point, away: true };
+    } else {
+      const adjacent = ordered[next];
+      if (
+        adjacent.value === headerPoint &&
+        // From where it floats over what is behind it, not from its full height.
+        offsets[current] > 0.5 &&
+        velocity >= flingVelocity &&
+        target + velocity * flingCarry >= height
+      )
+        return { point: adjacent, away: true };
+      if (direction > 0 ? target < adjacent.offset : target > adjacent.offset) {
+        point = adjacent;
+        effective = adjacent.offset;
+      }
+    }
+  }
+  return { point, away: Math.abs(effective - height) < Math.abs(effective - point.offset) };
 }
 
 /** Dragged up past full height, it gives less and less. */
@@ -129,6 +196,8 @@ export type SwipeHost = {
   points(): ResolvedPoint[];
   activeOffset(): number | null;
   popupHeight(): number;
+  /** About to be dragged: what its points are measured by is measured anew. */
+  measure(): void;
   /** How long its slide to a point takes, in ms: 0 when it moves at once. */
   slideDuration(): number;
   onSnapPointChange(point: DrawerSnapPoint | null, details: DrawerChangeDetails): void;
@@ -151,8 +220,8 @@ const swipeIgnore = "[data-base-ui-swipe-ignore]";
 const contentSelector = "[data-drawer-content]";
 /** What a mouse can't drag the drawer by. */
 const interactive = 'button,a,input,select,textarea,label,[role="button"]';
-const minSwipe = 10;
-const snapVelocity = 0.5;
+/** But for the grip, a button that a press steps the drawer by. */
+const gripSelector = "[data-drawer-grip]";
 /** How far a finger goes before its first move is told, about (iOS some 10px). */
 const slop = 12;
 /**
@@ -171,37 +240,6 @@ const refusedAfter = 250;
  * finger's too.
  */
 const springLength = 0.75;
-
-/** The popup's slide to a point, a CSS transition of its transform, under way or about to set off. */
-export function slideOf(popup: HTMLElement) {
-  return popup
-    .getAnimations()
-    .find(
-      (animation): animation is CSSTransition =>
-        animation instanceof CSSTransition &&
-        animation.transitionProperty === "transform" &&
-        (animation.playState === "running" || animation.playState === "paused"),
-    );
-}
-
-/** What runs with each slide not yet off (`startSlide`). */
-const joined = new WeakMap<Animation, Animation[]>();
-
-/** Runs `own` with `slide`, from the moment that starts, though it stands still yet. */
-export function joinSlide(slide: Animation, own: Animation) {
-  if (slide.startTime !== null) own.startTime = slide.startTime;
-  else if (slide.playState === "paused") {
-    own.pause();
-    own.currentTime = 0;
-    joined.set(slide, [...(joined.get(slide) ?? []), own]);
-  }
-}
-
-/** Sets `slide` off at `time` on the document's timeline, and what runs with it. */
-export function startSlide(slide: Animation, time: number) {
-  for (const animation of [slide, ...(joined.get(slide) ?? [])]) animation.startTime = time;
-  joined.delete(slide);
-}
 
 /** When each popup was last let go to glide, until its slide takes it. */
 const releases = new WeakMap<HTMLElement, number>();
@@ -271,6 +309,8 @@ function selectingText(root: Element) {
 
 type Gesture = {
   pointerId: number | null;
+  /** What has a mouse's or a pen's moves: the grip pressed, so a press that doesn't drag clicks it, or the popup. */
+  captor: Element | null;
   x: number;
   y: number;
   time: number | null;
@@ -395,11 +435,14 @@ export function createDrawerSwipe(host: SwipeHost) {
     };
   }
 
-  function start(x: number, y: number, time: number, pointerId: number | null) {
+  function start(x: number, y: number, time: number, pointerId: number | null, grip: Element | null = null) {
     const popup = host.popup();
     if (!popup) return null;
+    host.measure();
+    const captor = pointerId === null ? null : (grip ?? popup);
     const started: Gesture = {
       pointerId,
+      captor,
       x,
       y,
       time,
@@ -413,9 +456,9 @@ export function createDrawerSwipe(host: SwipeHost) {
     };
     gesture = started;
     speed.start(y, time);
-    if (pointerId !== null) {
+    if (captor && pointerId !== null) {
       try {
-        popup.setPointerCapture(pointerId);
+        captor.setPointerCapture(pointerId);
       } catch {
         /* gone already */
       }
@@ -436,8 +479,8 @@ export function createDrawerSwipe(host: SwipeHost) {
 
   /**
    * The click a tap that caught the drawer ends in, dropped: the touch
-   * stopped the drawer, as on a native sheet, and pressed nothing. (A drag
-   * ends in none.)
+   * stopped the drawer, as on a native sheet, and pressed nothing. (A
+   * finger's drag ends in none; a mouse's by the grip in one.)
    */
   function swallowClick() {
     const swallow = (event: MouseEvent) => {
@@ -567,43 +610,18 @@ export function createDrawerSwipe(host: SwipeHost) {
       velocity = average;
     // Where the gesture took it from: its point, or where a slide was caught.
     const from = (host.activeOffset() ?? 0) + current.base;
-    const target = clamp(from + dy, 0, height);
-    const settle = (point: ResolvedPoint) => {
+    const { point, away } = landing({ points, height, from, dy, velocity });
+    // A gesture never taken as vertical may settle, but not close.
+    if (!away || !direction) {
       host.letGo(point.value, changeDetails("swipe", event));
       return point;
-    };
-    const away = (fallback: ResolvedPoint) => {
-      // A gesture never taken as vertical may settle, but not close.
-      if (!direction) return settle(fallback);
-      const details = changeDetails("swipe", event);
-      host.onSnapPointChange(null, details);
-      if (details.isCanceled) return null;
-      pendingClose = host.snapPoint();
-      startRelease(average, released);
-      return "away";
-    };
-    // Snap points in order, one step at a time.
-    const ordered = [...points].sort((a, b) => a.offset - b.offset);
-    const offsets = ordered.map((point) => point.offset);
-    const currentIndex = closestIndex(offsets, from);
-    let point = ordered[closestIndex(offsets, target)];
-    let effective = target;
-    if (
-      dragDirection !== 0 &&
-      Math.sign(velocity) === dragDirection &&
-      Math.abs(velocity) >= snapVelocity
-    ) {
-      const next = clamp(currentIndex + dragDirection, 0, ordered.length - 1);
-      if (next !== currentIndex) {
-        const adjacent = ordered[next];
-        if (dragDirection > 0 ? target < adjacent.offset : target > adjacent.offset) {
-          point = adjacent;
-          effective = adjacent.offset;
-        }
-      } else if (dragDirection > 0) return away(point);
     }
-    if (Math.abs(effective - height) < Math.abs(effective - point.offset)) return away(point);
-    return settle(point);
+    const details = changeDetails("swipe", event);
+    host.onSnapPointChange(null, details);
+    if (details.isCanceled) return null;
+    pendingClose = host.snapPoint();
+    startRelease(average, released);
+    return "away";
   }
 
   /**
@@ -627,14 +645,17 @@ export function createDrawerSwipe(host: SwipeHost) {
     host.onOpenChange(false, details);
     const back = () => {
       leaving = false;
-      if (pendingClose !== undefined)
+      // Unless its parent has moved it meanwhile, as up to ask what refused it.
+      if (pendingClose !== undefined && !moved())
         host.onSnapPointChange(pendingClose, changeDetails("swipe", event));
       pendingClose = undefined;
       clearRelease();
       writeMovement(0);
     };
-    if (details.isCanceled) return back();
     const points = host.snapPoints();
+    let told = false;
+    const moved = () => told && !Object.is(host.snapPoint(), points?.[0]);
+    if (details.isCanceled) return back();
     if (points?.length) host.onSnapPointChange(points[0], changeDetails("swipe", event));
     // Controlled: whether it closed shows once its parent has rendered, and
     // one that closes by a step back in the history hears of that some frames
@@ -650,7 +671,11 @@ export function createDrawerSwipe(host: SwipeHost) {
       if (!host.popup() || !host.open()) {
         leaving = false;
         pendingClose = undefined;
-      } else if (waited < refusedAfter) requestAnimationFrame(look);
+      } else if (points?.length && Object.is(host.snapPoint(), points[0])) {
+        told = true;
+        if (waited < refusedAfter) requestAnimationFrame(look);
+        else back();
+      } else if (waited < refusedAfter && !moved()) requestAnimationFrame(look);
       else back();
     };
     requestAnimationFrame(look);
@@ -669,9 +694,9 @@ export function createDrawerSwipe(host: SwipeHost) {
       engage(current);
     }
     const popup = host.popup();
-    if (popup && current.pointerId !== null) {
+    if (current.captor && current.pointerId !== null) {
       try {
-        popup.releasePointerCapture(current.pointerId);
+        current.captor.releasePointerCapture(current.pointerId);
       } catch {
         /* gone already */
       }
@@ -679,18 +704,19 @@ export function createDrawerSwipe(host: SwipeHost) {
     const duration = current.time !== null && time > current.time ? time - current.time : 0;
     const average = duration > 0 ? current.dy / Math.max(duration, 50) : 0;
     const released = speed.at(time);
-    if (current.caught && Math.abs(current.dy) < minSwipe) swallowClick();
+    const dragged = Math.abs(current.dy) >= minSwipe;
+    if (dragged ? current.captor?.matches(gripSelector) : current.caught) swallowClick();
     // Where it is drawn as it's let go, from its point as it was.
     const drawn = (host.activeOffset() ?? 0) + movement;
-    const landing = release(current, average, released, duration, event);
-    if (landing === "away") {
+    const settled = release(current, average, released, duration, event);
+    if (settled === "away") {
       if (popup) setOff(popup, time);
       return dismiss(event);
     }
     restoreTransition();
     writeMovement(0);
-    if (!landing || !popup || !current.engaged) return;
-    glide(popup, drawn, landing.offset, released, time);
+    if (!settled || !popup || !current.engaged) return;
+    glide(popup, drawn, settled.offset, released, time);
     // One that floats is set off with its shape (`takeRelease`, drawer.tsx).
     if (!snapped()) setOff(popup, time);
   }
@@ -799,10 +825,11 @@ export function createDrawerSwipe(host: SwipeHost) {
       const popup = host.popup();
       const at = document.elementFromPoint(event.clientX, event.clientY);
       if (!popup || !at || !canStart(at)) return;
-      if (at.closest(swipeIgnore) || at.closest(contentSelector) || at.closest(interactive))
+      const grip = at.closest(gripSelector);
+      if (at.closest(swipeIgnore) || at.closest(contentSelector) || (!grip && at.closest(interactive)))
         return;
       if (hasScrollerIn(at, popup)) return;
-      start(event.clientX, event.clientY, event.timeStamp, event.pointerId);
+      start(event.clientX, event.clientY, event.timeStamp, event.pointerId, grip);
     },
     pointerMove(event: PointerEvent) {
       if (event.pointerType === "touch" || !gesture || gesture.pointerId === null) return;

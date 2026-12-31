@@ -25,6 +25,7 @@ import {
   gripStrip,
   gripTarget,
   PanelExpandContext,
+  PanelUnfoldContext,
   visibleBottomClasses,
 } from "./panel";
 
@@ -36,6 +37,7 @@ export {
   DrawerVirtualKeyboardProvider,
   SheetLayer,
 } from "./drawer";
+export { bringBack, putAwayUnder, showAgain, showsUnder } from "./sheets-under";
 
 /**
  * Below its full height, a drawer runs past the screen's bottom edge; a
@@ -104,17 +106,16 @@ const readingDrawer =
 const panelDrawerInnerClasses =
   "flex min-h-0 flex-1 flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]";
 
-const gripBar = (
-  <div
-    aria-hidden="true"
-    className={cx(
-      gripStrip,
-      // A project led by its photo: the grip is drawn white on the photo
-      // until the bar's blur comes in over it.
-      "group-data-photo-led/drawer-popup:[&>span>span]:transition-[background-color,box-shadow] group-data-photo-led/drawer-popup:[&>span>span]:duration-240 group-data-photo-led/drawer-popup:[&>span>span]:ease-out-soft",
-      "group-data-over-photo/drawer-popup:[&>span>span]:bg-white/85 group-data-over-photo/drawer-popup:[&>span>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
-    )}
-  >
+const gripClasses = cx(
+  gripStrip,
+  // A project led by its photo: the grip is drawn white on the photo
+  // until the bar's blur comes in over it.
+  "group-data-photo-led/drawer-popup:[&>*>span]:transition-[background-color,box-shadow] group-data-photo-led/drawer-popup:[&>*>span]:duration-240 group-data-photo-led/drawer-popup:[&>*>span]:ease-out-soft",
+  "group-data-over-photo/drawer-popup:[&>*>span]:bg-white/85 group-data-over-photo/drawer-popup:[&>*>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
+);
+/** The grip of a drawer with one height: only a drag takes it anywhere. */
+const plainGrip = (
+  <div aria-hidden="true" className={gripClasses}>
     <span className={gripTarget}>
       <DrawerGrip />
     </span>
@@ -123,6 +124,12 @@ const gripBar = (
 
 // Each panel drawer stacks above the one before it.
 const stackLayers = ["z-[51]", "z-[52]", "z-[53]", "z-[54]", "z-[55]", "z-[56]"];
+
+/** Within a drawer folded to its header: under it, so out of sight. */
+const outOfSight = (element: Element) =>
+  !element.closest("[data-project-header], [data-panel-header], [data-drawer-grip]");
+/** Written in, by a phone's keyboard. */
+const writtenIn = (element: Element) => element.matches("input, textarea, [contenteditable]");
 
 /** Phones: a panel's drawer. It keeps its content while it slides away. */
 export function PanelDrawer({
@@ -198,6 +205,22 @@ export function PanelDrawer({
   const unfold = snap
     ? (snap.points[snap.points.indexOf(snap.point) + 1] ?? 1)
     : null;
+  const folded = !!snap?.folded;
+  // Folded, what it holds under its header is out of sight: focus in there
+  // comes up to the grip, and from a field in the header too, whose keyboard
+  // would cover it.
+  const grip = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const [popup, active] = [popupRef.current, document.activeElement];
+    if (
+      folded &&
+      active &&
+      active !== popup &&
+      popup?.contains(active) &&
+      (outOfSight(active) || writtenIn(active))
+    )
+      grip.current?.focus({ preventScroll: true });
+  }, [folded]);
   // Where a press on the folded drawer began, to tell a tap from a drag.
   const press = useRef<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
@@ -271,7 +294,8 @@ export function PanelDrawer({
             const start = press.current;
             press.current = null;
             if (
-              !snap?.folded ||
+              !snap ||
+              !folded ||
               !start ||
               Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10 ||
               (event.target instanceof Element &&
@@ -283,9 +307,40 @@ export function PanelDrawer({
             snap.onChange(unfold ?? 1);
           }}
           enters={!opensInPlace}
+          onFocus={(event) => {
+            // Reached from the keyboard, what it holds comes into sight; to
+            // write in, all of it, clear of a phone's keyboard. Not as it
+            // comes in, when a panel takes focus itself.
+            const { target, currentTarget } = event;
+            if (!snap || !folded || target === currentTarget || !currentTarget.hasAttribute("data-settled"))
+              return;
+            const writes = writtenIn(target);
+            if (writes || outOfSight(target)) snap.onChange(writes ? 1 : (unfold ?? 1));
+          }}
           layer={stackLayers[Math.min(index, stackLayers.length - 1)]}
           contentClassName={cx(panelDrawerInnerClasses, "select-text")}
-          handle={reading ? undefined : gripBar}
+          handle={
+            reading ? undefined : snap ? (
+              // As the list's: a step up at a time, and from its highest
+              // down to its lowest.
+              <div className={gripClasses} inert={!active}>
+                <button
+                  ref={grip}
+                  type="button"
+                  className={cx(gripTarget, "group/handle p-0")}
+                  aria-label={snap.point === snap.points.at(-1) ? "Vis mer av kartet" : "Utvid"}
+                  data-drawer-grip=""
+                  onClick={() =>
+                    snap.onChange(snap.point === snap.points.at(-1) ? snap.points[0] : (unfold ?? 1))
+                  }
+                >
+                  <DrawerGrip />
+                </button>
+              </div>
+            ) : (
+              plainGrip
+            )
+          }
           edge={
             <>
               {edge}
@@ -306,7 +361,11 @@ export function PanelDrawer({
             <PanelExpandContext
               value={snap && snap.point !== 1 ? () => snap.onChange(1) : null}
             >
-              {children}
+              <PanelUnfoldContext
+                value={snap && folded ? () => snap.onChange(unfold ?? 1) : null}
+              >
+                {children}
+              </PanelUnfoldContext>
             </PanelExpandContext>
           </div>
         </DrawerContent>

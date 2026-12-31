@@ -10,7 +10,7 @@
 | Choice group opening          | 250ms    | `ease-out-soft`     |
 | Panel pop in / out (blur, scale 97%, fade) | 220 / 110ms | `ease-out-soft` / ease-in |
 | Drawer enter, sidebar collapse | 320ms | `ease-out-soft` |
-| Sheets coming back from under a project's | 280ms | `ease-out-soft` |
+| Sheets coming back from under a project's, from where its top was | 450ms | the sheets' (`sheets-under.ts`) |
 | Sheet between heights         | 450ms    | `cubic-bezier(0.22,1,0.36,1)` (drawer.tsx) |
 | Sheet let go, settling / leaving | up to 340 / 90–300ms | a spring's, from the finger's speed / on at it |
 | Page push back / return       | 500 / 520ms | `--push-ease` / `ease-out-soft` |
@@ -41,6 +41,9 @@
   and rows draw their rules as things of their own (`data-sheet-rule`). A
   list isn't `isolate`: held as one, it is lifted as one. `scripts/sheets.ts`
   counts them.
+- **What stands by where a sheet is moves with it**, never on a time of its
+  own: the blur along its foot, a folded project's title over its photo
+  (`followDrawer`, `drawer-follow.ts`).
 - **A slide starts as it is drawn**: what a sheet's slide needs laid out is
   drawn first where it stands, and all that moves with it starts at the same
   time on the page's timeline (`joinSlide`), none ahead of it.
