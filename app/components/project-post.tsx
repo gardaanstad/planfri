@@ -144,7 +144,6 @@ import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import { notify } from "./toast";
 import { useSessionDraft } from "./use-session-draft";
 import ImageGallery from "./image-gallery";
-import { useOverscrollStretch } from "./overscroll-stretch";
 import ProjectPlate, { figureNames, type MissingFigure, missingFigures } from "./project-plate";
 import { overlaysOpen } from "./sidebar-panel";
 import { usePhotoCredits } from "./photo-credit";
@@ -1010,7 +1009,10 @@ function ProjectIntro({
   }
   return (
     <div data-project-header-hero="">
-      <div ref={body} id={`intro-${project.id}`}>
+      {/* Phones: as wide at full height as in the card, 8px in on either
+          side with the 18px gutter: opened there, its lines would break
+          anew as the sheet came down. */}
+      <div ref={body} id={`intro-${project.id}`} className="max-md:max-w-[calc(100vw-52px)]">
         <div
           ref={text}
           className={styles.introText}
@@ -2407,8 +2409,6 @@ function ProjectPost({
   const leadPhoto = mobile && Boolean(gallery) && !draft;
   const told = history && !draft;
   useLayoutEffect(() => markPhoto(contentRef.current, "data-photo-led", leadPhoto && !told));
-  // Bounced past its top, the photo grows to fill the gap over it.
-  useOverscrollStretch(contentRef, "[data-lead-gallery]", leadPhoto);
   const yearHistory = yearDrift(project);
   const content = (
     <ProjectEditContext value={edit}>
@@ -2458,10 +2458,8 @@ function ProjectPost({
             // must not be clipped round (see `EdgeBlur`). The surface starts
             // under the photo's top, scrolling with it, so no light hairline
             // shows over the photo's edge at a dragged sheet's half pixels.
-            // Never sideways, the photo stretching wider as a bounce
-            // pulls it down (`useOverscrollStretch`).
             leadPhoto &&
-              "rounded-t-sheet overflow-x-hidden bg-local bg-[linear-gradient(transparent_24px,var(--color-surface)_24px)]",
+              "rounded-t-sheet overflow-x-hidden bg-local bg-[linear-gradient(transparent_30px,var(--color-surface)_30px)]",
           )}
           data-project-scroll=""
           data-drawer-scroll

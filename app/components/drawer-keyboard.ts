@@ -7,6 +7,7 @@
  * keyboard. A tap on a field focuses it without iOS scrolling the page to
  * it, which would shift the fixed sheets. Ported from Base UI's drawer.
  */
+import { focusInPlace } from "../lib/focus-in-place";
 
 /** Shrinks of the visual viewport smaller than this are the browser's bars. */
 const keyboardThreshold = 60;
@@ -57,17 +58,6 @@ function scrollerFor(target: HTMLElement, root: Element) {
       if (node === root) break;
     }
   return null;
-}
-
-/** Moves `target` out of sight for one synchronous focus, so iOS doesn't chase it. */
-function hideForFocus(target: HTMLElement, translate: number) {
-  const { opacity, transform, transition } = target.style;
-  target.style.transition = "none";
-  target.style.opacity = "0";
-  target.style.transform = `translateY(${translate}px)`;
-  return () => {
-    Object.assign(target.style, { opacity, transform, transition });
-  };
 }
 
 /**
@@ -274,12 +264,10 @@ export function watchKeyboard(root: HTMLElement) {
       if (focused && (!window.visualViewport || visibleBand())) return;
       event.preventDefault();
       focusingByTap = true;
-      const show = hideForFocus(input, -2000);
       try {
         if (focused) input.blur();
-        input.focus({ preventScroll: true });
+        focusInPlace(input);
       } finally {
-        show();
         focusingByTap = false;
       }
       // The prevented touchend has no click; one stands in for it.

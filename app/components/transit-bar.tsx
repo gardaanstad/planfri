@@ -141,7 +141,7 @@ export function TransitBar({
 }) {
   const loading = useVehiclesLoading() && vehicles;
   // Each cell fills its row's height, its wash 36px tall, as the corner
-  // card's and the phone's bar's are.
+  // card's are.
   const cell = cx(tileCell, cellRing, "h-full aria-checked:text-ink");
   const segmented = (
     <div
@@ -240,7 +240,7 @@ export function TransitBar({
           {close}
         </div>
         {/* On from the switches to the key, by scrolling. */}
-        <div className={cx(scrolls, "h-11 rounded-b-sheet border-t border-border px-[3px]")}>
+        <div className={cx(scrolls, "h-11 rounded-b-[22px] border-t border-border px-[3px]")}>
           {switches}
           <span className="mx-1 h-5 w-px shrink-0 self-center bg-border" aria-hidden="true" />
           {key}

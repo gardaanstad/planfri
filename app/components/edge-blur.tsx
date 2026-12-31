@@ -272,7 +272,8 @@ function setHeaderHeight(frame: HTMLElement, value: string) {
 
 /**
  * A floating header's own classes: over the content after it (which it
- * makes room for with `underHeader`), its height given back below it.
+ * makes room for with `underHeader`), its height given back below it, but
+ * for a phone's `--sheet-lip`.
  */
 export const floatingHeader =
-  "relative z-20 isolate mb-[calc(-1*var(--header-height))]";
+  "relative z-20 isolate mb-[calc(var(--sheet-lip,0px)-var(--header-height))]";

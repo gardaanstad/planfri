@@ -177,11 +177,11 @@ export function mapEngine(
   };
 
   // The room left round what's framed. A phone's map is small, and a sheet
-  // may cover half of it: there it only clears the search above and the
+  // may cover half of it: there it only clears the
   // controls beside.
   const margins = ({ left, top = 0, bottom }: Covered & { top?: number }): { topLeft: XY; bottomRight: XY } => {
     const narrow = window.matchMedia(mobileQuery).matches;
-    return { topLeft: [(narrow ? 24 : 64) + left, (narrow ? 72 : 64) + top], bottomRight: [narrow ? 60 : 80, (narrow ? 24 : 64) + bottom] };
+    return { topLeft: [(narrow ? 24 : 64) + left, (narrow ? 24 : 64) + top], bottomRight: [narrow ? 60 : 80, (narrow ? 24 : 64) + bottom] };
   };
 
   // Sweeping down the list leaves one card and enters the next many times a

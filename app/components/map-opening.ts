@@ -1,7 +1,6 @@
 /** Where a map opens, whichever engine draws it: on Norway, on its projects, or on a drawing or its place. */
 import { cities, norwayBounds, type Point } from "../lib/data";
 import { type MapView, storedMapView } from "../lib/explore-state";
-import { mobileQuery } from "../lib/media";
 import { extentPoints, placeExtent } from "../lib/places";
 import type { EngineProps } from "./map-api";
 import { boxOf, type Covered, framing, type Limits, mapMaxZoom } from "./map-view";
@@ -14,9 +13,9 @@ export const norwayBox = boxOf(norwayBounds);
 
 type Size = { width: number; height: number };
 
-/** All of Norway in what's in sight; on phones clear of the search's bar too (8px down, 44px tall). */
+/** All of Norway in what's in sight. */
 export const norwayView = (size: Size, { left, bottom }: Covered) =>
-  framing(size, norwayBox, { topLeft: [16 + left, window.matchMedia(mobileQuery).matches ? 64 : 16], bottomRight: [16, 16 + bottom] }, mapLimits);
+  framing(size, norwayBox, { topLeft: [16 + left, 16], bottomRight: [16, 16 + bottom] }, mapLimits);
 
 /** Framed on some points, as far off every side. */
 const frameOn = (size: Size, points: Point[], padding: number, limits: Limits, maxZoom?: number) =>

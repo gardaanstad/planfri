@@ -13,6 +13,7 @@
 | Sheets coming back from under a project's, from where its top was | 450ms | the sheets' (`sheets-under.ts`) |
 | Sheet between heights         | 450ms    | `cubic-bezier(0.22,1,0.36,1)` (drawer.tsx) |
 | Sheet let go, settling / leaving | up to 340 / 90–300ms | a spring's, from the finger's speed / on at it |
+| The search lifting off the dock / going down | 450 / 400ms | as a sheet between heights / leaving |
 | Page push back / return       | 500 / 520ms | `--push-ease` / `ease-out-soft` |
 | Theme cross-fade              | 360ms    | `ease-out-soft`     |
 | Account view, dock stage (`preview-in`): fade, 7px rise | 180ms | ease-out |
@@ -50,6 +51,15 @@
 - **A sheet let go goes on at the finger's speed** and settles as a spring
   does (`lib/sheet-spring.ts`), drawers and modal sheets alike. Caught, or
   closed, on its way, it goes on from where it is drawn, never from an end.
+- **Nothing moves once a sheet has settled**, scrolled or not: text keeps the
+  lines it has in the card, the scroll is held by what is read, and the list
+  is sized with its shape (`hold`, `pinAhead`, `size` in `sheet-shape.ts`).
+- **What a slide needs is known before the finger comes**: measured at rest and
+  kept over a scroll away and back, a quick swipe after a scroll waits for
+  nothing (`top` in `sheet-shape.ts`). It never measures, nor writes its
+  scroll, while a flick is going: that stops the flick dead. Nor does
+  anything over a scroll get a layer for a slide alone: dropped as the sheet
+  lands, it does the same in Safari (`FoldAway` keeps its own).
 - What measures where things are drawn waits for a sheet to rest
   (`whenSheetRests`).
 - A container doesn't ask what it holds with `:has()` in what a phone shows:

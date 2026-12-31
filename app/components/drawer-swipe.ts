@@ -12,7 +12,8 @@
  * it goes on at the finger's speed (`glide`, `startRelease`), marked
  * `data-let-go` until it has arrived, which lets it in Lesemodus too, where
  * nothing else moves (globals.css). Caught as it slides, it stops where it is
- * (`caught`). Without snap points it goes away by the modal sheets' rule
+ * (`caught`); on its way up to full height, a swipe on up scrolls its content
+ * at once (`rising`). Without snap points it goes away by the modal sheets' rule
  * (`letGoAway`), or back. One that's `fixed` stays put: a page, not a sheet.
  */
 
@@ -218,10 +219,17 @@ export type SwipeHost = {
 
 const swipeIgnore = "[data-base-ui-swipe-ignore]";
 const contentSelector = "[data-drawer-content]";
+/** What stands on the screen over the drawer and drags it as its own content does (the list's dock). */
+const dockSelector = "[data-drawer-dock]";
 /** What a mouse can't drag the drawer by. */
 const interactive = 'button,a,input,select,textarea,label,[role="button"]';
 /** But for the grip, a button that a press steps the drawer by. */
 const gripSelector = "[data-drawer-grip]";
+/**
+ * A pull begun this near its scroller's top, in px, goes on to move the
+ * drawer once the scroller is there; from farther down it only scrolls.
+ */
+const handOver = 120;
 /** How far a finger goes before its first move is told, about (iOS some 10px). */
 const slop = 12;
 /**
@@ -339,6 +347,11 @@ type TouchState = {
   allowSwipe: boolean | null;
   keepCrossScroll: boolean;
   attributed: boolean;
+  /** The drawer's scroller, and how far it was scrolled as the touch began, to tell whether it is still going. */
+  list: HTMLElement | null;
+  listTop: number;
+  /** Begun on its scroller as the drawer slid up to full height. */
+  rising: boolean;
 };
 
 export function createDrawerSwipe(host: SwipeHost) {
@@ -348,6 +361,42 @@ export function createDrawerSwipe(host: SwipeHost) {
   const speed = fingerSpeed();
   let ignoreTouch = false;
   let lastPointer = "";
+  /** Lets the scroller held still for a swipe go (`holdStill`). */
+  let letScroll = () => {};
+  /**
+   * Its scroller held still while the drawer moves. Still going from a flick,
+   * it would scroll on within the moving drawer; and of a touch the browser
+   * already scrolls by (iOS, caught mid-flick, gives none of its moves back),
+   * it would follow the finger too.
+   */
+  function holdStill(list: HTMLElement | null) {
+    letScroll();
+    if (!list) return;
+    const own = list.style.overflowY;
+    list.style.overflowY = "hidden";
+    letScroll = () => {
+      list.style.overflowY = own;
+      letScroll = () => {};
+    };
+  }
+  /** Takes back what `unlock` gave. */
+  let relock = () => {};
+  /**
+   * Let go to full height, its scroller scrolls from then on, not once its
+   * parent has heard and drawn it so: locked till then, it had nothing for a
+   * swipe right after to scroll. Until it is dragged, or touched lower down:
+   * nothing of its scroller's changes while a flick may be going.
+   */
+  function unlock(popup: HTMLElement) {
+    relock();
+    const list = popup.querySelector<HTMLElement>("[data-drawer-scroll]");
+    if (!list) return;
+    list.style.overflowY = "auto";
+    relock = () => {
+      list.style.removeProperty("overflow-y");
+      relock = () => {};
+    };
+  }
   /** Where it rested before a swipe away, to go back to if it stays. */
   let pendingClose: DrawerSnapPoint | null | undefined;
   /** Let go to leave, until it has closed or come back (`dismiss`): no touch takes hold of it. */
@@ -366,7 +415,8 @@ export function createDrawerSwipe(host: SwipeHost) {
 
   function canStart(at: Element | null) {
     const popup = host.popup();
-    return !!popup && !!at && popup.contains(at);
+    if (!popup || !at) return false;
+    return popup.contains(at) || (!!at.closest(dockSelector) && !!host.viewport()?.contains(at));
   }
 
   /**
@@ -385,6 +435,12 @@ export function createDrawerSwipe(host: SwipeHost) {
     const distance = drawnOffset(popup) - (host.activeOffset() ?? 0);
     return Math.abs(distance) < near ? 0 : distance;
   }
+
+  /** Rests, or is sliding to rest, at its full height. */
+  const toFull = () => {
+    const top = host.points().reduce((least, point) => Math.min(least, point.offset), Infinity);
+    return host.activeOffset() === top;
+  };
 
   /** Ends the last let-go's own pace (`glide`). */
   let stopGlide = () => {};
@@ -435,7 +491,13 @@ export function createDrawerSwipe(host: SwipeHost) {
     };
   }
 
-  function start(x: number, y: number, time: number, pointerId: number | null, grip: Element | null = null) {
+  function start(
+    x: number,
+    y: number,
+    time: number,
+    pointerId: number | null,
+    { grip = null, docked = false }: { grip?: Element | null; docked?: boolean } = {},
+  ) {
     const popup = host.popup();
     if (!popup) return null;
     host.measure();
@@ -450,7 +512,9 @@ export function createDrawerSwipe(host: SwipeHost) {
       late: 0,
       direction: null,
       dy: 0,
-      base: caught(popup, catchDistance),
+      // The dock stands still as the drawer slides under it: a tap there is
+      // its own, and only a drag catches the drawer (`engage`).
+      base: docked ? 0 : caught(popup, catchDistance),
       engaged: false,
       caught: false,
     };
@@ -504,6 +568,8 @@ export function createDrawerSwipe(host: SwipeHost) {
     const left = current.base === 0 ? caught(popup) : 0;
     if (left !== 0) current.base = left - current.dy;
     current.engaged = true;
+    relock();
+    if (touch?.list && Math.abs(touch.list.scrollTop - touch.listTop) > 0.5) holdStill(touch.list);
     popup.style.transition = "none";
     popup.setAttribute("data-swiping", "");
     writeMovement(current.base + current.dy);
@@ -684,6 +750,7 @@ export function createDrawerSwipe(host: SwipeHost) {
   function end(event: Event, time: number) {
     const current = gesture;
     pending = null;
+    letScroll();
     if (!current) return;
     gesture = null;
     // Over within one move, as a busy page tells a flick, it is one still.
@@ -717,6 +784,7 @@ export function createDrawerSwipe(host: SwipeHost) {
     writeMovement(0);
     if (!settled || !popup || !current.engaged) return;
     glide(popup, drawn, settled.offset, released, time);
+    if (toFull()) unlock(popup);
     // One that floats is set off with its shape (`takeRelease`, drawer.tsx).
     if (!snapped()) setOff(popup, time);
   }
@@ -744,7 +812,7 @@ export function createDrawerSwipe(host: SwipeHost) {
     if (!popup || !viewport) return null;
     if (!fromEdge && (scrollerOf(target, viewport, "y") || hasScrollerIn(target, popup)))
       return null;
-    return start(x, y, time, null);
+    return start(x, y, time, null, { docked: !!target?.closest(dockSelector) });
   }
 
   function hasScrollerIn(target: Element | null, root: Element) {
@@ -829,7 +897,7 @@ export function createDrawerSwipe(host: SwipeHost) {
       if (at.closest(swipeIgnore) || at.closest(contentSelector) || (!grip && at.closest(interactive)))
         return;
       if (hasScrollerIn(at, popup)) return;
-      start(event.clientX, event.clientY, event.timeStamp, event.pointerId, grip);
+      start(event.clientX, event.clientY, event.timeStamp, event.pointerId, { grip });
     },
     pointerMove(event: PointerEvent) {
       if (event.pointerType === "touch" || !gesture || gesture.pointerId === null) return;
@@ -858,6 +926,7 @@ export function createDrawerSwipe(host: SwipeHost) {
       touch = null;
       ignoreTouch = false;
       if (!host.open() || leaving || !first || !viewport || !popup) return;
+      if (!toFull()) relock();
       if (
         event
           .composedPath()
@@ -877,8 +946,15 @@ export function createDrawerSwipe(host: SwipeHost) {
       }
       // A drawer still sliding is caught by a touch anywhere on it, its
       // scroller's too: the touch moves the drawer, as a native sheet's does.
-      const sliding = canStart(at) && caught(popup, catchDistance) !== 0;
-      const scroller = sliding ? null : scrollerOf(target, viewport, "y");
+      // But on its way up to full height, what it holds can scroll already:
+      // the drawer goes on up under the finger, and which way that moves says
+      // whose it is, as at rest there. Caught, a swipe on up right after the
+      // one that raised it only pressed it against its top.
+      const left = canStart(at) ? caught(popup, catchDistance) : 0;
+      const under = scrollerOf(target, viewport, "y");
+      const rising = left > 0 && toFull() && !!under && popup.contains(under);
+      const sliding = left !== 0 && !rising;
+      const scroller = sliding ? null : under;
       touch = {
         startX: first.clientX,
         startY: first.clientY,
@@ -890,7 +966,11 @@ export function createDrawerSwipe(host: SwipeHost) {
         allowSwipe: scroller ? (scroller.scrollTop <= 0 ? null : false) : null,
         keepCrossScroll: false,
         attributed: false,
+        list: popup.querySelector<HTMLElement>("[data-drawer-scroll]"),
+        listTop: 0,
+        rising,
       };
+      touch.listTop = touch.list?.scrollTop ?? 0;
       if (event.defaultPrevented || host.fixed()) return;
       pending = { x: first.clientX, y: first.clientY };
       if (!canStart(at) || selectingText(popup)) return;
@@ -931,9 +1011,22 @@ export function createDrawerSwipe(host: SwipeHost) {
       if (delta !== 0) {
         const fromTop = delta > 0 && scroller.scrollTop <= 0;
         if (!state.allowSwipe) {
-          if (event.cancelable && fromTop) {
+          // Its scroller doesn't bounce (globals.css): at its top there is
+          // nothing for the browser to do with a pull down, whether or not it
+          // gives the move back.
+          const begunAtTop = state.allowSwipe === null;
+          const near = state.scroller === state.list && state.listTop <= handOver;
+          if (fromTop && (begunAtTop || near)) {
             state.allowSwipe = true;
-            event.preventDefault();
+            if (event.cancelable) event.preventDefault();
+            else holdStill(scroller);
+            // Come to the top on the way: the drawer goes from here, not by
+            // all the finger has scrolled.
+            if (!begunAtTop) {
+              pending = { x, y };
+              state.startTime = event.timeStamp;
+              return;
+            }
           } else state.allowSwipe = false;
         } else if (event.cancelable) event.preventDefault();
       }
@@ -944,6 +1037,8 @@ export function createDrawerSwipe(host: SwipeHost) {
     },
     touchEnd(event: TouchEvent) {
       host.keyboard()?.touchEnd(event);
+      // A tap on it as it slid presses nothing, as one that caught it.
+      if (touch?.rising && Math.hypot(touch.lastX - touch.startX, touch.lastY - touch.startY) < minSwipe) swallowClick();
       touch = null;
       ignoreTouch = false;
       lastPointer = "";
@@ -958,6 +1053,8 @@ export function createDrawerSwipe(host: SwipeHost) {
     },
     /** Opened again: at rest, and not leaving. */
     reset() {
+      letScroll();
+      relock();
       leaving = false;
       gesture = null;
       pending = null;

@@ -78,11 +78,11 @@ room (container queries, `@2xl`). The choice holds in the browser (a
 cookie), so the server renders it so and the map isn't loaded until
 asked for. "Nær meg", with no map to go to, narrows the list to the place
 one is in, or from the search opens it; the settings leave out the list's
-views and the legend. On phones, the search's bar stays over everything, with "Vis
-kartet" (`Map`) in it, its results closed by a tap beside them, and the
-panels are flat pages under it: no grip,
-no rounded top, no shadow, the photo that leads a project whole under its
-arrow and ⋯. The list scrolls and stays where it is (`fixed`). A page
+views and the legend. On phones, the dock stays over everything, a bar along
+the screen's foot, with "Vis kartet" (`Map`) in it, and the panels are flat
+pages over it: no grip, no rounded top, no shadow, the photo that leads a
+project whole under its arrow and ⋯. The search rises as a page of its own.
+The list scrolls and stays where it is (`fixed`). A page
 pulled down from its top goes back, and what it parts from is the page it
 goes back to, scrolled as it was: the list, or the entry or project it was
 opened from, kept under it (`useTrail`). Logging in,

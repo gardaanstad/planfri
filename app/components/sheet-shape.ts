@@ -119,8 +119,14 @@ type Plan = {
   pins: Pin[];
   /** Out of sight all the way; see `Scope`. */
   asleep: HTMLElement[];
-  /** Where what moves stood as it was measured, from the popup's corner, to tell whether it still holds. */
-  stood: { element: Element; left: number; top: number; width: number; height: number }[];
+  /** Where what moves stood in either shape as it was measured, from the popup's corner, to tell whether it still holds. */
+  stood: Record<Shape, { element: Element; left: number; top: number; width: number; height: number }[]>;
+  /** Measured with nothing in it scrolled. */
+  atTop: boolean;
+  /** How many elements the drawer had: with others there, places alone don't tell. */
+  count: number;
+  /** The rows its list had drawn: more after them, as it was scrolled on, change nothing. */
+  rows: number;
   /** Rows not laid out then, moved as one: in sight since, what they hold is to be measured too. */
   unseen: Element[];
 };
@@ -366,7 +372,13 @@ function wrapped(element: Element, style: CSSStyleDeclaration, box: Box, pins: P
   const line = Number.parseFloat(style.lineHeight);
   if (line && box.height < line * 1.6) return;
   const runs = new Map<HTMLElement, Text[]>();
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  // Not into a row skipped for being out of sight: reading it would lay it out.
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
+    if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
+    return node.hasAttribute("data-card-id") && node.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }) === false
+      ? NodeFilter.FILTER_REJECT
+      : NodeFilter.FILTER_SKIP;
+  });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.nodeValue?.trim()) continue;
     // The nearest box the run wraps within.
@@ -398,6 +410,25 @@ function wrapped(element: Element, style: CSSStyleDeclaration, box: Box, pins: P
       });
   }
 }
+
+/** The first thing of a scroller's that stands whole under its head, to hold it by. */
+function anchorIn(scroller: HTMLElement): Element {
+  const line = Math.max(0, scroller.getBoundingClientRect().top) + anchorBelow;
+  let within: Element = scroller;
+  for (;;) {
+    const next = [...within.children].find((child) => {
+      const box = child.getBoundingClientRect();
+      if (box.height < 1 || box.bottom <= line) return false;
+      return !/^(sticky|fixed|absolute)$/.test(getComputedStyle(child).position);
+    });
+    if (!next) return within;
+    if (next.getBoundingClientRect().top >= line) return next;
+    if (!next.firstElementChild) return next.nextElementSibling ?? next;
+    within = next;
+  }
+}
+/** Under a sheet's head and its blur's strongest, in px. */
+const anchorBelow = 64;
 
 /** The width a floating drawer's text wraps to, pinned while it grows (globals.css). */
 const pinnedWidth = "--sheet-pinned-width";
@@ -483,9 +514,13 @@ function moveOf({ element, style, full }: Candidate, map: Affine, want: Affine):
   const how = movable(style, still);
   if (!how) return null;
   // Its transform's origin, laid out edge to edge, before its own translation.
+  // Read in whichever shape was laid out last, so by its share of the box
+  // there: a box of another height in the card (the dock's blur), measured
+  // from full height, was scaled about the card's middle and drawn off by px.
+  const share = (origin: number, now: number, size: number) => (now > 0 ? (origin / now) * size : origin);
   const origin = [
-    full!.left - how.translation[0] + how.origin[0],
-    full!.top - how.translation[1] + how.origin[1],
+    full!.left - how.translation[0] + share(how.origin[0], Number.parseFloat(style.width), full!.width),
+    full!.top - how.translation[1] + share(how.origin[1], Number.parseFloat(style.height), full!.height),
   ] as const;
   return { element, map, want, origin, individual: how.individual };
 }
@@ -731,10 +766,34 @@ const frames = (move: Move, from: number, to: number) =>
  * `data-floating`, a render that sends it to a point leaves its layout as
  * it was, to be measured without laying it out again.
  */
-export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
+export function createSheetShape(
+  viewport: HTMLElement,
+  popup: HTMLElement,
+  /** Sizes its content for the shape, where that follows where it rests: laid out with it, so a scroll that has less room is drawn on its way there too. */
+  size: (as: Shape) => void = () => {},
+) {
   let movers: Mover[] = [];
   /** What it sets off by next, measured while it rests. */
   let ahead: Plan | null = null;
+  /**
+   * The last measured at the top of its scroll, where a pull on its content
+   * moves it: scrolled away and flung back there, it is swiped again before
+   * it has rested long enough to be measured anew.
+   */
+  let top: Plan | null = null;
+  /** A list's rows, drawn as far as it has been scrolled (`useRevealed`). */
+  const rowsDrawn = () => popup.querySelector("[data-list-motion]")?.children;
+  /** How many elements it has, but for those of rows past the first `rows`, and the room held for more. */
+  const elements = (rows = Infinity) => {
+    let count = popup.getElementsByTagName("*").length - popup.querySelectorAll("[data-list-rest]").length;
+    const drawn = rowsDrawn();
+    for (let index = rows; drawn && index < drawn.length; index++) count -= 1 + drawn[index].getElementsByTagName("*").length;
+    return count;
+  };
+  const keep = (plan: Plan) => {
+    if (plan.atTop) top = plan;
+    return plan;
+  };
   /** Out of sight all the way, skipping their layout while it moves, and their own `content-visibility`. */
   let asleep: [HTMLElement, string][] = [];
   /** Undoes what stands only while it moves: what is raised, the lists' rules as one. */
@@ -754,6 +813,51 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
   const lay = (as: Shape) => {
     if (viewport.getAttribute("data-sheet-shape") !== as) viewport.setAttribute("data-sheet-shape", as);
   };
+  const scrollers = () =>
+    [...popup.querySelectorAll<HTMLElement>("[data-drawer-scroll]")].filter((element) => element.scrollTop > 0);
+
+  /**
+   * Keeps what is read where it stands over a change of layout: lines that
+   * break anew over it, or a photo of another height, moved all of it, and
+   * Safari anchors no scroll by itself. By its place in the drawer, which may
+   * be moving itself. Returns what puts it back.
+   */
+  function hold() {
+    const place = (element: Element) => element.getBoundingClientRect().top - popup.getBoundingClientRect().top;
+    const held = scrollers().map((scroller) => {
+      const element = anchorIn(scroller);
+      return { scroller, element, top: place(element) };
+    });
+    return () => {
+      const off = held.map(({ element, top }) => place(element) - top);
+      held.forEach(({ scroller }, index) => {
+        if (Math.abs(off[index]) > 0.5) scroller.scrollTop += off[index];
+      });
+    };
+  }
+
+  /**
+   * At full height, text out of sight takes the lines it has in the card
+   * (`pins`), so that scrolled to, and brought down to the card, it doesn't
+   * break anew as the drawer settles there. In sight, only where none of
+   * its lines change.
+   */
+  function pinAhead(pins: Pin[]) {
+    const range = document.createRange();
+    const lines = ({ box }: Pin) => {
+      range.selectNodeContents(box);
+      return [...range.getClientRects()].map(({ width, height }) => `${Math.round(width)} ${Math.round(height)}`).join();
+    };
+    const seen = pins
+      .filter(({ box }) => {
+        const { top, bottom } = box.getBoundingClientRect();
+        return bottom > 0 && top < window.innerHeight;
+      })
+      .map((held) => ({ held, before: lines(held) }));
+    pin(pins);
+    const changed = seen.filter(({ held, before }) => lines(held) !== before);
+    for (const { held } of changed) unpin(held.box);
+  }
 
   function sleep(elements: HTMLElement[]) {
     asleep = elements.map((element) => [element, element.style.contentVisibility]);
@@ -806,6 +910,10 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
    */
   function survey(ahead: boolean): Plan {
     const from = shape();
+    // Laid out again as it is now, its scrolls as they were: the other shape may have less room for them.
+    const scrolls = ahead || from === "full" ? scrollers().map((element) => [element, element.scrollTop] as const) : [];
+    const putBack = ahead && from === "full" ? hold() : null;
+    const atTop = scrollers().length === 0;
     const { top, left } = popup.getBoundingClientRect();
     // What can come into sight as it grows: a screen's height from its top.
     const limit = top + window.innerHeight;
@@ -825,8 +933,12 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
     pin(pins);
     sleep(scope.asleep);
     lay(from === "floating" ? "full" : "floating");
+    size(from === "floating" ? "full" : "floating");
     const viewportOther = viewport.getBoundingClientRect();
+    const other = popup.getBoundingClientRect();
     measure(candidates, from === "floating" ? "full" : "card");
+    const later: Pin[] = [];
+    if (ahead && from === "full") wrapped(popup, getComputedStyle(popup), popup.getBoundingClientRect(), later);
     const [card, full] = from === "floating" ? [viewportRest, viewportOther] : [viewportOther, viewportRest];
     // The viewport, its clip the card's edge: narrowed about its middle,
     // its bottom edge raised to the card's.
@@ -839,33 +951,47 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
       origin: [full.left + full.width / 2, full.top],
       individual: false,
     };
-    const stood: Plan["stood"] = [];
+    const stood: Plan["stood"] = { floating: [], full: [] };
+    const corner: Record<Shape, { left: number; top: number }> =
+      from === "floating" ? { floating: { left, top }, full: other } : { floating: other, full: { left, top } };
     const want = (candidate: Candidate) => {
       candidate.want = wantOf(candidate);
-      const box = from === "floating" ? candidate.card : candidate.full;
+      const { card, full, element } = candidate;
       // Not the blur along the screen's edge, which a drag moves on its own.
-      if (
-        candidate.want &&
-        box &&
-        popup.contains(candidate.element) &&
-        !candidate.element.closest("[data-edge-blur=bottom]")
-      )
-        stood.push({
-          element: candidate.element,
-          left: box.left - left,
-          top: box.top - top,
-          width: box.width,
-          height: box.height,
-        });
+      if (candidate.want && card && full && popup.contains(element) && !element.closest("[data-edge-blur=bottom]"))
+        for (const [as, box] of [["floating", card], ["full", full]] as const)
+          stood[as].push({
+            element,
+            left: box.left - corner[as].left,
+            top: box.top - corner[as].top,
+            width: box.width,
+            height: box.height,
+          });
       candidate.children.forEach(want);
     };
     candidates.forEach(want);
     const { moves, raised, rulings } = planner(candidates)(map);
     // Laid out again only once all of it is read, as the page is next drawn.
     lay(ahead ? from : "full");
+    size(ahead ? from : "full");
+    const scrollBack = () => {
+      for (const [element, top] of scrolls) if (Math.abs(element.scrollTop - top) > 0.5) element.scrollTop = top;
+    };
+    if (!ahead) scrollBack();
     if (ahead) {
       wake();
       for (const { box } of pins) unpin(box);
+      scrollBack();
+      if (later.length) pinAhead(later);
+      putBack?.();
+      // Held once, by what is read: the browser's own anchoring, which looks
+      // as the frame is drawn, would move it as far again.
+      if (putBack)
+        for (const [element] of scrolls) {
+          const own = element.style.overflowAnchor;
+          element.style.overflowAnchor = "none";
+          requestAnimationFrame(() => requestAnimationFrame(() => (element.style.overflowAnchor = own)));
+        }
       if (scope.scrolled.length)
         requestAnimationFrame(() => {
           for (const [element, place] of scope.scrolled)
@@ -880,16 +1006,24 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
       pins,
       asleep: scope.asleep,
       stood,
+      atTop,
+      count: elements(),
+      rows: rowsDrawn()?.length ?? 0,
       unseen: scope.unseen,
     };
   }
 
-  /** Whether everything it was measured by stands where it did. */
-  function holds({ from, stood, unseen }: Plan) {
-    if (from !== shape() || unseen.some((row) => !skips(row, getComputedStyle(row)))) return false;
+  /**
+   * Whether everything it was measured by stands where it did, in the shape
+   * it has now. One measured in the card holds from full height too: it
+   * knows the lines to pin; the other way, they aren't known.
+   */
+  function holds({ from, stood, unseen, count, rows }: Plan) {
+    const now = shape();
+    if ((from === "full" && now !== "full") || count !== elements(rows) || unseen.some((row) => !skips(row, getComputedStyle(row)))) return false;
     const base = popup.getBoundingClientRect();
     const near = (a: number, b: number) => Math.abs(a - b) < 0.25;
-    return stood.every(({ element, left, top, width, height }) => {
+    return stood[now].every(({ element, left, top, width, height }) => {
       const box = element.getBoundingClientRect();
       return (
         near(box.left - base.left, left) &&
@@ -919,9 +1053,13 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
     },
     /** Measures it ahead, at rest, for the next `begin` to set off by. */
     ready() {
-      if (!movers.length) ahead = survey(true);
+      if (!movers.length) ahead = keep(survey(true));
     },
-    /** What it was measured by has changed. */
+    /**
+     * Something in it has changed. What was measured at the top is kept, and
+     * looked at again as it sets off (`holds`): scrolled away, a project's
+     * header changes, and is back as it was once that is.
+     */
     stale() {
       ahead = null;
     },
@@ -937,13 +1075,14 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
       unset();
       for (const mover of movers) mover.animation.cancel();
       movers = [];
-      let by = ahead;
+      let by = [ahead, top].find((plan) => plan && holds(plan));
       ahead = null;
-      if (by && holds(by)) {
+      if (by) {
         pin(by.pins);
         sleep(by.asleep);
         lay("full");
-      } else by = survey(false);
+        size("full");
+      } else by = keep(survey(false));
       set(by);
       movers = by.moves.map((move) => {
         const animation = move.element.animate(frames(move, 0, 1), { ...scrubTiming, fill: "both" });
@@ -981,14 +1120,19 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
     rest(floating: boolean) {
       lay(floating ? "floating" : "full");
     },
-    /** Its animations gone, what slept laid out again, at rest. */
-    end(floating: boolean) {
+    /** What sleeps out of sight laid out again, as it's scrolled to on the way. */
+    wake,
+    /** Its animations gone, what slept laid out again, at rest, what is read held where it stands if `held`. */
+    end(floating: boolean, held = true) {
+      const putBack = movers.length && held ? hold() : null;
       for (const mover of movers) mover.animation.cancel();
       movers = [];
       scrubbing = false;
       wake();
       unset();
       this.rest(floating);
+      if (!held || putBack) size(floating ? "floating" : "full");
+      putBack?.();
       markSheet(viewport, false);
     },
     /** Its text free to break where it fits again. */

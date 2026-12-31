@@ -478,13 +478,12 @@ export const cellWashHeld = cx(cellWash, "group-aria-expanded/cell:bg-ink/[0.05]
 /** `cellWash` around a mark and its label, 36px tall and as wide as they are (the transit bar's switches). */
 export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 rounded-lg px-2.5 text-ui");
 /**
- * A mode's bar over a phone's map (transit's, Tidsreise's), as
- * the bar with the search is: 44px tall, its ends round. What stands at an
+ * A mode's bar over a phone's map (transit's, Tidsreise's): 44px tall, its ends round. What stands at an
  * end is 4px in all round, and round as the end is: `phoneSegmentedFrame`,
  * `phoneCellWash`; `phoneCellWashLabel`, a little tighter than
  * `cellWashLabel` for a row of them to fit.
  */
-export const phoneBar = "rounded-sheet border border-border bg-surface shadow-control";
+export const phoneBar = "rounded-[22px] border border-border bg-surface shadow-control";
 export const phoneCellWash = cx(cellWashTone, "size-9 rounded-full");
 export const phoneCellWashLabel = cx(cellWashTone, "h-9 gap-1.5 rounded-full px-2.5 text-ui");
 /** A `tileCell`'s keyboard ring drawn on its wash, inside it and as round, not about the whole cell. */
@@ -528,10 +527,32 @@ export const tileButtonBase = cx(tileButtonFrame, "before:inset-1 before:rounded
 /** `tileButtonBase` at a tile's usual width; a wider tile sets its own. */
 export const tileButton = cx(tileButtonBase, "w-[42px]");
 /**
- * `tileButton` around a 32px avatar in the round end of the phones' bar:
- * its wash a circle 2px out from the avatar, concentric with the bar's end.
+ * Phones: the dock over the list's foot (explorer.tsx): the search, then
+ * settings and the account, each 44px tall. Its buttons' washes are 36px
+ * circles, 2px out from a 32px avatar; its field, and the same field atop the
+ * search's sheet it opens, a 40px pill filled rather than outlined, so it
+ * reads over what the dock blurs.
  */
-export const tileAvatarButton = cx(tileButtonFrame, "w-[42px] before:inset-[3px] before:rounded-full");
+export const dockButton = cx(tileButtonFrame, "w-11 before:inset-1 before:rounded-full");
+export const dockFieldFrame = "relative isolate flex h-11 min-w-0 flex-1 items-center gap-2.5 pl-3.5 text-left text-ink";
+export const dockFieldFill = "pointer-events-none absolute inset-y-0.5 -z-10 rounded-full bg-surface-muted";
+/** What a field in it is pressed with: its fill a step deeper, as controls filled so are; focused, its ring round the fill. */
+export const dockFieldPress = cx(
+  "group/field outline-none",
+  "[&>[data-dock-fill]]:after:absolute [&>[data-dock-fill]]:after:inset-0 [&>[data-dock-fill]]:after:rounded-full",
+  "hover:[&>[data-dock-fill]]:after:bg-ink/[0.05] pointer-coarse:active:[&>[data-dock-fill]]:after:bg-ink/[0.05]",
+  "focus-visible:[&>[data-dock-fill]]:outline-2 focus-visible:[&>[data-dock-fill]]:outline-focus",
+);
+/** The search's field in its sheet: no caret but while the sheet rests. */
+export const sheetCaret =
+  "group-not-data-settled/drawer-popup:caret-transparent group-data-swiping/drawer-popup:caret-transparent";
+/** "Avbryt" beside the search's field: words alone, washed as the dock's buttons are. */
+export const dockWord = cx(
+  "relative inline-flex h-11 shrink-0 items-center px-3 text-sm font-medium text-ink",
+  "before:absolute before:inset-x-0 before:inset-y-1 before:rounded-full before:content-['']",
+  "hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05]",
+  "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",
+);
 /**
  * On a drawing's map, by the point picked on touch (map-editor.ts): a tile
  * of one cell that removes it, in danger, its wash `danger-soft` under the
@@ -622,7 +643,8 @@ export const panelScroll =
 /**
  * A scroller under a header floating over it (`useFloatingHeader`): it
  * starts below the header and scrolls on under it, and what it scrolls to
- * stops below it. `underHeaderGap` adds 4px of the scroller's own.
+ * stops below it. On phones it starts `--sheet-lip` (globals.css) below
+ * the sheet's top, not at it. `underHeaderGap` adds 4px of the scroller's own.
  */
 // The scrollbar starts below the header, clear of it: where scrollbars are
 // drawn (see globals.css), its track does; where the browser draws its own
@@ -633,12 +655,12 @@ const trackUnderHeader = cx(
   "native-scrollbar:mt-(--header-height) native-scrollbar:scroll-pt-0",
 );
 export const underHeader = cx(
-  "pt-(--header-height) scroll-pt-(--header-height)",
+  "pt-[calc(var(--header-height)-var(--sheet-lip,0px))] scroll-pt-[calc(var(--header-height)-var(--sheet-lip,0px))]",
   trackUnderHeader,
   "native-scrollbar:pt-0",
 );
 export const underHeaderGap = cx(
-  "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)",
+  "pt-[calc(var(--header-height,0px)+4px-var(--sheet-lip,0px))] scroll-pt-[calc(var(--header-height)-var(--sheet-lip,0px))]",
   trackUnderHeader,
   "native-scrollbar:pt-1",
 );

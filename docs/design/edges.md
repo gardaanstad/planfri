@@ -26,7 +26,9 @@ plain fade. Headers stay readable over it; what's under them reads as
   in or lagged. Whole at the middle height, it slides out below the edge as
   the sheet fills the screen, and in again. Folding, it is squeezed between
   the sheet's head and the edge as the head comes down, a photo that leads a
-  project counting as its head, so neither is ever washed over.
+  project counting as its head, so neither is ever washed over. The list's
+  is its dock's (`DockBlur`): it stands still, at full height too, and what
+  folds down onto it fades out instead (`useFoldAway`); folded, it isn't drawn.
 - **Floating headers** (`useFloatingHeader`, `floatingHeader`): the header
   stays in the flow and gives its height back below it; its scroller
   (`underHeader`) starts its content below the header and lands whatever is
@@ -53,4 +55,6 @@ plain fade. Headers stay readable over it; what's under them reads as
   already). Every scrolling panel takes `scroller`.
 - **Rounding**: nothing that holds a blur may clip round (`overflow-hidden`
   with a radius, or `clip-path`): Chrome then drops its masks or its blur.
-  Round the blur itself (`corners`) and clip the scroller beside it.
+  Round the blur itself (`corners`) and clip the scroller beside it. A
+  phone's sheet cuts what scrolls 2px below its top border (`--sheet-lip`),
+  square, where its round corners are clear of the 18px gutter.

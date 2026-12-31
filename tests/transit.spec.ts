@@ -798,9 +798,9 @@ test.describe("on phones", () => {
     const metro = page.getByRole("region", { name: "T-bane 5" });
     await expect(metro.getByRole("heading", { name: "Vestli" })).toBeVisible();
     await expect(metro).toContainText("2 min forsinket · God plass");
-    // No card on the map, and the bars over it stay.
+    // No card on the map, and the bar over it stays.
     await expect(map.locator(".transit-vehicle-card")).toHaveCount(0);
-    await expect(page.locator("[data-map-bar]")).toBeVisible();
+    await expect(page.locator("[data-transit-bar]")).toBeVisible();
     await expect(drawer).toHaveAttribute("data-settled", "true");
     await expect(drawer).toHaveAttribute("data-snap", "partial");
     // The map moved, it's down to its header; a tap brings it back.

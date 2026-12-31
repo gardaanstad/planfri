@@ -76,7 +76,7 @@ export function stillFraming(
   panel: number,
 ) {
   const left = phone ? 16 : 16 + 8 + panel;
-  const top = phone ? 64 : 16;
+  const top = 16;
   const right = 16;
   const bottom = 16 + (phone ? Math.round(height * 0.58) : 0);
   const scale = Math.min((width - (left + right)) / (box[2] - box[0] || 1e-9), (height - (top + bottom)) / (box[3] - box[1] || 1e-9));

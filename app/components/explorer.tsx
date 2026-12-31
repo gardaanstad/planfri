@@ -153,7 +153,9 @@ import {
   drawerPart,
   drawersAtOnce,
   PanelDrawer,
-  ScrollFade,
+  DockBlur,
+  FoldAway,
+  SearchDrawer,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer-part";
@@ -164,6 +166,7 @@ import {
   gripStrip,
   gripTarget,
   mobileDrawerClasses,
+  readingDrawer,
   Panel,
   PanelHeader,
 } from "./panel";
@@ -222,6 +225,7 @@ import {
 import { lazyPart } from "./lazy-part";
 import { transitPart, vehiclesPart } from "./map-parts";
 import { cx } from "../lib/cn";
+import { focusInPlace } from "../lib/focus-in-place";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
@@ -250,8 +254,12 @@ import {
   cellWashLabel,
   mapTile,
   tileCell,
-  tileAvatarButton,
-  tileButton,
+  dockButton,
+  dockFieldFill,
+  dockFieldFrame,
+  dockFieldPress,
+  dockWord,
+  sheetCaret,
   bareChoice,
   washChoice,
   filledButton,
@@ -345,12 +353,11 @@ function recordRecent(item: RecentEntry) {
 const afterPaint = (run: () => void) => requestAnimationFrame(() => setTimeout(run));
 
 const middleSnapPoint = 0.58;
-// The compact drawer shows just its head, floating 8px clear of the
-// screen's bottom as the sheet does below full height: its edge (1px), the
-// grip's room (6px) and the logo and the place (44px), then 7px under them,
-// so the logo stands as far from the sheet's bottom as from its top. The
-// search and the account stand over the map in the bar.
-const compactSnapPoint = "66px";
+// The compact drawer is its dock alone (the search, settings, the account),
+// floating 8px clear of the screen's bottom as the sheet does below full
+// height: the grip's room (18px, its edge in it), the field (40px) and 8px
+// under it. What it lists has faded out over the dock (`FoldAway`).
+const compactSnapPoint = "74px";
 /**
  * The window's height, kept from its last resize. Chrome lays the page out
  * to answer `innerHeight`, and the drawer's motion asks on every write to
@@ -526,19 +533,20 @@ function ListRows({
 /** Cards hovered within this of each other, in ms, are passed over, not looked at. */
 const hoverRun = 100;
 
-/** What the map controls take between the bar and a drawer: their two buttons, and room about them. */
-const controlsRoom = 184;
+/** What the map controls take over a drawer: their buttons, and room about them. */
+const controlsRoom = 132;
 function coverControls(slot: HTMLElement | null, motion: DrawerMotion) {
   if (!slot) return;
   const covered =
     motion.visible > viewHeight() * middleSnapPoint + 2 ||
-    // A short window: over the drawer they'd reach the bar at the top.
+    // A short window: over the drawer they'd reach past the screen's top.
     viewHeight() - motion.visible < controlsRoom;
   if (covered === slot.hasAttribute("data-covered")) return;
   // A snap up hides them at once, where the drawer would have slid over
   // them; a snap down shows them as it arrives. A drag fades them.
   slot.style.transitionDuration = covered && !motion.swiping ? "0ms" : "150ms";
-  slot.style.transitionDelay = covered || motion.swiping ? "0ms" : "200ms";
+  // Not before it is there: come into a sheet on its way, they stand a hair off until it settles.
+  slot.style.transitionDelay = covered || motion.swiping ? "0ms" : "340ms";
   slot.toggleAttribute("data-covered", covered);
 }
 /** A drawer's slot for the map controls, once it's drawn: heard of by the map alone (`MapInSlot`). */
@@ -719,23 +727,20 @@ const inlineChoiceClasses = cx(
   "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-ink [&_[data-slot=choice-option]]:min-h-11",
 );
 // Panels open in drawers of their own over it (see panel.tsx); it stays
-// where it is under them, only dimmed. At full height it stops 8px under
-// the bar (`mapBar`), which stays over it.
-const explorerDrawerClasses = cx(
-  mobileDrawerClasses,
-  "[--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!",
-);
-const explorerSheetClasses = cx(
+// where it is under them, only dimmed, 8px of it showing over them at full
+// height.
+const listDrawer = cx(
   "data-panel-open:brightness-95",
+  "[--drawer-content-max-height:calc(100dvh_-_14px_-_env(safe-area-inset-top))]!",
   // As the page opens, at the middle height (`middleSnapPoint`): its
-  // height, 60px short of the screen's, less the 58% that shows. The
+  // height, 14px short of the screen's, less the 58% that shows. The
   // server renders it there; see `useMeasured` in drawer.tsx.
-  "data-unmeasured:[--drawer-initial-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]",
+  "data-unmeasured:[--drawer-initial-offset:calc(42dvh_-_14px_-_env(safe-area-inset-top))]",
 );
 
 // Sized to the snap point the drawer rests at, so the list's end shows in
 // it; see `restOffset` on DrawerContent. Never shorter than its head
-// (52px) and the room under it, which is all it shows folded.
+// (52px) and the room under it.
 const mobileDrawerInnerClasses = [
   "min-h-[57px] flex-none overflow-hidden",
   "h-[calc(100%_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
@@ -743,7 +748,7 @@ const mobileDrawerInnerClasses = [
 ].join(" ");
 /** As the page opens, for the offset it opens at. */
 const mobileDrawerOpensAt =
-  "in-data-unmeasured:[--drawer-rest-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]";
+  "in-data-unmeasured:[--drawer-rest-offset:calc(42dvh_-_14px_-_env(safe-area-inset-top))]";
 
 // Panels closed at first paint load apart, after the page is up (see
 // `usePreloadPanels`), or at once when the URL opens one: server-rendered,
@@ -826,7 +831,6 @@ if (typeof window !== "undefined" && barsAtOnce())
 // opens, if not ahead while the page is idle.
 const searchPart = lazyPart(() => import("./search-results"));
 const SearchResults = searchPart.component((search) => search.default);
-const SearchCard = searchPart.component((search) => search.SearchCard);
 const panelModules = [
   choiceMenuPart.load,
   () => import("./action-sheet"),
@@ -961,9 +965,7 @@ if (typeof window !== "undefined") {
 }
 function MapLoading() {
   return (
-    // Under the phone's bar (z-650), so the search and the account are
-    // there from the first paint rather than once the map's code is in;
-    // on phones its words stand above the list's sheet, where they're seen.
+    // On phones its words stand above the list's sheet, where they're seen.
     <div
       className="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted max-md:pb-[45dvh]"
       // Not over the map's still (map-still.css).
@@ -1314,6 +1316,11 @@ export default memo(function Explorer({
     setQuery(typed);
     setDraft(typed);
   }, []);
+  // Phones: the dock's field, a button that raises the search's sheet
+  // (`raiseSearch`), and the sheet's own field beside it.
+  const dockFieldRef = useRef<HTMLButtonElement>(null);
+  const searchFieldRef = useRef<HTMLDivElement>(null);
+  const raiseSearch = useRef<() => void>(() => {});
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -1408,10 +1415,10 @@ export default memo(function Explorer({
       // Its panel lies in the sidebar, over the map's left edge.
       return { left: 0, right: sidebarCover(), top: 0, bottom: window.innerHeight };
     },
-    // Beside its panel (above its sheet, on phones), under the bar.
+    // Beside its panel (above its sheet, on phones), under the transit bar.
     onFrame: (points) =>
       afterPaint(() =>
-        mapApi.current?.fit(points, { maxZoom: 14, top: 116, ...(isMobile ? { bottom: middleMapInset() } : { left: sidebarCover() }) }),
+        mapApi.current?.fit(points, { maxZoom: 14, ...(isMobile ? { top: 64, bottom: middleMapInset() } : { top: 116, left: sidebarCover() }) }),
       ),
     closeOnMapTap: isMobile && !editingStretch,
     sheets: isMobile,
@@ -1512,7 +1519,7 @@ export default memo(function Explorer({
 
   // Brought forward, the network's colours, views and vehicles come up over
   // the same map, its projects those of its own kind; the list stays, but on
-  // phones folds down, as with the bar over it there'd be no map to see.
+  // phones folds down, out of the map's way.
   const toggleTransit = useCallback(() => {
     if (!transit.on) {
       timeTravel.today();
@@ -1606,10 +1613,10 @@ export default memo(function Explorer({
     )
       return;
     // A collapsed list comes back to show what it finds.
-    if (!isMobile)
-      flushSync(() => {
-        if (storedCollapsed()) storeCollapsed(false);
-      });
+    if (isMobile) return raiseSearch.current();
+    flushSync(() => {
+      if (storedCollapsed()) storeCollapsed(false);
+    });
     searchRef.current?.focus({ preventScroll: true });
   }, [isMobile, modal, postId, entryPath, profileName, savedOnly, alertsOpen, usersOpen, suggestionsOpen]);
 
@@ -1692,7 +1699,7 @@ export default memo(function Explorer({
   const showInYear = useCallback(
     (box: Point[]) => {
       if (isMobile && snapPoint === 1) setSnapPoint(middleSnapPoint);
-      afterPaint(() => mapApi.current?.fit(box, { maxZoom: 13, ...(isMobile ? { top: 116, bottom: middleMapInset() } : { left: sidebarCover(), bottom: 90 }) }));
+      afterPaint(() => mapApi.current?.fit(box, { maxZoom: 13, ...(isMobile ? { top: 64, bottom: middleMapInset() } : { left: sidebarCover(), bottom: 90 }) }));
     },
     [isMobile, snapPoint],
   );
@@ -1783,7 +1790,7 @@ export default memo(function Explorer({
       after?.();
     });
     // Lesemodus's results lie over what was open: a step leaves them too.
-    if (reading && searchOpen) cancelSearch("stay");
+    if (reading && searchOpen) cancelSearch();
     const path = window.location.pathname;
     const state = window.history.state ?? {};
     // A header page (Lagret, Forslag) is a step of its own, and stays open
@@ -1816,6 +1823,8 @@ export default memo(function Explorer({
     const next = entryHere ? over : station ? null : (routeProjectId(path, projects) ?? null);
     if (next && !entryHere) chooseStreet(next, streetChoiceIn(new URLSearchParams(window.location.search)));
     const entryMoved = nextEntry !== entryPath || (nextEntry !== null && (over !== null) !== entryOverPost);
+    // Phones: what comes back comes over the map, not over the search.
+    if (isMobile) setSearchOpen(false);
     if (entryHere) setEntryArrival("pop");
     // Come back on top, at the height it opened at from what it lies over.
     if (entryHere && !entryPath)
@@ -2266,9 +2275,9 @@ export default memo(function Explorer({
   }, [isMobile, snapPoint]);
   /**
    * Moves the map to a place, or out to Norway for none. On phones the list
-   * keeps the height it had (`from`), but comes down from the full one.
+   * keeps the height it had, but comes down from the full one.
    */
-  function goToPlace(name: string, from = snapPoint) {
+  function goToPlace(name: string) {
     setPlace(name);
     // Another list, from its top.
     listRef.current?.scrollTo({ top: 0 });
@@ -2278,7 +2287,7 @@ export default memo(function Explorer({
     // so the map shows; the place is framed above where it comes to rest.
     if (isMobile) {
       const point =
-        from === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
+        snapPoint === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
       setSnapPoint(point);
       mapInset.current = listMapInset(point);
     }
@@ -2321,7 +2330,6 @@ export default memo(function Explorer({
   function frameAround(
     [latitude, longitude]: Point,
     reach: number,
-    from = snapPoint,
     /** Marks the point as where the reader is. */
     here = false,
   ) {
@@ -2330,7 +2338,7 @@ export default memo(function Explorer({
     placeHold.current = null;
     if (isMobile) {
       const point =
-        from === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
+        snapPoint === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
       setSnapPoint(point);
       mapInset.current = listMapInset(point);
     }
@@ -2349,7 +2357,7 @@ export default memo(function Explorer({
       );
     });
   }
-  function locate(from = snapPoint, searched = false) {
+  function locate(searched = false) {
     const failed = () => {
       setLocating(false);
       notify("Fikk ikke tilgang til posisjonen din.", { error: true });
@@ -2361,7 +2369,7 @@ export default memo(function Explorer({
         setLocating(false);
         if (readingRef.current) return showPlaceOf([latitude, longitude], searched);
         // A dot where one is, so what's near reads against it.
-        frameAround([latitude, longitude], nearMeReach, from, true);
+        frameAround([latitude, longitude], nearMeReach, true);
       },
       failed,
       { timeout: 15000, maximumAge: 300000 },
@@ -2851,8 +2859,6 @@ export default memo(function Explorer({
   const panelOverMap = isMobile && topPoint !== null && topPoint !== 1;
   // Its own small sheet, where it's a vehicle's.
   const vehicleOverMap = panelOverMap && topLayer === "transit" && transit.pick?.kind === "vehicle";
-  // Phones: the bar over the map's top, which other panels take the place of.
-  const barShown = liveLayers.length === 0 || vehicleOverMap;
   // What of the map's bottom a drawer covers, for framing and the list.
   const mapInset = useRef(compactMapInset);
   const listAtMiddle = isMobile && snapPoint === middleSnapPoint;
@@ -3511,21 +3517,34 @@ export default memo(function Explorer({
   const activeOption = resultsShown ? searchOptions[activeIndex] : undefined;
   const activeProjectId =
     activeOption?.kind === "project" ? activeOption.project.id : null;
-  // Phones: the list's height as the search began, to go back to.
-  const searchSnap = useRef<DrawerSnapPoint | null>(null);
   function openSearchResults() {
     void searchPart.load().catch(() => {});
     if (searchOpen) return;
     if (vehicleOverMap) transit.close();
     setSearchOpen(true);
     setSearchActive(-1);
-    // Phones: the list folds down out of the results' way (Lesemodus: a
-    // page, which they lie over).
-    if (isMobile && !reading) {
-      searchSnap.current = snapPoint;
-      setSnapPoint(compactSnapPoint);
-    }
   }
+  /**
+   * Phones: the search's sheet rises from the dock, its field focused within
+   * the tap, for the keyboard to come up with it. The field is as wide as
+   * the dock's as it sets off, and grows into what the dock's buttons leave.
+   */
+  function openSearchSheet() {
+    // Not under a panel, but for a vehicle's small sheet, which it closes.
+    if (!reading && topLayer && !vehicleOverMap) return;
+    if (searchOpen) return searchRef.current?.focus({ preventScroll: true });
+    flushSync(openSearchResults);
+    const [dock, field] = [dockFieldRef.current, searchFieldRef.current];
+    if (dock && field)
+      field.style.setProperty(
+        "--dock-grows",
+        `${Math.max(0, Math.round(field.getBoundingClientRect().right - dock.getBoundingClientRect().right))}px`,
+      );
+    if (searchRef.current) focusInPlace(searchRef.current);
+  }
+  useLayoutEffect(() => {
+    raiseSearch.current = openSearchSheet;
+  });
   function typeSearch(text: string) {
     setDrafted(({ set }) => ({ draft: text, set }));
     setSearchActive(-1);
@@ -3539,29 +3558,29 @@ export default memo(function Explorer({
     setSearchActive(-1);
   }
   /**
-   * The results close. On phones the list goes back to the height it had
-   * (`back`), up to the middle to show what was found (`show`), or is left
-   * to what comes next (`stay`).
+   * The results close. On phones the list is where it was under the search's
+   * sheet, or, with `show`, goes to the middle height to show what was found.
    */
-  function closeSearch(list: "back" | "show" | "stay") {
+  function closeSearch(show = false) {
     setSearchOpen(false);
     setSearchOver(false);
-    const before = searchSnap.current;
-    searchSnap.current = null;
+    const keyboard = keyboardFocused(document.activeElement);
     if (document.activeElement === searchRef.current) searchRef.current?.blur();
     if (!isMobile) return;
-    if (list === "show") setSnapPoint(middleSnapPoint);
-    else if (list === "back" && before !== null) setSnapPoint(before);
+    if (show) setSnapPoint(middleSnapPoint);
+    // From the keyboard, back on what opened it.
+    // Once the dock is in reach again.
+    else if (keyboard) requestAnimationFrame(() => dockFieldRef.current?.focus({ preventScroll: true }));
   }
   /**
    * The results closed without a search: what's typed goes back to the
    * search the list shows. (Leaving the field, as panning the map does,
    * keeps them open.)
    */
-  function cancelSearch(list: "back" | "stay" = "back") {
+  function cancelSearch() {
     setDraft(query);
     backToEntry();
-    closeSearch(list);
+    closeSearch();
   }
   /** From the keyboard, the search over a panel gives focus back to an entry's Søk, or the panel's title. */
   function backToEntry() {
@@ -3575,7 +3594,7 @@ export default memo(function Explorer({
   /** ✕: the search emptied, and its results closed. */
   function endSearch() {
     clearSearch();
-    closeSearch("back");
+    closeSearch();
     // The ✕ goes with what it emptied: from the keyboard, back in the field.
     if (keyboardFocused(document.activeElement)) searchRef.current?.focus({ preventScroll: true });
   }
@@ -3586,7 +3605,7 @@ export default memo(function Explorer({
     const typed = typedNow();
     setQuery(typed);
     setHitsAsked((n) => n + 1);
-    closeSearch(typed.trim() ? "show" : "back");
+    closeSearch(!!typed.trim());
     // Made over an entry, or in Lesemodus over anything: the list is under it.
     if (typed.trim() && topLayer) {
       postView.current = null;
@@ -3602,26 +3621,25 @@ export default memo(function Explorer({
       // The entry beside the map; the list behind it as it was, but down
       // from the full height, so the entry's projects show above it.
       clearSearch();
-      closeSearch(searchSnap.current === 1 ? "show" : "back");
+      closeSearch(snapPoint === 1);
       openEntry(option.path);
       return;
     }
     if (option.kind === "place") {
       // As "Sted" does: the search goes, and the list follows the map
       // there; a place with projects opens its entry over it.
-      const from = searchSnap.current ?? snapPoint;
       clearSearch();
-      closeSearch("stay");
-      if (option.value === nearMeValue) return locate(from, true);
+      closeSearch();
+      if (option.value === nearMeValue) return locate(true);
       if (option.at)
-        return reading ? showPlaceOf(option.at.center, true) : frameAround(option.at.center, option.at.reach, from);
-      goToPlace(option.value, from);
+        return reading ? showPlaceOf(option.at.center, true) : frameAround(option.at.center, option.at.reach);
+      goToPlace(option.value);
       if (option.value && option.count) openEntry(placeHref(option.value), false);
       return;
     }
     // The project, over the list of what was found.
     setQuery(typedNow());
-    closeSearch("stay");
+    closeSearch();
     openPost(option.project.id, {}, isMobile);
   }
   function searchKeys(event: ReactKeyboardEvent<HTMLInputElement>) {
@@ -3659,7 +3677,7 @@ export default memo(function Explorer({
       if (typedNow()) clearSearch();
       else {
         backToEntry();
-        closeSearch("back");
+        closeSearch();
       }
     }
   }
@@ -4247,22 +4265,15 @@ export default memo(function Explorer({
   // room above it: the logo, as on desktop's corner card, and the place
   // the list shows at its end. The order and the filters end the quick
   // filters' row under it. No count: the rows and the map say how many.
-  // The views are in the settings' drawer. Folded, the sheet is this line
-  // alone.
+  // The views are in the settings' drawer. Folded, it has faded out over
+  // the dock, out of reach there.
   const listHead = (
     <div
       // The controls under the grip, clear of it: 6px down from the edge,
-      // 2px over the head's foot, so folded to it the logo stands midway
-      // between the sheet's top and bottom (17px each way).
-      className="relative flex h-[52px] shrink-0 items-end gap-x-3 px-4.5 pb-0.5"
+      // 2px over the head's foot.
+      className="relative flex h-[calc(52px-var(--sheet-lip,0px))] shrink-0 items-end gap-x-3 px-4.5 pb-0.5"
       data-list-head=""
-      // Folded, a tap anywhere on it but its controls unfolds it a step,
-      // as the grip does: the head is all that shows of the list.
-      onClick={(event) => {
-        if (!isFolded(snapPoint)) return;
-        if ((event.target as Element).closest("button, a, input")) return;
-        setSnapPoint(middleSnapPoint);
-      }}
+      inert={isFolded(snapPoint)}
     >
       {listHeading}
       <div className="flex h-11 shrink-0" data-explorer-brand="">
@@ -4276,41 +4287,55 @@ export default memo(function Explorer({
       </section>
     </div>
   );
-  // Phones: the search, the bar's box over the map. In it, the list folds
-  // down and what it finds shows under the bar; Enter shows every hit in
-  // the list, and ✕ empties it.
-  const mobileSearch = (
-    <div
-      className={cx(
-        "relative isolate flex min-w-0 flex-1 items-center gap-2.5 pl-3.5 text-ink",
-        // Washed a step while typing, 4px in from the bar's edge, rounded
-        // concentric with it.
-        "before:pointer-events-none before:absolute before:inset-1 before:-z-10 before:rounded-[17px] focus-within:before:bg-ink/[0.05]",
-      )}
-      data-search-field=""
-    >
-      <Search className="shrink-0 text-muted" size={18} aria-hidden="true" />
-      <SearchInput
-        {...searchField}
-        // 16px, so iOS doesn't zoom; the placeholder a step smaller.
-        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
-        placeholder="Søk prosjekt eller sted"
-      />
-      {/* While its results show, empty too: the way to close them. */}
-      {(draft || resultsShown) && (
-        <button
-          type="button"
-          className={cx(tileCell, "h-full w-[42px]")}
-          aria-label={draft ? "Tøm søk" : "Lukk søk"}
-          onClick={endSearch}
-        >
-          {/* Round, concentric with the field's wash, 4px clear of it. */}
-          <span className={cx(clearWash, "mr-0.5 rounded-full")}>
-            <X size={18} aria-hidden="true" />
-          </span>
-        </button>
-      )}
-    </div>
+  // Phones: the search's sheet's field, at its top, and the way out of it.
+  // Enter shows every hit in the list, and ✕ empties the field.
+  const sheetSearch = (
+    <>
+      <div
+        ref={searchFieldRef}
+        className={cx(dockFieldFrame, "cursor-text")}
+        data-search-field=""
+        onClick={() => searchRef.current?.focus({ preventScroll: true })}
+      >
+        {/* Its fill in two, for it to grow out of the dock's: one as wide as
+            that was, its end carried on by the other. */}
+        <span aria-hidden="true" className={cx(dockFieldFill, "left-0 right-(--dock-grows,0px)")} />
+        <span
+          aria-hidden="true"
+          className={cx(
+            dockFieldFill,
+            "right-0 w-1/2 transition-transform duration-450 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "group-data-starting-style/drawer-popup:-translate-x-(--dock-grows,0px)",
+          )}
+        />
+        <Search className="shrink-0 text-muted" size={18} aria-hidden="true" />
+        <SearchInput
+          {...searchField}
+          // 16px, so iOS doesn't zoom; the placeholder a step smaller, as the dock's.
+          className={cx("h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted", sheetCaret)}
+          placeholder="Søk prosjekt eller sted"
+        />
+        {draft && (
+          <button
+            type="button"
+            className={cx(tileCell, "h-full w-11")}
+            aria-label="Tøm søk"
+            onClick={(event) => {
+              event.stopPropagation();
+              clearSearch();
+              searchRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            <span className={cx(clearWash, "rounded-full")}>
+              <X size={18} aria-hidden="true" />
+            </span>
+          </button>
+        )}
+      </div>
+      <button type="button" className={cx(dockWord, "animate-lightbox-in")} onClick={cancelSearch}>
+        Avbryt
+      </button>
+    </>
   );
   // The key to the status marks, and the status filter at a press: the
   // sidebar header's second line, or at the top of a phone's list.
@@ -4398,7 +4423,7 @@ export default memo(function Explorer({
    * full once a blur's reach or more is left that way, gone at that end.
    * On desktop the top is the header's (see `useFloatingHeader`), the bottom
    * the list's own; on phones, the top is the head's, stuck at the sheet's
-   * top, and the drawer has the bottom.
+   * top, and the dock stands on the bottom one (`DockBlur`).
    */
   function updateListFades() {
     const scroller = listRef.current;
@@ -4450,7 +4475,10 @@ export default memo(function Explorer({
           (listChips
             ? listUnderHeaderAndChips
             : underHeader),
-        "max-md:scroll-pt-14",
+        // It starts just under the sheet's top (`--sheet-lip`).
+        "max-md:mt-(--sheet-lip,0px) max-md:scroll-pt-14",
+        // And what it scrolls to, clear of the dock.
+        isMobile && !reading && "scroll-pb-18",
       )}
       aria-label="Prosjektliste"
       // Desktop: under the search's results, out of reach.
@@ -4465,7 +4493,7 @@ export default memo(function Explorer({
             ref={listTopFade}
             edge="top"
             data-list-fade="top"
-            className="top-0 -z-1"
+            className="top-[calc(-1*var(--sheet-lip,0px))] -z-1"
             corners={sheetEdgeCorners}
             style={{ bottom: -edgeReach }}
           />
@@ -4480,7 +4508,9 @@ export default memo(function Explorer({
           // follows the last row, as the drawer's height keeps changing.
           // Desktop: as far below its icons as their edge is beside them,
           // 7px under the button's 44px.
-          "@container flex min-h-full flex-col pb-1.75 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
+          "@container flex min-h-full flex-col max-md:px-4.5 max-md:pt-0 md:px-gutter-scroll",
+          // Phones: its end scrolls clear of the dock over it.
+          !isMobile ? "pb-1.75" : reading ? "pb-6" : "pb-18",
         )}
       >
         {/* Lesemodus: the way into the entries, over the projects, then
@@ -4816,12 +4846,11 @@ export default memo(function Explorer({
     );
   }
   const dark = useTheme() === "dark";
-  // Phones: a square cell of the bar's account tile, its wash a ring round
-  // the avatar.
+  // Phones: a button of the dock, its wash a ring round the avatar.
   // Desktop: the avatar and the name, a pill at the card's start, washed as
   // its buttons are and held so while its card is open.
   const profileButtonClass = isMobile
-    ? cx(tileAvatarButton, "text-xs font-semibold")
+    ? cx(dockButton, "text-xs font-semibold")
     : cx(
         // `tileCell`, from its start.
         "group/cell relative flex h-full min-w-0 shrink-0 items-center justify-start text-xs font-semibold text-ink",
@@ -4846,8 +4875,8 @@ export default memo(function Explorer({
           "inline-flex items-center bg-brand font-medium text-on-brand",
           "md:group-hover/login:bg-brand-strong",
           isMobile
-            ? // In the bar's round end, 6px in, round as it.
-              "mr-[5px] h-8 rounded-full px-3.5 text-ui"
+            ? // The dock's end, as tall and round as its field.
+              "mr-1 ml-1 h-10 rounded-full px-4 text-sm"
             : "ml-0.5 h-8 rounded-[calc(2rem*0.23)] px-3 text-body",
         )}
         data-login-pill=""
@@ -4855,7 +4884,7 @@ export default memo(function Explorer({
         {/* Centred, a 15px label's baseline sits 2.25px above the 20px
             brand's; a pixel down meets it halfway, the capitals still
             close to centred in the pill. */}
-        <span className="inline-block translate-y-px whitespace-nowrap">
+        <span className={cx("inline-block whitespace-nowrap", !isMobile && "translate-y-px")}>
           Logg inn
         </span>
       </span>
@@ -4921,7 +4950,7 @@ export default memo(function Explorer({
   ) : (
     loginButton
   );
-  // Phones: settings stand at the start of the bar's account tile, before
+  // Phones: settings stand in the dock after the search, before
   // the avatar or logging in, as on desktop's foot: a drawer with the
   // list's views, the map's legend, dark mode and Lesemodus, and signed
   // in, the way to every setting. The account's drawer keeps to the
@@ -4930,14 +4959,14 @@ export default memo(function Explorer({
     <>
       <button
         type="button"
-        className={tileButton}
+        className={dockButton}
         aria-label="Innstillinger"
         aria-haspopup="dialog"
         aria-expanded={settingsSheetOpen}
         data-press=""
         onClick={() => setSettingsSheetOpen(true)}
       >
-        <Settings size={18} aria-hidden="true" />
+        <Settings size={20} aria-hidden="true" />
       </button>
       {settingsSheetOpen && (
         <ActionSheet
@@ -4983,6 +5012,99 @@ export default memo(function Explorer({
         />
       )}
     </>
+  );
+  // Phones: the dock, over the list's foot at every height, and all that
+  // shows of it folded: what the list shows of a search, or the way to one,
+  // then settings and the account. It stands still on the screen as the
+  // list's sheet moves under it; in Lesemodus, a bar along the screen's foot.
+  const dock = isMobile && (
+    <div
+      className={cx(
+        "flex items-center",
+        reading
+          ? "pointer-events-auto fixed inset-x-0 bottom-0 z-[57] h-[calc(56px+env(safe-area-inset-bottom))] border-t border-border bg-surface pr-1 pl-4 pb-[env(safe-area-inset-bottom)]"
+          : cx(
+              // Its field 16px in from the screen's edges, whatever shape the
+              // sheet it lies in has (globals.css), and clear of the grip in
+              // the folded one.
+              "pointer-events-auto absolute z-[802] h-11 pl-2",
+              // Presses under it are its, not a row's.
+              "before:absolute before:inset-x-0 before:top-full before:h-1.5",
+            ),
+      )}
+      inert={(!reading && liveLayers.length > 0) || searchOpen}
+      // Folded, a tap between its controls unfolds the list a step, as on the grip.
+      onClick={(event) => {
+        if (reading || !isFolded(snapPoint)) return;
+        if ((event.target as Element).closest("button, a, input, dialog")) return;
+        setSnapPoint(middleSnapPoint);
+      }}
+      data-drawer-dock=""
+    >
+      <div role="search" className="@container flex min-w-0 flex-1 items-center">
+        <button
+          ref={dockFieldRef}
+          type="button"
+          className={cx(dockFieldFrame, dockFieldPress)}
+          aria-label={query ? `Søk etter prosjekt eller sted: ${query}` : "Søk etter prosjekt eller sted"}
+          aria-haspopup="dialog"
+          aria-expanded={searchOpen}
+          onClick={openSearchSheet}
+          data-dock-search=""
+        >
+          <span aria-hidden="true" className={cx(dockFieldFill, "inset-x-0")} data-dock-fill="" />
+          {/* No room for it beside a search on the narrowest. */}
+          <Search className={cx("shrink-0 text-muted", query && "@max-[10rem]:hidden")} size={18} aria-hidden="true" />
+          <span className={cx("min-w-0 flex-1 truncate", query ? "pr-9 text-base text-ink" : "pr-3.5 text-sm text-muted")}>
+            {query || (
+              <>
+                <span className="@max-[13rem]:hidden">Søk prosjekt eller sted</span>
+                <span className="hidden @max-[13rem]:inline">Søk</span>
+              </>
+            )}
+          </span>
+        </button>
+        {query && (
+          <button
+            type="button"
+            className={cx(tileCell, "-ml-11 h-11 w-11")}
+            aria-label="Tøm søk"
+            onClick={() => {
+              clearSearch();
+              // It goes with what it emptied.
+              if (keyboardFocused(document.activeElement)) dockFieldRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            <span className={cx(clearWash, "rounded-full")}>
+              <X size={18} aria-hidden="true" />
+            </span>
+          </button>
+        )}
+      </div>
+      <div
+        // Settings, then the avatar or, signed out, logging in.
+        // An avatar as far from the screen's side as from its foot (its
+        // middle 36px in), where the card's corner turns round it.
+        className={cx("flex h-11 shrink-0 items-stretch pl-1", user && !reading ? "pr-1.5" : "pr-1")}
+        data-account-tile=""
+      >
+        {reading && (
+          // The way back to the map, as the desktop bar's "Vis kartet".
+          <button
+            type="button"
+            className={dockButton}
+            aria-label={readingLabel(true)}
+            data-reading-toggle=""
+            data-press=""
+            onClick={toggleReading}
+          >
+            <MapIcon size={20} aria-hidden="true" />
+          </button>
+        )}
+        {mobileSettings}
+        {profileButton}
+      </div>
+    </div>
   );
   // Desktop: the pill's buttons, icons alone at its end: what one saved,
   // one's alerts, and settings with dark mode. Signed out, settings alone.
@@ -5342,10 +5464,11 @@ export default memo(function Explorer({
       <CoveredLayer
         className="flex min-h-0 flex-1 flex-col"
         // Under the panels it stays in place, ready to swipe back to.
-        covered={liveLayers.length > 0}
-        aria-hidden={liveLayers.length > 0 || undefined}
+        // So it does under the search's sheet.
+        covered={liveLayers.length > 0 || (isMobile && searchOpen)}
+        aria-hidden={liveLayers.length > 0 || (isMobile && searchOpen) || undefined}
       >
-        {projectResults(listHead)}
+        <FoldAway>{projectResults(listHead)}</FoldAway>
       </CoveredLayer>
     </>
   );
@@ -5644,7 +5767,7 @@ export default memo(function Explorer({
                     <button
                       type="button"
                       className={cx(tileCell, "h-full w-11")}
-                      onClick={() => cancelSearch("stay")}
+                      onClick={() => cancelSearch()}
                       aria-label="Tilbake"
                       data-tooltip="Tilbake"
                       data-search-back=""
@@ -5789,8 +5912,8 @@ export default memo(function Explorer({
             />
             {mapWanted && (
               // Lesemodus: hidden where it lies, so it keeps its size and
-              // view; on phones the bar over it stays, with the search.
-              <div className={cx("contents", reading && "invisible")} inert={reading || undefined}>
+              // view.
+              <div className={cx("contents", reading && "invisible")} inert={reading || (isMobile && searchOpen) || undefined}>
             {toCome ? <MapLoading /> : (
             <MapInSlot
               projects={
@@ -5826,8 +5949,7 @@ export default memo(function Explorer({
               // top-left corner.
               legendOffset={
                 isMobile
-                  ? // Under the bar.
-                    { top: 52 }
+                  ? undefined
                   : sidebarMode === "collapsed" && liveLayers.length === 0
                     ? // 18px under the corner card (8px in, 54px tall).
                       { top: 62 }
@@ -5840,67 +5962,6 @@ export default memo(function Explorer({
             />
             )}
               </div>
-            )}
-            {/* Phones: the bar, tiles over the map's top as the desktop
-                sidebar's are: the search, then the account. The list's
-                sheet stops under it at full height; a panel takes its
-                place, as it does on desktop. */}
-            {/* Lesemodus keeps it over what's open, its panels a page
-                under it. */}
-            {isMobile && (barShown || reading) && (
-              <div
-                // One tile: the search, a hairline, the account. Rounded as
-                // the sheets are (`rounded-sheet`, half its 44px), so the
-                // avatar, 6px in all round, sits concentric in its end.
-                className={cx(
-                  "rounded-sheet border border-border bg-surface shadow-control",
-                  "absolute inset-x-2 top-[calc(8px+env(safe-area-inset-top))] z-[650] flex h-11 items-stretch",
-                )}
-                data-map-bar=""
-              >
-                <div
-                  role="search"
-                  className="flex min-w-0 flex-1 items-stretch"
-                  data-search-ui=""
-                >
-                  {mobileSearch}
-                </div>
-                {reading && (
-                  // Lesemodus: the way back to the map, as the desktop
-                  // bar's "Vis kartet".
-                  <button
-                    type="button"
-                    className={cx(tileCell, "h-full w-11")}
-                    aria-label={readingLabel(true)}
-                    data-reading-toggle=""
-                    data-press=""
-                    onClick={toggleReading}
-                  >
-                    <span className={cellWash}>
-                      <MapIcon size={18} aria-hidden="true" />
-                    </span>
-                  </button>
-                )}
-                <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
-                <div
-                  // Settings, then the avatar or, signed out, logging in.
-                  className="flex shrink-0 items-stretch"
-                  data-account-tile=""
-                >
-                  {mobileSettings}
-                  {profileButton}
-                </div>
-              </div>
-            )}
-            {isMobile && resultsShown && (
-              // Down to the folded list; Lesemodus has none.
-              <SearchCard
-                over={reading}
-                below={reading ? 0 : compactMapInset}
-                onLeave={reading ? () => cancelSearch("stay") : undefined}
-              >
-                {searchResults}
-              </SearchCard>
             )}
             {(mapMenu || mapMenuPart.loaded) && (
             <MapContextMenu
@@ -5956,10 +6017,7 @@ export default memo(function Explorer({
                   "transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
                   // A sheet at full height leaves only its upper edge in sight.
                   liveLayers.length > 0 && !panelOverMap && "invisible opacity-0",
-                  // Under the bar, or in its place under a panel.
-                  barShown
-                    ? "top-[calc(60px+env(safe-area-inset-top))]"
-                    : "top-[calc(8px+env(safe-area-inset-top))]",
+                  "top-[calc(8px+env(safe-area-inset-top))]",
                 )}
               >
                 {transit.on ? transitBar : timeTravelBar}
@@ -6015,9 +6073,6 @@ export default memo(function Explorer({
                 minimizeDrawer();
                 return;
               }
-              // Raised by hand, the list takes over from the search's
-              // results, as it was.
-              if (searchOpen) cancelSearch("stay");
               setSnapPoint(point);
             }}
             onOpenChange={(open, details) => {
@@ -6026,12 +6081,10 @@ export default memo(function Explorer({
               // Escape belongs to the panel or dialog on top, if any.
               if (
                 details.reason === "escape-key" &&
-                (liveLayers.length || document.querySelector("dialog[open]"))
+                // Or to the search's sheet (`escapeSearch`).
+                (searchOpen || liveLayers.length || document.querySelector("dialog[open]"))
               )
                 return;
-              // Escape with the search's results open closes them.
-              if (details.reason === "escape-key" && searchOpen)
-                return cancelSearch();
               if (!reading) minimizeDrawer();
             }}
           >
@@ -6048,8 +6101,7 @@ export default memo(function Explorer({
                       className={cx(
                         controlsSlotClasses,
                         "peer",
-                        // A panel covers the map, all but a sliver, and
-                        // the search's results as far as the list.
+                        // A panel covers the map, all but a sliver.
                         "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
                       )}
                     />
@@ -6090,20 +6142,25 @@ export default memo(function Explorer({
                   </>
                 }
                 screenEdge={
-                  // For the list's own rows, fixed to the screen's bottom
-                  // edge as the sheet moves under it. It stays while a panel
-                  // is over it, so it is already there as a closing panel
-                  // leaves. Folding, it slides away under the head.
-                  !reading && <ScrollFade held shown={snapPoint !== 1} head="[data-list-header]" />
+                  // Still on the screen as the sheet moves under them: the
+                  // dock, on the blur of the list's own rows. They stay
+                  // while a panel is over them, so they are already there
+                  // as a closing panel leaves.
+                  !reading && (
+                    <>
+                      <DockBlur />
+                      {dock}
+                    </>
+                  )
                 }
                 data-explorer-drawer=""
                 data-panel-open={liveLayers.length > 0 || undefined}
-                data-map-covered={liveLayers.length > 0 || resultsShown || undefined}
+                data-map-covered={liveLayers.length > 0 || undefined}
                 motion={meetQuickly ? "quick" : undefined}
                 className={cx(
-                  explorerDrawerClasses,
-                  // Lesemodus: a page under the bar, not a sheet.
-                  reading ? "rounded-t-none! shadow-none!" : explorerSheetClasses,
+                  mobileDrawerClasses,
+                  // Never pulled down, the page needs no line at its top.
+                  reading ? cx(readingDrawer, "border-t-0!") : listDrawer,
                   // Let a swipe move the drawer before its content starts scrolling,
                   // unless the content is scrolled already (`useScrolledMark`).
                   !reading &&
@@ -6111,6 +6168,12 @@ export default memo(function Explorer({
                     "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
                 )}
                 contentClassName={cx(mobileDrawerInnerClasses, !reading && mobileDrawerOpensAt, unselectable)}
+                // Folded, a tap over the dock unfolds it a step, as on the grip.
+                onClick={(event) => {
+                  if (reading || !isFolded(snapPoint)) return;
+                  if ((event.target as Element).closest("button, a, input, dialog")) return;
+                  setSnapPoint(middleSnapPoint);
+                }}
                 onWheel={(event) => {
                   if (
                     reading ||
@@ -6168,7 +6231,12 @@ export default memo(function Explorer({
               </DrawerContent>
             </DrawerVirtualKeyboardProvider>
           </Drawer>
+          <SearchDrawer open={searchOpen} field={sheetSearch} onClose={cancelSearch}>
+            {searchResults}
+          </SearchDrawer>
           {panelDrawers}
+          {/* Lesemodus: over whatever is open. */}
+          {reading && dock}
         </SheetLayer>
       )}
     </DrawSurfaceProvider>

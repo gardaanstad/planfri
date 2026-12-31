@@ -276,7 +276,7 @@ export type ViewOption<V extends string> = {
  * Desktop: the settings' button on the account's pill, and its menu up from
  * it: the list's view (Kompakt / Utvidet, a radio at each row's end), the
  * map's legend, dark mode and Lesemodus, and, signed in, apart from them,
- * the way to all the settings. Phones' drawer from the bar's gear holds
+ * the way to all the settings. Phones' drawer from the dock's gear holds
  * the same.
  */
 export function SettingsMenu<V extends string>({

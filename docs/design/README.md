@@ -29,7 +29,7 @@ breakpoints, type, colour, sizing, every control's states and the
 wording. Then read the file for the part you work on:
 
 - [desktop.md](desktop.md): the desktop explorer: the sidebar over the map, its bar, quick filters, search results, foot, panels and their headers.
-- [phones.md](phones.md): the phone explorer: the map, the bar over it, the list's sheet and head, gutters and safe areas.
+- [phones.md](phones.md): the phone explorer: the map, the list's sheet and head, the dock over its foot, the search, gutters and safe areas.
 - [overlays.md](overlays.md): which overlay to use, phone sheets and drawers, desktop menus (the map's context menu too), dialogs, toasts and tooltips, the filter sheet and popover.
 - [entries.md](entries.md): entries beside the map (developers, plans, places, categories, the lists, Tall), Lesemodus, an entry's panel and the projects' timelines.
 - [map.md](map.md): what the map draws: projects by status and kind, the base map (its land, roads and names), the transit layer, its bar, vehicles and station and line panels.
@@ -169,7 +169,7 @@ shadows do in light mode. Every new colour needs a dark value in the
 `@variant dark` block.
 
 **Choosing the theme**: "Mørk modus" in the settings menu at the end of
-the sidebar's foot (the drawer from the bar's ⚙ on phones), signed in or
+the sidebar's foot (the drawer from the dock's ⚙ on phones), signed in or
 out, and under Visning in Innstillinger.
 
 ## Sizing and spacing
@@ -221,6 +221,7 @@ pressing anywhere in the run is on one of them.
 | `keyHint`             | The keys that do what a control does, at its end ("Ctrl K"); for a fine pointer alone |
 | `iconButton`          | 44px, borderless, muted icon                            |
 | `tileCell`, `cellWash`, `tileButton` | A control in a tile or the sidebar's bar and foot: its hit area its cell, a 36px `rounded-lg` wash under the pointer |
+| `dockButton`, `dockFieldFrame`, `dockWord` | The phones' dock over the list's foot: 44px targets, 36px round washes, a filled 40px field |
 | `segmentedOption`     | Two or three options side by side (Prosjekt / Program): the chosen one a raised pill in a `surface-muted` track (`segmentedFrame`); `SegmentedChoice` is the whole control, with the arrows' stepping |
 | `mapControls`         | The map's controls: a 44px-wide `rounded-xl` box, bordered, `shadow-control`, of square `mapControlButton`s (`rounded-lg`), groups split by `mapControlDivider` |
 | `mapTile` | A card over the map (`rounded-[14px]`, `shadow-control`) |
@@ -260,7 +261,8 @@ only when the row is destructive (`danger`).
 | `rounded-[18px]`       | The sidebar's sheet and its panels, floating over the map |
 | `rounded-[20px]`       | The composer, concentric with its 32px round send |
 | `rounded-dialog` 18px  | Dialogs, and the cards standing in for them on desktop |
-| `rounded-sheet` 22px   | Every sheet and drawer from a phone's bottom edge; the phones' bar over the map and the tiles under it (`phoneBar`), whose contents are `rounded-full` |
+| `rounded-sheet` 28px   | Every sheet and drawer from a phone's bottom edge, concentric with the dock's 40px pills 8px in from it |
+| `rounded-[22px]`       | A mode's bar over a phone's map (`phoneBar`), whose contents are `rounded-full` |
 | `rounded-panel` 24px   | Standalone pages' card                     |
 | `rounded-full`         | Pills, chips, avatars, dots, badges, the composer's send |
 
@@ -377,7 +379,7 @@ variant); never use `@media (hover)` by hand.
   group of its own first in it, named "Prosjektlisten", Kompakt and Utvidet as
   rows with their icons and a radio at the end, the chosen one in
   `font-medium`; the menu stays open as one is chosen, so the two can be
-  compared. On phones, in the drawer from the bar's ⚙.
+  compared. On phones, in the drawer from the dock's ⚙.
 - **Tabs** (`tabLabel`): `text-sm font-medium muted`; the current one in
   `ink` with a 2px `ink` underline on the tab bar's hairline.
 - **Icon toggles** (save, vote up): the icon in `accent` when pressed;

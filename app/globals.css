@@ -148,8 +148,12 @@
   --radius-panel: 1.5rem;
   /* Dialogs, and the cards that stand in for them on desktop. */
   --radius-dialog: 18px;
-  /* Every sheet and drawer rising from a phone's bottom edge. */
-  --radius-sheet: 22px;
+  /*
+   * Every sheet and drawer rising from a phone's bottom edge: the dock's
+   * 20px round ends and the 8px between them and the floating list's edge,
+   * so that gap is as wide round the corner as along the sides.
+   */
+  --radius-sheet: 28px;
 
   /*
    * Breakpoints, used as `max-*` (width below). The mobile layout is
@@ -269,7 +273,7 @@
  * was last tapped, and some phones report `hover: hover`, so `hover:` (and
  * `group-hover:` and the like) also asks for a fine pointer.
  */
-/* A phone too short for a column of controls between its bar and its sheet: any this low, or one with more of them than there's room for (`data-in-row`, map-controls.tsx). */
+/* A phone too short for a column of controls over its sheet: any this low, or one with more of them than there's room for (`data-in-row`, map-controls.tsx). */
 @custom-variant short-phone {
   @media (width < 48rem) and (height < 40rem) {
     @slot;
@@ -527,6 +531,32 @@
   opacity: 0;
 }
 /*
+ * The list's dock and the blur it stands on (explorer.tsx), in that viewport:
+ * the dock 8px in from the screen's sides and its field 16px up from its
+ * foot, the blur up to 104px, whatever the shape. Said by shape rather than
+ * worked out from the two lengths above: taking them by `inherit`, WebKit
+ * kept the places they had in the shape before.
+ */
+[data-slot="drawer-viewport"][data-floating] {
+  > [data-drawer-dock] {
+    inset-inline: 8px;
+    bottom: calc(var(--radius-sheet) + 14px);
+  }
+  > [data-dock-blur] {
+    height: calc(var(--radius-sheet) + 104px);
+  }
+}
+[data-slot="drawer-viewport"][data-floating="true"]:not([data-sheet-shape]),
+[data-slot="drawer-viewport"][data-sheet-shape="floating"] {
+  > [data-drawer-dock] {
+    inset-inline: 0;
+    bottom: 6px;
+  }
+  > [data-dock-blur] {
+    height: 96px;
+  }
+}
+/*
  * How far the page is pushed back behind a phone's sheet, and how far a
  * drag on the sheet has brought it forward (background-push.ts). The
  * body's own: inherited, a push restyled every element of the page, some
@@ -616,6 +646,32 @@
 }
 [data-sheet-pinned="center"] {
   margin-inline: auto;
+}
+/*
+ * A phone's sheet has no rubber band where a pull moves the sheet itself:
+ * still bouncing back as the next swipe came, its content went one way and
+ * the sheet another, and iOS gave that swipe to the bounce.
+ */
+[data-slot="drawer-popup"] [data-drawer-scroll] {
+  overscroll-behavior-y: none;
+}
+/*
+ * What scrolls up to a phone's sheet's top is cut this far below its border
+ * (`underHeader`, and the list's scroll): cut at the border, square, the
+ * rows' ends 18px in stuck out past its round corners. Not cut round: that
+ * costs a mask, and the list's scroll holds a blur (edge-blur.tsx). The
+ * header takes it off its own height, so nothing stands lower for it. A
+ * leading photo runs to the very top, its scroll rounded itself.
+ */
+[data-slot="drawer-popup"] {
+  --sheet-lip: 2px;
+}
+[data-slot="drawer-popup"][data-photo-led] {
+  --sheet-lip: 0px;
+}
+/* Its shape holds the scroll itself (`hold` in sheet-shape.ts); twice, it went too far. */
+[data-sheet-moving] [data-drawer-scroll] {
+  overflow-anchor: none;
 }
 
 /* next/font sets these variables on <html>. */
@@ -893,21 +949,12 @@
   translate: -50% 0;
   &[data-side="top"] {
     inset: calc(10px + env(safe-area-inset-top)) auto auto 50%;
-    /* As wide as the phones' bar and sheets. */
+    /* As wide as the phones' sheets. */
     width: min(480px, calc(100vw - 16px));
     transition: translate 420ms var(--ease-out-soft);
     @media (prefers-reduced-motion: reduce) {
       transition: none;
     }
-  }
-  /*
-   * 8px under the phones' bar (its foot is 52px down) while that's there;
-   * in a dialog, which lies over the bar, they keep to the top. They still
-   * come in from the screen's top edge, over the bar.
-   */
-  body:has([data-map-bar]) > &[data-side="top"] {
-    --toast-from: calc(100% + 50px);
-    translate: -50% 50px;
   }
 }
 .toast {
@@ -970,7 +1017,7 @@
   &[data-starting-style],
   &[data-ending-style]:not([data-swipe-direction]) {
     opacity: 0;
-    transform: translateY(calc(var(--dir) * -1 * var(--toast-from, 100%))) scale(0.96);
+    transform: translateY(calc(var(--dir) * -1 * 100%)) scale(0.96);
   }
   &[data-limited] {
     opacity: 0;
@@ -1014,7 +1061,7 @@
   .toast,
   .toast[data-expanded] {
     opacity: 0;
-    transform: translateY(calc(var(--dir) * -1 * var(--toast-from, 100%))) scale(0.96);
+    transform: translateY(calc(var(--dir) * -1 * 100%)) scale(0.96);
     @media (prefers-reduced-motion: reduce) {
       transform: translateY(var(--stack-y)) scale(var(--scale));
     }
@@ -1066,7 +1113,7 @@
 :is([data-reading], :root[data-instant]) [data-edge-blur] {
   display: none !important;
 }
-:is([data-reading], :root[data-instant]) :is([data-panel-header], [data-project-header], [data-list-header]) {
+:is([data-reading], :root[data-instant]) :is([data-panel-header], [data-project-header], [data-list-header], [data-search-head]) {
   background-color: var(--color-surface);
 }
 /* Over a photo that leads a project (phones), whole to its top: none until

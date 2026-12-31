@@ -19,8 +19,8 @@ Pick the overlay by **what it holds**, not by where it's opened from.
 A sheet is a non-modal drawer that holds a page and rests at set heights.
 
 - **Heights**: `full`, `middle` (58% of the screen, map above) and
-  **folded**: the list to its head at 72px, still floating 8px clear of the
-  bottom, a panel to its header (`headerPoint`, measured), its title and
+  **folded**: the list to its dock (74px, see
+  [phones](phones.md)), still floating 8px clear of the bottom, a panel to its header (`headerPoint`, measured), its title and
   buttons. A tap on a folded sheet unfolds it a step.
 - **Every sheet folds**, whatever it holds and wherever it was opened from
   (`layerSnap` in `explorer.tsx`): swiped down, it goes a step at a time,
@@ -42,8 +42,8 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   as the sheet closes. A project opened at full height has the map brought to
   it before it comes down.
 - A live vehicle's sheet holds a header and two lines, so it
-  is only as high as that (`whole`: no blur along its edge), the search and
-  the transit bar staying over the map; moving the map or a swipe down folds
+  is only as high as that (`whole`: no blur along its edge), the
+  transit bar staying over the map; moving the map or a swipe down folds
   it, a swipe more closes it.
 - Below full height, a wheel or trackpad scroll on a sheet unfolds it a
   step, as a tap on a folded one does.
@@ -66,13 +66,14 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   under it blurs in behind it (see [Edges](edges.md)), right up to the
   sheet's top edge, its blur rounded to the sheet's corners.
 - A project with photos leads with them under the header, edge to edge,
-  the sheet's corners rounding them. Bounced past its top, the photo
-  stretches up from its bottom edge to fill the gap
-  (`useOverscrollStretch`).
-- A bounce past either end of a sheet's scroll shows the sheet itself, never
-  what's under it: its surface, dark behind a leading photo.
+  the sheet's corners rounding them.
+- A sheet's content has no rubber band at its ends: at its top a pull moves
+  the sheet. One begun within 120px of the top scrolls there and goes on to
+  move it, from where the finger then is; from farther down it only scrolls.
 - Below full height, a swipe on the content moves the sheet; at full height
-  it scrolls. A blur along the screen's bottom edge says there is more.
+  it scrolls, from the moment the sheet is let go to it: still sliding up,
+  a swipe on up scrolls at once, one down catches the sheet, and a tap
+  presses nothing. A blur along the screen's bottom edge says there is more.
 - Swiping below the lowest height closes it. Never a scrim: the map stays
   live.
 - A folded sheet always **names itself**, on its own surface: nothing that
@@ -209,7 +210,7 @@ rule here.
   with an alert icon, an info toast with nothing. One action at most
   (usually "Angre", `font-medium`), plus close. They stack with the newest
   in front and fan out on hover. Bottom centre on desktop, top on phones,
-  8px under the search and account bar where it shows; swipe away.
+  swipe away.
 - Feedback a control's own label can give stays there instead of a toast
   ("Kopier lenke" turns to "Lenke kopiert").
 - **Tooltips** (`data-tooltip`, `TooltipLayer`) name icon-only controls and

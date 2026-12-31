@@ -2,27 +2,35 @@
 
 - The map fills the screen. The results list is a **sheet** (see below)
   resting at its middle height.
-- The **bar** stands over the map's top: one card, 44px tall and round at
-  its ends as the sheets are (`rounded-sheet`), so the avatar, 6px in all
-  round, sits concentric in its end, as does "Logg inn"; 8px in
-  from the screen's sides and 8px below its top (and the safe area). It
-  holds the search (16px, washed a step while typing, ✕ to empty and close it), a
-  hairline, then the account: a settings button (⚙, the views, the
-  legend, Mørk modus and Lesemodus in a drawer, and signed in, below them,
+- The **dock** is the search, settings (⚙: the views, the legend, Mørk
+  modus and Lesemodus in a drawer, and signed in, below them,
   Innstillinger), then the avatar with its marks, or signed out the "Logg
-  inn" pill. Its buttons' washes, and their keyboard rings, stay inside the
-  bar: the gear's 4px in, the avatar's a circle 2px out from it,
-  concentric with the bar's end. In the search, the list folds down and its results
-  show in a card under the bar (8px below it, as wide and as round),
-  reaching down to the keyboard, or without it to 8px over the folded list,
-  and scrolling past it, scrolling putting the keyboard away; the map's
-  controls and credits are gone while it shows. Empty, it offers Nær meg and the
-  main cities. Every hit raises the list to the middle height; a place, or
-  ✕ (named "Lukk søk" while the field is empty), puts it back as it was; a
-  project opens over the map. Panning the map leaves the results open. Enter shows
-  every hit and Escape empties it, then leaves it. The
-  list's sheet stops under the bar at full height; a panel takes its place
-  while one is open. The legend stands under it.
+  inn" pill. It stands on the list's foot, within a thumb's reach, and
+  **stands still on the screen**: the list's sheet moves under it, whatever
+  its height. Its field is a 40px pill filled `surface-muted` (`dockField…`
+  in `ui.ts`), 16px in from the screen's sides and foot, its buttons'
+  washes 36px circles (`dockButton`). What stands at its ends is concentric
+  with the floating sheet's corners: the pills 8px in from its side and
+  foot, the 32px avatar 12px. It has no surface or rule: the rows
+  pass under it into a progressive blur (`DockBlur`) reaching 32px past it.
+  It drags the sheet as the sheet's own content does.
+- **Folded**, the list's sheet is its dock and the grip, nothing else
+  (74px of the screen, the 8px under it counted). The head and rows fade
+  out as they come down onto the dock, by where the sheet is alone
+  (`FoldAway`). A tap beside the controls unfolds it a step.
+- The **search** lifts off the dock: a sheet of its own (`SearchDrawer`)
+  rises with the dock's field at its top, clear of any keyboard, growing
+  over what the buttons leave, "Avbryt" beside it; closed, it goes
+  down off the screen, the dock in its place under it. The list stays where it was under it. Empty, it
+  offers Nær meg and the main cities. ✕ empties the field; Avbryt, a swipe
+  down or Escape in an empty field closes it; scrolling puts the keyboard
+  away. Enter shows every hit, raising the list to the middle height; the
+  dock then shows what was searched for, with a ✕ of its own. A project
+  opens over the map.
+- At full height the list leaves 14px of the map, and panels 22px, so the
+  list shows behind them. Nothing stands over the map's top but a mode's bar and
+  the legend. In Lesemodus the dock is a bar along the screen's foot, over
+  whatever is open, with the way back to the map in it.
 - The list's **head** is one line, 58px, stuck at the sheet's top, its
   controls 14px down, clear of the grip: the
   place the list shows as its title, then the sort, named, and the

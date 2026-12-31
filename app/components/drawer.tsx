@@ -150,7 +150,9 @@ function useDrawerMotion(
       const swiping = popup.hasAttribute("data-swiping");
       report({ visible: height - offset - movement, swiping });
       if (!restOffset) return;
-      const target = swiping ? 0 : Math.max(0, offset);
+      // Dragged up it needs all its height; dragged down, only what it has,
+      // and a scroll near its end keeps its place.
+      const target = !swiping ? Math.max(0, offset) : movement < 0 || rest < 0 ? 0 : rest;
       if (rest < 0 || target <= rest) settle(target);
       else if (target !== pending) {
         // Shrinking early would bare the drawer below the content as it slides.
@@ -190,21 +192,19 @@ function useDrawerMotion(
  *
  * Under a finger it is placed on each move; along a slide it is run by an
  * animation with the drawer's own length, curve and start (`followDrawer`),
- * which the compositor runs as it runs the drawer's. On the popup (not
- * `held`), what carries it with the popup is undone the same way: eased back
+ * which the compositor runs as it runs the drawer's. What carries it with the
+ * popup it sits on is undone the same way: eased back
  * by a transition of its own, it strayed up the sheet, over what it holds,
  * whenever the drawer went at another pace, as every one let go does.
  */
 function useEdgeFade(
   fade: React.RefObject<HTMLElement | null>,
-  { head, held }: { head: string; held: boolean },
+  { head }: { head: string },
 ) {
   const { floatingUpTo } = React.useContext(DrawerPlacesContext);
   React.useLayoutEffect(() => {
     const element = fade.current;
-    const popup =
-      element?.closest<HTMLElement>("[data-slot=drawer-popup]") ??
-      element?.parentElement?.querySelector<HTMLElement>(":scope > [data-slot=drawer-popup]");
+    const popup = element?.closest<HTMLElement>("[data-slot=drawer-popup]");
     if (!element || !popup) return;
     const style = element.style;
     let height = popup.offsetHeight;
@@ -246,7 +246,7 @@ function useEdgeFade(
     const look = (y: number, to: number, dragging: boolean) => {
       const filled = shows(y);
       const squeezed = !dragging && y > (floatingUpTo() ?? 0);
-      const down = (held ? 0 : to - y) + (squeezed ? 0 : reach - filled);
+      const down = to - y + (squeezed ? 0 : reach - filled);
       const round = (value: number) => +value.toFixed(3);
       return `translateY(${round(down)}px) scaleY(${squeezed ? round(filled / reach) : 1})`;
     };
@@ -273,7 +273,7 @@ function useEdgeFade(
       tracks: [
         {
           element,
-          // On the popup, its own `translate` holds it against the popup's offset.
+          // Its own `translate` holds it against the popup's offset.
           look: (y, { stood, released }, first) => ({ transform: look(y, stood, first && released) }),
         },
       ],
@@ -299,7 +299,72 @@ function useEdgeFade(
       style.removeProperty("transform");
       style.removeProperty("visibility");
     };
-  }, [fade, head, held, floatingUpTo]);
+  }, [fade, head, floatingUpTo]);
+}
+
+/**
+ * What a drawer holds (`content`) fades out as it folds down onto what stands
+ * over its foot (the list's dock): whole while `whole` px of the drawer show,
+ * gone at `gone`. The blur along that foot (`data-dock-blur` in its viewport)
+ * goes down ahead of the drawer's head, never over it: from `meet` px
+ * showing, where the two would touch. By where the drawer is
+ * and nothing else, as the other sheets' blur (`useEdgeFade`): under a finger
+ * on each move, along a slide by animations with the slide's own length,
+ * curve and start.
+ *
+ * The content goes by `opacity` alone, at rest too: Safari drops the rows of
+ * what it hides otherwise, and draws them anew as they come back. With
+ * nothing left to blur, the blur isn't drawn: the map moving behind the
+ * folded drawer would have it drawn on every frame.
+ */
+function useFoldAway(
+  content: React.RefObject<HTMLElement | null>,
+  { gone, whole, meet }: { gone: number; whole: number; meet: number },
+) {
+  React.useLayoutEffect(() => {
+    const element = content.current;
+    const popup = element?.closest<HTMLElement>("[data-slot=drawer-popup]");
+    const blur = popup?.parentElement?.querySelector<HTMLElement>("[data-dock-blur]");
+    if (!element || !popup) return;
+    let height = popup.offsetHeight;
+    /** How much of the content shows with the drawer `y` px down. */
+    const shows = (y: number) => Math.min(1, Math.max(0, +((height - y - gone) / (whole - gone)).toFixed(3)));
+    /** How far down the blur is then. */
+    const down = (y: number) => `0px ${+Math.max(0, meet - (height - y)).toFixed(2)}px`;
+    const rest = (y: number) => {
+      const opacity = shows(y);
+      if (opacity < 1) element.style.setProperty("opacity", String(opacity));
+      else element.style.removeProperty("opacity");
+      if (height - y < meet) blur?.style.setProperty("translate", down(y));
+      else blur?.style.removeProperty("translate");
+      blur?.style.setProperty("visibility", opacity > 0 ? "visible" : "hidden");
+    };
+    const followed = followDrawer(popup, {
+      height: () => height,
+      drag: rest,
+      rest,
+      bends: () => [whole, meet, gone].map((showing) => height - showing),
+      tracks: [
+        { element, look: (y) => ({ opacity: shows(y) }) },
+        ...(blur ? [{ element: blur, look: (y: number) => ({ translate: down(y) }) }] : []),
+      ],
+      run: () => blur?.style.setProperty("visibility", "visible"),
+    });
+    const resize = new ResizeObserver(() => {
+      if (popup.offsetHeight === height) return;
+      height = popup.offsetHeight;
+      followed.again();
+    });
+    resize.observe(popup);
+    followed.again();
+    return () => {
+      followed.stop();
+      resize.disconnect();
+      element.style.removeProperty("opacity");
+      blur?.style.removeProperty("translate");
+      blur?.style.removeProperty("visibility");
+    };
+  }, [content, gone, whole, meet]);
 }
 
 /**
@@ -370,6 +435,8 @@ function useFloatingShape(
   floating: boolean | undefined,
   letGoFloating: () => boolean | null,
   floatingUpTo: () => number | null,
+  /** Its content is sized to where it rests (`useDrawerMotion`). */
+  restOffset: boolean,
 ) {
   const floatingRef = React.useRef(floating);
   React.useLayoutEffect(() => {
@@ -387,7 +454,11 @@ function useFloatingShape(
     const popup = content?.closest<HTMLElement>("[data-slot=drawer-popup]");
     const viewport = popup?.parentElement;
     if (!content || !popup || !viewport || !tracking) return;
-    const shape = createSheetShape(viewport, popup);
+    const shape = createSheetShape(viewport, popup, (as) => {
+      if (!restOffset) return;
+      const rests = as === "full" ? 0 : Math.max(drawerMotion(popup).offset, floatingUpTo() ?? 0);
+      content.style.setProperty("--drawer-rest-offset", `${rests}px`);
+    });
     // Let go to a point, it floats there or not before its parent says.
     const floats = () => letGoFloating() ?? !!floatingRef.current;
     shape.rest(floats());
@@ -411,8 +482,31 @@ function useFloatingShape(
     let delay = readyDelay;
     let measured = 0;
 
-    /** Measures its next change of shape, unless something else goes on. */
+    /** How far what it holds is scrolled, as the page has it. */
+    const scrolls = () =>
+      [...popup.querySelectorAll("[data-drawer-scroll]")].map((element) => element.scrollTop).join();
+    /** When its content last scrolled: not as measuring moved it. */
+    let went = -Infinity;
+
+    /**
+     * Measures its next change of shape once its scroll stands still over two
+     * frames. By the wait since the last scroll event alone, a page kept busy
+     * measured in the midst of a flick, its scroll still going on without it:
+     * laid out as a card for a moment, and its scroll put back, that stopped dead.
+     */
     const ready = () => {
+      const run = timer;
+      const at = scrolls();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (run !== timer) return;
+          if (scrolls() === at) measure();
+          else readySoon();
+        }),
+      );
+    };
+    /** Unless something else goes on. */
+    const measure = () => {
       if (dragging || sliding || shape.active) return;
       if (rested === 0) shape.unpin();
       changes.takeRecords();
@@ -457,21 +551,25 @@ function useFloatingShape(
         attributes: true,
         attributeFilter: ["class", "hidden", "open", "data-open", "inert"],
       });
-    // Scrolled from its top, the drawer isn't moved by its content until
-    // that is back there.
+    // Measured again once it has come to rest there; till then what was
+    // measured is kept, for a swipe right after it is flung back to its top.
     const scrolled = ({ target }: Event) => {
-      if (dragging || sliding || !(target instanceof HTMLElement)) return;
+      if (!(target instanceof HTMLElement)) return;
       // What measuring moved, put back.
       if (!fingers && performance.now() - measured < 100) return;
-      if (target.hasAttribute("data-drawer-scroll") && target.scrollTop > 0) {
-        window.clearTimeout(timer);
-        shape.stale();
-      } else changed();
+      if (target.hasAttribute("data-drawer-scroll")) went = performance.now();
+      // Scrolled as it still slides up (`rising` in drawer-swipe.ts), into
+      // what it left out of its layout meanwhile.
+      if (sliding) shape.wake();
+      if (dragging || sliding) return;
+      if (target.hasAttribute("data-drawer-scroll")) readySoon();
+      else changed();
     };
 
     /** Laid out edge to edge, drawn as at `at`. */
     const begin = () => {
       window.clearTimeout(timer);
+      timer = 0;
       cancelAnimationFrame(setOff);
       delay = readyDelay;
       changes.disconnect();
@@ -480,7 +578,8 @@ function useFloatingShape(
     const settle = () => {
       slide++;
       sliding = false;
-      shape.end(floats());
+      // Scrolling on from a flick, its scroll is left alone: written, iOS stops it.
+      shape.end(floats(), performance.now() - went > 150);
       rested = resting();
       at = rested;
       changes.disconnect();
@@ -548,6 +647,7 @@ function useFloatingShape(
           sliding = false;
           slide++;
           window.clearTimeout(timer);
+          timer = 0;
         }
         at = 1 - Math.min(1, Math.max(0, (offset + motion.movement) / (floatingUpTo() ?? height)));
         // Set off only once it leaves its card: dragged down from one, it
@@ -583,12 +683,13 @@ function useFloatingShape(
       content.removeEventListener("scroll", scrolled, { capture: true });
       slide++;
       window.clearTimeout(timer);
+      timer = 0;
       cancelAnimationFrame(setOff);
       shape.end(floats());
       viewport.removeAttribute("data-sheet-shape");
       shape.unpin();
     };
-  }, [content, tracking, letGoFloating, floatingUpTo]);
+  }, [content, tracking, letGoFloating, floatingUpTo, restOffset]);
 }
 
 /**
@@ -946,8 +1047,9 @@ function DrawerContent({
   });
   const [swipe] = React.useState(() => createDrawerSwipe(host));
 
+  // First, to measure the card before its content grows for a drag up.
+  useFloatingShape(content, floating, letGoFloating, places.floatingUpTo, restOffset);
   useDrawerMotion(content, restOffset, onMotion);
-  useFloatingShape(content, floating, letGoFloating, places.floatingUpTo);
   useScrolledMark(content, hasSnapPoints);
   const measured = useMeasured();
   const inLayer = React.useContext(SheetLayerContext);
@@ -1212,6 +1314,7 @@ export {
   DrawerVirtualKeyboardProvider,
   SheetLayer,
   useEdgeFade,
+  useFoldAway,
   useHydrating,
 };
 

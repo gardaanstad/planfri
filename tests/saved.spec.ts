@@ -552,9 +552,9 @@ for (const [viewport, project] of [
     await expect(row).toContainText("Du skrev: «Min kommentar");
     // Opening the list clears the badge, here and on the server, but the
     // row stays unread until it's opened. (Desktop: the header is under the
-    // panel now, hidden from the accessibility tree; phones: the bar gives
-    // way to the panel.)
-    if (mobile) await expect(page.locator("[data-map-bar]")).toHaveCount(0);
+    // panel now, hidden from the accessibility tree; phones: the dock is
+    // under it, out of reach.)
+    if (mobile) await expect(page.locator("[data-drawer-dock]")).toHaveAttribute("inert");
     else
       await expect(page.locator("[data-account-menu]").first()).toHaveAttribute(
         "aria-label",

@@ -410,7 +410,7 @@ export async function openAccountPlace(
   }
   if (name === "Innstillinger") {
     await page
-      .locator("[data-map-bar]")
+      .locator("[data-drawer-dock]")
       .getByRole("button", { name: "Innstillinger", exact: true })
       .click();
     return page

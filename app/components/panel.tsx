@@ -49,9 +49,7 @@ export const drawerSurface = cx(
   // A project led by its photo: no border, and its scroll carries the
   // surface, so the photo runs to the very edge with no rim of the sheet
   // round its corners. Behind the photo the sheet is dark rather than
-  // clear, so a light rim can't show at its edges' half pixels and a bounce
-  // past the scroll's top never opens onto what's under the sheet (the
-  // photo stretches over it; see `useOverscrollStretch`); below the photo
+  // clear, so a light rim can't show at its edges' half pixels; below the photo
   // (over 200px tall, 3:2 on the narrowest phone), the surface, past
   // the scroll's end and in the safe area under it.
   "data-photo-led:border-t-0 data-photo-led:bg-[linear-gradient(var(--color-scrim)_200px,var(--color-surface)_200px)]",
@@ -74,6 +72,12 @@ export function markPhoto(
   if (sheet && sheet.hasAttribute(name) !== on) sheet.toggleAttribute(name, on);
 }
 export const mobileDrawerClasses = cx("z-[800]", drawerSurface, drawerSheet);
+// Lesemodus: a page over the dock (which stays, a bar along the screen's
+// foot), flat, not a sheet: a hairline at its top, which a pull down parts it
+// from the one under it by.
+export const readingDrawer =
+  "rounded-t-none! shadow-none! mb-[calc(56px+env(safe-area-inset-bottom))] [--drawer-content-max-height:calc(100dvh_-_56px_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]!";
+
 /** Holds a drawer's `ScrollFade` (phone-drawers.tsx) to the screen's bottom edge. */
 export const visibleBottomClasses =
   "[--drawer-visible-bottom:calc(var(--drawer-initial-offset,var(--drawer-snap-point-offset))+var(--drawer-swipe-movement-y))]";

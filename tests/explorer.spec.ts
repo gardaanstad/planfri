@@ -42,11 +42,11 @@ const projectPath = seedPath(project);
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
 const atList = /:\d+\/(\?|$)/;
 
-/** The explorer's drawer folded down to its head. */
+/** The explorer's drawer folded down to its dock. */
 const compact = "compact";
-/** Phones: the list's folded height, and its full one's room above it for the bar. */
-const compactHeight = 66;
-const barRoom = 60;
+/** Phones: the list's folded height, and the map left over its full one. */
+const compactHeight = 74;
+const overList = 14;
 /** Phones: the filters' button, at the end of the quick filters' row. */
 const filtersButton = (page: Page) =>
   page
@@ -60,9 +60,9 @@ async function expectDrawerHeight(
 ) {
   const height = await page.evaluate(() => window.innerHeight);
   if (fraction === compact) fraction = compactHeight / height;
-  // At full height the list stops under the bar.
+  // At full height the list leaves an edge of the map.
   else if (fraction === 1 && drawer === "explorer")
-    fraction = (height - barRoom) / height;
+    fraction = (height - overList) / height;
   // Panels other than projects are drawers named by `data-panel-drawer`.
   const selector =
     drawer === "saved"
@@ -225,7 +225,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     userAgent: devices["Pixel 7"].userAgent,
   });
 
-  test("the list's sheet floats over the map at its middle height, its grip at its top, folded to its head", async ({
+  test("the list's sheet floats over the map at its middle height, its grip at its top, folded to its dock", async ({
     page,
   }) => {
     await page.goto("/");
@@ -248,15 +248,139 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(grip!.y + grip!.height).toBeLessThan(logo!.y);
     expect(grip!.x).toBeGreaterThan(logo!.x + logo!.width);
     expect(grip!.x + grip!.width).toBeLessThan(place!.x);
-    // Folded, its head is all of it.
+    // Folded, the dock is all of it: the list has faded out, its head out of reach.
     await foldList(page);
-    const [folded, foldedHead] = await Promise.all([
+    const away = drawer.locator("[data-fold-away]");
+    await expect(away).toHaveCSS("opacity", "0");
+    await expect(drawer.locator("[data-list-head]")).toHaveAttribute("inert");
+    const [folded, field] = await Promise.all([
       drawer.boundingBox(),
-      drawer.locator("[data-list-head]").boundingBox(),
+      page.locator("[data-dock-search]").boundingBox(),
     ]);
-    expect(foldedHead!.y + foldedHead!.height).toBeLessThanOrEqual(
-      folded!.y + folded!.height + 1,
+    expect(field!.y).toBeGreaterThan(folded!.y);
+    expect(field!.y + field!.height).toBeLessThanOrEqual(viewport.height - 8);
+    // A tap over the dock brings it back.
+    await page.touchscreen.tap(viewport.width - 40, folded!.y + 8);
+    await expectDrawerHeight(page, 0.58);
+    await expect(away).toHaveCSS("opacity", "1");
+  });
+
+  test("the dock stands still on the screen as the list moves under it, and drags it", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    const dock = page.locator("[data-drawer-dock]");
+    const place = async () => {
+      const box = (await dock.boundingBox())!;
+      return [box.x, box.y, box.width, box.height].map((value) => Math.round(value));
+    };
+    const stood = await place();
+    // Its ends turn with the card's corners: as far in from its sides as from
+    // its foot, the corner's radius theirs and that gap.
+    const ends = await dock.evaluate((element) => {
+      const viewport = element.parentElement!;
+      const card = viewport.getBoundingClientRect();
+      const field = element.querySelector("[data-dock-fill]")!.getBoundingClientRect();
+      const login = element.querySelector("[data-login-pill]")!.getBoundingClientRect();
+      return {
+        gaps: [field.left - card.left, card.bottom - field.bottom, card.right - login.right, card.bottom - login.bottom],
+        radius: Number.parseFloat(getComputedStyle(viewport).borderBottomLeftRadius) - field.height / 2,
+      };
+    });
+    for (const gap of ends.gaps) expect(gap).toBeCloseTo(ends.radius, 1);
+    await expect(page.locator("[data-dock-blur]")).toBeVisible();
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    await expectDrawerHeight(page, 1);
+    await expect.poll(place).toEqual(stood);
+    await expect(page.locator("[data-dock-blur]")).toBeVisible();
+    // The list's end scrolls clear of it.
+    const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
+    await list.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    const last = list.getByRole("button", { name: "Foreslå prosjekt" });
+    await expect
+      .poll(async () => {
+        const box = (await last.boundingBox())!;
+        return box.y + box.height;
+      })
+      .toBeLessThanOrEqual(stood[1]);
+    await page.getByRole("button", { name: "Vis mer av kartet", exact: true }).click();
+    await expectDrawerHeight(page, compact);
+    await expect.poll(place).toEqual(stood);
+    // Nothing to blur, and none drawn over the map's every frame.
+    await expect(page.locator("[data-dock-blur]")).toBeHidden();
+    // A finger up from its field raises the list, and presses nothing.
+    const field = await middleOf(page.locator("[data-dock-search]"));
+    await touchMove(page, field, { x: field.x, y: field.y - 160 });
+    await expectDrawerHeight(page, 0.58);
+    await expect(page.locator("[data-search-drawer]")).toHaveCount(0);
+  });
+
+  test("what scrolls under a sheet's head stays inside its round corners", async ({ page }) => {
+    await page.goto("/");
+    await settled(page);
+    // How far a scroller's rows, from `gutter` in, reach out past the corner
+    // where it cuts them.
+    const past = (sheet: string) =>
+      page.locator(sheet).evaluate((popup) => {
+        const scroller = popup.querySelector<HTMLElement>("[data-drawer-scroll]")!;
+        const radius = Number.parseFloat(getComputedStyle(popup).borderTopLeftRadius);
+        const gutter = 18;
+        const corner = radius - Math.sqrt(radius ** 2 - Math.max(0, radius - gutter) ** 2);
+        return corner - (scroller.getBoundingClientRect().top - popup.getBoundingClientRect().top);
+      });
+    expect(await past("[data-explorer-drawer]")).toBeLessThan(-0.5);
+    // The head stands where it did: its foot 53px down, with the border.
+    const foot = await page.locator("[data-explorer-drawer]").evaluate(
+      (popup) => popup.querySelector("[data-list-head]")!.getBoundingClientRect().bottom - popup.getBoundingClientRect().top,
     );
+    expect(foot).toBeCloseTo(53, 0);
+    await page.locator("[data-dock-search]").tap();
+    await expect(page.locator("[data-search-drawer][data-settled]")).toBeVisible();
+    expect(await past("[data-search-drawer]")).toBeLessThan(-0.5);
+  });
+
+  test("the search lifts off the dock on a sheet of its own, and goes back down onto it", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await settled(page);
+    const dock = page.locator("[data-dock-search]");
+    const from = (await dock.boundingBox())!;
+    // Its field as the sheet is first drawn.
+    await page.evaluate(() => {
+      const seen = window as unknown as { first?: number[] };
+      const look = () => {
+        const field = document.querySelector("[data-search-field]");
+        if (!field) return requestAnimationFrame(look);
+        const box = field.getBoundingClientRect();
+        seen.first = [box.left, box.top];
+        document.documentElement.dataset.caretFirst = getComputedStyle(field.querySelector("input")!).caretColor;
+      };
+      requestAnimationFrame(look);
+    });
+    await dock.tap();
+    const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
+    // Within the tap, for the keyboard to come up.
+    await expect(search).toBeFocused();
+    const first = await page.evaluate(() => (window as unknown as { first: number[] }).first);
+    expect(Math.round(first[0])).toBe(Math.round(from.x));
+    expect(first[1]).toBeLessThanOrEqual(from.y + 1);
+    // At its top once up, where no keyboard covers it.
+    await expect.poll(async () => (await search.boundingBox())!.y).toBeLessThan(60);
+    // Its caret, which iOS draws apart from the page, waits for it to rest.
+    const none = "rgba(0, 0, 0, 0)";
+    await expect(page.locator("html")).toHaveAttribute("data-caret-first", none);
+    await expect(search).not.toHaveCSS("caret-color", none);
+    // Swiped down, it closes, the list where it was.
+    const top = await middleOf(page.locator("[data-search-drawer] [data-sheet-grip]"));
+    await touchMove(page, top, { x: top.x, y: top.y + 420 });
+    await expect(page.locator("[data-search-drawer]")).toHaveCount(0);
+    await expect(search).toHaveCount(0);
+    await expectDrawerHeight(page, 0.58);
+    await expect(dock).toBeVisible();
   });
 
   test("the list's sheet glides between its heights, and moves at once under reduced motion", async ({
@@ -430,7 +554,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .click();
     // The views are in settings, beside Logg inn.
     await page
-      .locator("[data-map-bar]")
+      .locator("[data-drawer-dock]")
       .getByRole("button", { name: "Innstillinger", exact: true })
       .click();
     await page
@@ -461,7 +585,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .click();
     // The views are in settings, beside Logg inn.
     await page
-      .locator("[data-map-bar]")
+      .locator("[data-drawer-dock]")
       .getByRole("button", { name: "Innstillinger", exact: true })
       .click();
     await page
@@ -545,12 +669,11 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const chips = page.locator(
       "[data-explorer-drawer] [data-status-key-row] [data-status-key]",
     );
-    const bar = page.locator("[data-map-bar]");
+    const bar = page.locator("[data-drawer-dock]");
 
     // The logo, then the place at the line's end; the filters and the
     // order end the quick filters' row under it, past the chips, the
-    // rows under that; the search stands over the map, in the bar the full
-    // list stops under.
+    // rows under that; the search stands in the dock over the list's foot.
     const firstRow = list.locator("[data-card-id]").first();
     const [sortBox, filterBox, placeBox, brandBox, chipsBox, listBox, rowBox, barBox] =
       await Promise.all(
@@ -573,7 +696,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(right(filterBox)).toBeLessThanOrEqual(sortBox!.x + 1);
     expect(right(listBox) - right(sortBox)).toBeLessThan(18);
     expect(rowBox!.y).toBeGreaterThan(sortBox!.y + sortBox!.height - 1);
-    expect(barBox!.y + barBox!.height).toBeLessThan(listBox!.y);
+    expect(barBox!.y).toBeGreaterThan(rowBox!.y);
+    expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(viewport.height);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
@@ -624,6 +748,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // The list has room for them all, at 99px each.
     const room = (await list.locator("[data-list-rest]").evaluate((rest) => (rest as HTMLElement).offsetHeight)) / 99;
     expect(room).toBeGreaterThan(1);
+    await page.locator("[data-dock-search]").tap();
     const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
     await search.fill("qqqq");
     const waiting = page.getByText("Henter prosjektene …").filter({ visible: true });
@@ -830,7 +955,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom),
       )
       // The folded sheet floats 8px over the bottom, its header's room inside it.
-      .toBeLessThanOrEqual(20);
+      .toBeLessThanOrEqual(24);
     await expect
       .poll(() =>
         drawer.evaluate(
@@ -1256,10 +1381,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(page.locator("[data-map-controls]")).toBeVisible();
     // Held to the screen's edge beside the sheet, in its viewport.
     await expect(
-      page.locator(
-        "[data-slot=drawer-viewport]:has([data-explorer-drawer]) > [data-scroll-fade]",
-      ),
-    ).toHaveCount(1);
+      page.locator("[data-slot=drawer-viewport]:has([data-explorer-drawer]) > [data-dock-blur]"),
+    ).toBeVisible();
     await shot(page, "mobile-list-middle");
     // A project opened from it rests at the same height over it.
     await result.click();
@@ -1650,7 +1773,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     /** The worst of each frame while `run` moves the sheet, in px. */
     const worst = async (drawer: "explorer" | "project", run: () => Promise<void>) => {
       await page.evaluate((selector) => {
-        const seen = { off: 0, over: 0, frames: 0, shown: 0, on: true };
+        const seen = { off: 0, over: 0, jump: 0, frames: 0, shown: 0, on: true };
+        let before: { blur: number; sheet: number } | null = null;
         Object.assign(window, { blurSeen: seen });
         const look = () => {
           const popup = document.querySelector(selector);
@@ -1664,6 +1788,10 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
               seen.shown++;
               seen.off = Math.max(seen.off, edge - box.bottom);
               seen.over = Math.max(seen.over, Math.min(head.bottom, edge) - box.top);
+              // Moved from one frame to the next, though its sheet stood still.
+              const sheet = popup.getBoundingClientRect().top;
+              if (before && Math.abs(sheet - before.sheet) < 0.5) seen.jump = Math.max(seen.jump, Math.abs(box.top - before.blur));
+              before = { blur: box.top, sheet };
             }
           }
           seen.frames++;
@@ -1673,31 +1801,36 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       }, `[data-${drawer}-drawer]`);
       await run();
       return page.evaluate(() => {
-        const { blurSeen } = window as unknown as { blurSeen: Record<"off" | "over" | "frames" | "shown", number> & { on: boolean } };
+        const { blurSeen } = window as unknown as { blurSeen: Record<"off" | "over" | "jump" | "frames" | "shown", number> & { on: boolean } };
         blurSeen.on = false;
         return blurSeen;
       });
     };
     const check = async (drawer: "explorer" | "project", dy: number, height: number | typeof compact) => {
       const grip = page.locator(`[data-${drawer}-drawer] > :is([aria-hidden], button, div):has(.cursor-grab)`).first();
-      const { off, over, shown } = await worst(drawer, async () => {
+      const { off, over, jump, shown } = await worst(drawer, async () => {
         await drag(page, grip, dy);
         await expectDrawerHeight(page, height, drawer);
         // At rest: a touch on a grip still sliding away would miss it.
         await expect
           .poll(() => page.locator(`[data-${drawer}-drawer]`).evaluate((popup) => popup.getAnimations().length))
           .toBe(0);
+        // Settled, laid out as it rests; and its next change of shape measured from there.
+        await page.waitForTimeout(700);
       });
+      expect(jump, "moved as its sheet settled").toBeLessThanOrEqual(1.5);
       expect(shown, "it shows on the way").toBeGreaterThan(0);
       expect(off, "off the sheet's edge").toBeLessThanOrEqual(1);
       expect(over, "over the sheet's head").toBeLessThanOrEqual(1);
     };
     const blur = page.locator("[data-slot=drawer-viewport]:has(> [data-explorer-drawer]) [data-edge-blur=bottom]");
+    // The list's stays under its dock, but for folded to it.
     await check("explorer", -200, 1);
-    await expect(blur).toBeHidden();
+    await expect(blur).toBeVisible();
     await check("explorer", 200, 0.58);
     await expect(blur).toBeVisible();
     await check("explorer", 200, compact);
+    await expect(blur).toBeHidden();
     await check("explorer", -200, 0.58);
     // A project's rides on its sheet, which goes at another pace let go.
     await page.locator("[data-explorer-drawer] [data-card-link]").first().click();
@@ -1705,6 +1838,286 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await settled(page);
     await check("project", -200, 1);
     await check("project", 200, 0.58);
+  });
+
+  test("what a scrolled sheet shows stands still once the sheet has settled", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    /** The most anything read moves in its sheet from the frame that stops till it is left be, in px. */
+    const moved = async (drawer: "explorer" | "project", dy: number, height: number) => {
+      await page.evaluate((selector) => {
+        const seen: { top: number; places: Map<Element, number> }[] = [];
+        Object.assign(window, { sheetSeen: seen, sheetWatched: true });
+        const look = () => {
+          const popup = document.querySelector(selector)!;
+          const top = popup.getBoundingClientRect().top;
+          const places = new Map<Element, number>();
+          for (const element of popup.querySelectorAll("[data-drawer-scroll] :is(h2, h3, p, time, li a)")) {
+            const box = element.getBoundingClientRect();
+            if (box.height && box.top > top + 70 && box.top < window.innerHeight) places.set(element, box.top - top);
+          }
+          seen.push({ top, places });
+          if ((window as unknown as { sheetWatched: boolean }).sheetWatched) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }, `[data-${drawer}-drawer]`);
+      const grip = page.locator(`[data-${drawer}-drawer] > :is([aria-hidden], button, div):has(.cursor-grab)`).first();
+      await drag(page, grip, dy);
+      await expectDrawerHeight(page, height, drawer);
+      await page.waitForTimeout(900);
+      return page.evaluate(() => {
+        const held = window as unknown as { sheetWatched: boolean; sheetSeen: { top: number; places: Map<Element, number> }[] };
+        held.sheetWatched = false;
+        const last = held.sheetSeen.at(-1)!;
+        const stopped = held.sheetSeen.find(({ top }, index) => index > 3 && held.sheetSeen.slice(index).every((later) => Math.abs(later.top - top) < 0.3))!;
+        return Math.max(0, ...[...stopped.places].map(([element, place]) => Math.abs((last.places.get(element) ?? place) - place)));
+      });
+    };
+    const scrollTo = async (drawer: "explorer" | "project", share: number) => {
+      await page
+        .locator(`[data-${drawer}-drawer] [data-drawer-scroll]`)
+        .evaluate((element, share) => element.scrollTo({ top: share * (element.scrollHeight - element.clientHeight) }), share);
+      // Left be, as after reading.
+      await page.waitForTimeout(700);
+    };
+    // Scrolled at its full height to text that wasn't in sight in the card.
+    await page.locator("[data-explorer-drawer] [data-card-link]").filter({ hasText: project.title }).or(page.locator("[data-explorer-drawer]").getByRole("link", { name: new RegExp(project.title) })).first().click();
+    await expectDrawerHeight(page, 0.58, "project");
+    await settled(page);
+    await moved("project", -200, 1);
+    for (const share of [0.5, 1]) {
+      await scrollTo("project", share);
+      expect(await moved("project", 200, 0.58), `a project ${share} down, to the middle`).toBeLessThanOrEqual(1);
+      expect(await moved("project", -200, 1), `a project ${share} down, to the top`).toBeLessThanOrEqual(1);
+    }
+    await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
+    await expect(page.locator("[data-project-drawer]")).toHaveCount(0);
+    await expectDrawerHeight(page, 0.58);
+    await scrollTo("explorer", 1);
+    expect(await moved("explorer", -200, 1), "the list's end, to the top").toBeLessThanOrEqual(1);
+    expect(await moved("explorer", 200, 0.58), "the list's end, to the middle").toBeLessThanOrEqual(1);
+  });
+
+  test("on its way up to full height, a sheet scrolls by a swipe on up, is caught by one down, and presses nothing", async ({ page, context }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    const cdp = await context.newCDPSession(page);
+    // Its slides at a fifth of their pace, for the next touch to come well within one.
+    await cdp.send("Animation.enable");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
+    const drawer = page.locator("[data-explorer-drawer]");
+    const list = drawer.locator("[data-drawer-scroll]");
+    const x = viewport.width / 2;
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x, y }] });
+    const swipe = async (from: number, to: number) => {
+      await touch("touchStart", from);
+      for (let step = 1; step <= 8; step++) await touch("touchMove", from + ((to - from) * step) / 8);
+      await touch("touchEnd");
+    };
+    const top = () => drawer.evaluate((sheet) => sheet.getBoundingClientRect().top);
+    const rising = async () => {
+      await swipe(480, 300);
+      const at = await top();
+      expect(at).toBeGreaterThan(overList + 20);
+    };
+
+    await rising();
+    await touch("touchStart", 420);
+    await touch("touchEnd");
+    await expectDrawerHeight(page, 1);
+    await expect(page.locator("[data-project-drawer]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Vis mer av kartet", exact: true }).click();
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    await expectDrawerHeight(page, 0.58);
+
+    await rising();
+    await swipe(330, 540);
+    await expectDrawerHeight(page, 0.58);
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
+    await page.waitForTimeout(1500);
+
+    await rising();
+    await swipe(480, 300);
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+    await expectDrawerHeight(page, 1);
+  });
+
+  test("nothing over a sheet's scroll takes a layer for its slide alone", async ({ page, context }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    const cdp = await context.newCDPSession(page);
+    const x = viewport.width / 2;
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x, y }] });
+    await touch("touchStart", 480);
+    for (const y of [460, 430, 400, 370, 340]) await touch("touchMove", y);
+    const drawer = page.locator("[data-explorer-drawer]");
+    await expect(drawer.locator("..")).toHaveAttribute("data-sheet-moving");
+    // Dropped as it lands, Safari moves the scroll in it to another, and a flick
+    // still going stops. (The drawer's viewport is fixed: a layer always.)
+    const over = await drawer.evaluate((sheet) => {
+      const list = sheet.querySelector("[data-drawer-scroll]")!;
+      return sheet
+        .getAnimations({ subtree: true })
+        .map((animation) => (animation.effect as KeyframeEffect).target!)
+        .filter((element) => element.contains(list))
+        .map((element) => [element.getAttributeNames().find((name) => name.startsWith("data-")), getComputedStyle(element).willChange]);
+    });
+    await touch("touchEnd");
+    expect(over.length).toBeGreaterThan(0);
+    for (const [name, willChange] of over) expect(willChange, name).toContain("transform");
+  });
+
+  test("a flick through the list isn't cut short by its sheet measuring itself", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    await expectDrawerHeight(page, 1);
+    // Scrolled on for longer than it waits to measure, the page hearing
+    // nothing of it, as one kept busy doesn't: laid out only once it is still.
+    const laidOut = await page.locator("[data-explorer-drawer]").evaluate(async (sheet) => {
+      const list = sheet.querySelector("[data-drawer-scroll]")!;
+      const deaf = (event: Event) => event.stopImmediatePropagation();
+      window.addEventListener("scroll", deaf, { capture: true });
+      let times = 0;
+      new MutationObserver((records) => (times += records.length)).observe(sheet.parentElement!, {
+        attributes: true,
+        attributeFilter: ["data-sheet-shape"],
+      });
+      const frame = () => new Promise(requestAnimationFrame);
+      while (sheet.parentElement!.hasAttribute("data-sheet-moving")) await frame();
+      times = 0;
+      const start = performance.now();
+      while (performance.now() - start < 1600) {
+        list.scrollTop += 6;
+        await frame();
+      }
+      const during = times;
+      window.removeEventListener("scroll", deaf, { capture: true });
+      while (times === during && performance.now() - start < 6000) await frame();
+      return { during, after: times - during };
+    });
+    expect(laidOut.during).toBe(0);
+    // And it does measure, for this to say anything.
+    expect(laidOut.after).toBeGreaterThan(0);
+  });
+
+  test("a pull goes from the list's scroll on to its sheet, and a quick one after a scroll waits for nothing", async ({ page, context }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    await expectDrawerHeight(page, 1);
+    await settled(page);
+    const cdp = await context.newCDPSession(page);
+    const drawer = page.locator("[data-explorer-drawer]");
+    const list = drawer.locator("[data-drawer-scroll]");
+    const x = viewport.width / 2;
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x, y }] });
+    /** A pull down, each step drawn before the next, held at its end: where the sheet's top and the list's scroll were. */
+    const pull = async (from: number, to: number) => {
+      const steps: { top: number; scroll: number }[] = [];
+      await touch("touchStart", from);
+      for (let y = from + 20; y <= to; y += 20) {
+        await touch("touchMove", y);
+        steps.push(
+          await drawer.evaluate(
+            (sheet) =>
+              new Promise<{ top: number; scroll: number }>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() =>
+                    resolve({
+                      top: sheet.getBoundingClientRect().top,
+                      scroll: sheet.querySelector("[data-drawer-scroll]")!.scrollTop,
+                    }),
+                  ),
+                ),
+              ),
+          ),
+        );
+      }
+      return steps;
+    };
+    const scrollTo = (top: number) => list.evaluate((element, top) => element.scrollTo({ top }), top);
+    // Measured at its top, as it rests.
+    await page.waitForTimeout(800);
+    // Scrolled away and back, and swiped before it has rested: laid out again by nothing.
+    await scrollTo(700);
+    await page.waitForTimeout(100);
+    await scrollTo(0);
+    await page.evaluate(() => {
+      const viewport = document.querySelector("[data-explorer-drawer]")!.parentElement!;
+      const root = document.documentElement;
+      root.dataset.laidOut = "0";
+      new MutationObserver((records) => {
+        root.dataset.laidOut = String(Number(root.dataset.laidOut) + records.length);
+      }).observe(viewport, { attributes: true, attributeFilter: ["data-sheet-shape"] });
+    });
+    const quick = await pull(160, 260);
+    expect(quick.at(-1)!.top).toBeGreaterThan(overList + 50);
+    expect(await page.locator("html").getAttribute("data-laid-out")).toBe("0");
+    for (let y = 240; y >= 160; y -= 20) await touch("touchMove", y);
+    await touch("touchEnd");
+    await expectDrawerHeight(page, 1);
+
+    // A little scrolled: the same pull scrolls it to its top, then moves the sheet by what is left of it.
+    await page.waitForTimeout(800);
+    await scrollTo(60);
+    await page.waitForTimeout(200);
+    const on = await pull(160, 460);
+    expect(on.at(-1)!.scroll).toBe(0);
+    expect(on.at(-1)!.top).toBeGreaterThan(overList + 100);
+    const jump = Math.max(...on.slice(1).map(({ top }, index) => Math.abs(top - on[index].top)));
+    expect(jump, "never past the finger").toBeLessThanOrEqual(21);
+    await touch("touchEnd");
+    await expectDrawerHeight(page, 0.58);
+
+    // From farther down it only scrolls.
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    await expectDrawerHeight(page, 1);
+    await page.waitForTimeout(800);
+    await scrollTo(250);
+    await page.waitForTimeout(200);
+    const far = await pull(120, 480);
+    await touch("touchEnd");
+    expect(far.at(-1)!.scroll).toBe(0);
+    expect(Math.max(...far.map(({ top }) => top))).toBeLessThanOrEqual(overList + 1);
+    await expectDrawerHeight(page, 1);
+  });
+
+  test("a sheet swiped away slides off from under the finger", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await settled(page);
+    await page.locator("[data-dock-search]").tap();
+    await expect(page.locator("[data-search-drawer]")).toHaveAttribute("data-settled", "true");
+    // Where it is drawn as it's let go: still where the finger left it, not gone.
+    await page.evaluate(() => {
+      const sheet = document.querySelector<HTMLElement>("[data-search-drawer]")!;
+      new MutationObserver((_, observer) => {
+        if (!sheet.hasAttribute("data-ending-style")) return;
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          document.documentElement.dataset.leftFrom = String(sheet.getBoundingClientRect().top / window.innerHeight);
+        });
+      }).observe(sheet, { attributes: true, attributeFilter: ["data-ending-style"] });
+    });
+    const top = await middleOf(page.locator("[data-search-drawer] [data-sheet-grip]"));
+    await touchMove(page, top, { x: top.x, y: top.y + 380 });
+    await expect(page.locator("[data-search-drawer]")).toHaveCount(0);
+    const left = Number(await page.locator("html").getAttribute("data-left-from"));
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(0.95);
   });
 
   test("a menu closed as it opens turns back from where it is", async ({ page }) => {
@@ -1965,31 +2378,25 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
     );
     await expectDrawerHeight(page, compactHeight / viewport.height);
-    const search = page
-      .locator("[data-map-bar]")
-      .getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
+    const dock = page.locator("[data-dock-search]");
+    const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
     const results = page.getByRole("listbox", { name: "Søkeforslag", exact: true });
-    // In it, the list stays folded, and what it finds shows under the bar:
-    // empty, the places to go to.
-    await search.click();
+    // It opens over the list, which stays folded: empty, the places to go to.
+    await dock.click();
+    await expect(search).toBeFocused();
     await expectDrawerHeight(page, compactHeight / viewport.height);
     await expect(results.getByRole("option", { name: /^Nær meg/ })).toBeVisible();
     await expect(results.getByRole("option", { name: /^Oslo/ })).toBeVisible();
     await shot(page, "mobile-search-open");
-    // More than fits, with no keyboard up: down to the folded list, the
-    // map's controls and credits out of the way.
+    // More than fits scrolls under the field.
     await search.fill("os");
-    const card = page.locator("[data-search-card]");
     await expect
-      .poll(() => card.evaluate((element) => element.scrollHeight - element.clientHeight))
+      .poll(() =>
+        page
+          .locator("[data-search-drawer] [data-drawer-scroll]")
+          .evaluate((element) => element.scrollHeight - element.clientHeight),
+      )
       .toBeGreaterThan(0);
-    const [found, list] = await Promise.all([
-      card.boundingBox(),
-      page.locator("[data-explorer-drawer]").boundingBox(),
-    ]);
-    expect(Math.round(found!.y + found!.height)).toBe(Math.round(list!.y) - 8);
-    await expect(page.locator("[data-explorer-drawer] [data-map-controls]")).toBeHidden();
-    await expect(page.locator("[data-explorer-drawer] [data-map-credits]")).toBeHidden();
     await search.fill("Ingen slike prosjekter");
     await expect(results.getByRole("option")).toHaveCount(0);
     await expect(results).toContainText("Ingen treff");
@@ -2004,36 +2411,39 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     ).toBeVisible();
     // Enter, on no row, takes every hit, even with one project found,
     // keeping the search; the filters' button marks only the filters.
-    await search.click();
+    await dock.click();
     await search.fill(project.title);
     await expect(results.locator("[data-search-project]").first()).toHaveAttribute(
       "data-search-project",
       project.id,
     );
     await search.press("Enter");
-    await expect(search).not.toBeFocused();
+    await expect(search).toHaveCount(0);
     await expect(page).not.toHaveURL(atProject);
-    await expect(search).toHaveValue(project.title);
+    // The dock says what the list shows.
+    await expect(dock).toHaveText(project.title);
     await expect(filterButton).not.toHaveAttribute("data-active");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.keyboard.press("/");
     await expect(search).toBeFocused();
-    await page
-      .locator("[data-map-bar]")
-      .getByRole("button", { name: "Tøm søk", exact: true })
-      .click();
-    // ✕ empties it and closes its results.
+    await expect(search).toHaveValue(project.title);
+    // ✕ empties the field, which stays; "Avbryt" closes it.
+    const searchSheet = page.locator("[data-search-drawer]");
+    await searchSheet.getByRole("button", { name: "Tøm søk", exact: true }).click();
     await expect(search).toHaveValue("");
-    await expect(search).not.toBeFocused();
-    await expect(results).toBeHidden();
-    // Empty, while they show, it closes them.
-    await search.click();
+    await expect(search).toBeFocused();
     await expect(results).toBeVisible();
-    await page
-      .locator("[data-map-bar]")
-      .getByRole("button", { name: "Lukk søk", exact: true })
-      .click();
+    await searchSheet.getByRole("button", { name: "Avbryt", exact: true }).click();
     await expect(results).toBeHidden();
+    await expect(dock).toHaveText(/^Søk/);
+    // And the dock's ✕ empties a search without opening it.
+    await dock.click();
+    await search.fill("bybanen");
+    await search.press("Enter");
+    await expect(dock).toHaveText("bybanen");
+    await page.locator("[data-drawer-dock]").getByRole("button", { name: "Tøm søk", exact: true }).click();
+    await expect(dock).toHaveText(/^Søk/);
+    await expect(search).toHaveCount(0);
     await expect
       .poll(() =>
         page.evaluate(
@@ -4255,9 +4665,12 @@ test.describe("the place follows the map", () => {
       await pick("Norge", "Bergen");
       await expectDrawerHeight(page, 0.58);
       await framedAbove();
-      // Folded, it stays folded.
+      // Folded, it stays folded: its head is out of reach there, but the
+      // search goes to places too.
       await foldList(page);
-      await pick("Bergen", "Norge");
+      await page.locator("[data-dock-search]").click();
+      await page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" }).fill("Norge");
+      await page.getByRole("listbox", { name: "Søkeforslag" }).getByRole("option", { name: /^Norge/ }).first().click();
       await expectDrawerHeight(page, compact);
       await expect.poll(() => zoomOf(page)).toBeLessThan(7);
       // At the full height (a press on the grip unfolds it a step at a

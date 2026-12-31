@@ -4,8 +4,9 @@
  * Phones' drawers: the explorer's own and each panel's (`PanelDrawer`).
  * Only phones draw them, so only phones load this, through drawer-part.tsx.
  */
-import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "../lib/cn";
+import { underHeader } from "../lib/ui";
 import { useReading } from "./reading-mode";
 import {
   Drawer,
@@ -13,11 +14,12 @@ import {
   DrawerTitle,
   DrawerVirtualKeyboardProvider,
   useEdgeFade,
+  useFoldAway,
   useHydrating,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer";
-import { EdgeBlur } from "./edge-blur";
+import { EdgeBlur, edgeReach, floatingHeader, sheetEdgeCorners, useFloatingHeader } from "./edge-blur";
 import {
   DrawerGrip,
   drawerSheet,
@@ -26,6 +28,7 @@ import {
   gripTarget,
   PanelExpandContext,
   PanelUnfoldContext,
+  readingDrawer,
   visibleBottomClasses,
 } from "./panel";
 
@@ -49,10 +52,7 @@ export { bringBack, putAwayUnder, showAgain, showsUnder } from "./sheets-under";
  * middle height, it slides out below the edge as the drawer fills the
  * screen, and is squeezed under the drawer's head (`head`) as it folds.
  *
- * `held`: it stands in the drawer's viewport, its bottom on the card's edge,
- * and the popup moves under it (`screenEdge` on DrawerContent).
- *
- * Otherwise it sits on the popup, under what stands over the popup's
+ * It sits on the popup, under what stands over the popup's
  * content (an editor's dock), held to the screen's edge against the
  * drawer's offset and drag. The drawer's variables don't inherit, so the
  * popup copies them into one this takes by `inherit`: passed down to all the
@@ -60,18 +60,15 @@ export { bringBack, putAwayUnder, showAgain, showsUnder } from "./sheets-under";
  */
 export function ScrollFade({
   shown,
-  held = false,
   head,
 }: {
   /** The drawer rests where it shows: at its middle height. */
   shown: boolean;
-  /** Fixed to the screen in the drawer's viewport (see above). */
-  held?: boolean;
   /** A selector for the drawer's head, which it stays clear of. */
   head: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEdgeFade(ref, { head, held });
+  useEdgeFade(ref, { head });
   // As the server draws it; then `useEdgeFade` says, and a render doesn't.
   const [drawn] = useState(shown);
   return (
@@ -82,9 +79,7 @@ export function ScrollFade({
       data-scroll-fade={shown ? "" : undefined}
       className={cx(
         "pointer-events-none absolute inset-x-0 h-16 origin-bottom",
-        held
-          ? "bottom-0 z-[801]"
-          : "z-10 [--sheet-bottom:inherit] bottom-(--sheet-bottom) [--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
+        "z-10 [--sheet-bottom:inherit] bottom-(--sheet-bottom) [--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
         !drawn && "invisible",
       )}
     >
@@ -93,14 +88,46 @@ export function ScrollFade({
   );
 }
 
+/**
+ * Of the list's drawer, what shows as its rows have faded out over its dock,
+ * as they are whole, and as its head (53px with the border) comes to the
+ * dock's blur (which reaches 104px up the screen).
+ */
+const foldAway = { gone: 104, whole: 196, meet: 157 };
+
+/** What the list's drawer holds, gone as it folds down to its dock (`useFoldAway`). */
+export function FoldAway({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFoldAway(ref, foldAway);
+  return (
+    // Its own layer always, not only while a slide moves it: dropped as the
+    // sheet lands, the list's scroll changes hands in Safari, and a flick
+    // still going stops dead.
+    <div ref={ref} className="flex min-h-0 flex-1 flex-col will-change-transform" data-fold-away="">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The blur the list's dock stands on, over its rows, at every height but
+ * folded: from the drawer's bottom edge, the card's or below the screen's
+ * (its height by shape in globals.css), as far past the dock as a header's
+ * past it.
+ */
+export function DockBlur() {
+  return (
+    <div data-dock-blur="" className="pointer-events-none absolute inset-x-0 bottom-0 z-[801]">
+      <EdgeBlur edge="bottom" shown flush className="inset-y-0 [--edge-in:1]" />
+      {/* Under the dock's field, nothing of a row shows. */}
+      <div className="absolute inset-x-0 bottom-0 h-[38%] bg-linear-to-b from-transparent to-surface to-40%" />
+    </div>
+  );
+}
+
 // Panels sit a little lower than the explorer, so it shows behind them.
 const panelDrawerHeight =
   "[--drawer-content-max-height:calc(100dvh_-_22px_-_env(safe-area-inset-top))]!";
-
-// Lesemodus: a page under the search's bar (which stays), flat, not a sheet:
-// a hairline at its top, which a pull down parts it from the one under it by.
-const readingDrawer =
-  "rounded-t-none! shadow-none! [--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!";
 
 /** A panel drawer's content. */
 const panelDrawerInnerClasses =
@@ -368,6 +395,110 @@ export function PanelDrawer({
               </PanelUnfoldContext>
             </PanelExpandContext>
           </div>
+        </DrawerContent>
+      </DrawerVirtualKeyboardProvider>
+    </Drawer>
+  );
+}
+
+/** The search's field, floating over what it finds, which passes under its blur. */
+function SearchHead({ reading, children }: { reading: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFloatingHeader(ref);
+  return (
+    <div
+      ref={ref}
+      // The field 18px down with the sheet's border, as the dock's in the folded list.
+      className={cx(floatingHeader, "flex shrink-0 items-center pr-1 pl-4 pb-1", reading ? "pt-1.5" : "pt-[15px]")}
+      role="search"
+      data-search-head=""
+    >
+      <EdgeBlur edge="top" className="top-0 -z-1" corners={sheetEdgeCorners} style={{ bottom: -edgeReach }} />
+      {children}
+    </div>
+  );
+}
+
+/** Keeps what it last showed `live`: closing, a drawer shows what it held. */
+const Kept = memo(
+  function Kept({ children }: { live: boolean; children: ReactNode }) {
+    return children;
+  },
+  (_, next) => !next.live,
+);
+
+/**
+ * Phones: the search, a sheet of its own over the list's. It rises from the
+ * dock: as it sets off, its field lies exactly where the dock's does (74px
+ * show, as of the folded list; both 16px in from the screen's sides and the
+ * field 56px up from its foot), so the field pressed is the one that lifts
+ * off. Its field stands at its top, where no keyboard covers it. Closed, or
+ * swiped down, it goes off the screen as the other sheets do, the dock there
+ * as it passes.
+ */
+export function SearchDrawer({
+  open,
+  field,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  /** The field and what stands beside it. */
+  field: ReactNode;
+  onClose: () => void;
+  /** What it finds. */
+  children: ReactNode;
+}) {
+  const reading = !!useReading()?.reading;
+  // At rest at its top. Until then its field hides the caret, which iOS draws
+  // over the page itself, off the field while that moves (`sheetCaret`).
+  const [settled, setSettled] = useState(false);
+  return (
+    <Drawer
+      open={open}
+      onOpenChangeComplete={setSettled}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        // Escape is the search's own: it empties the field first.
+        if (details.reason === "escape-key") return details.cancel();
+        onClose();
+      }}
+    >
+      <DrawerVirtualKeyboardProvider>
+        <DrawerContent
+          data-search-drawer=""
+          data-settled={(open && settled) || undefined}
+          className={cx(
+            "z-[800]",
+            drawerSheet,
+            drawerSurface,
+            reading
+              ? // Over the dock too, which has nothing to do meanwhile.
+                "rounded-t-none! border-t-0! [--drawer-content-max-height:calc(100dvh_-_env(safe-area-inset-top))]!"
+              : cx(
+                  panelDrawerHeight,
+                  // Up from the dock; down off the screen, as any sheet, the
+                  // dock standing where it was under it, a tap there its own.
+                  "data-starting-style:[--closed-transform:translate3d(0,calc(100%_-_74px),0)]! data-ending-style:pointer-events-none!",
+                ),
+          )}
+          // Over the list's; panels opened from it come over it. In
+          // Lesemodus the search is over whatever is open.
+          layer={reading ? "z-[58]" : "z-50"}
+          contentClassName={cx(panelDrawerInnerClasses, "select-text")}
+          handle={reading ? undefined : plainGrip}
+        >
+          <DrawerTitle>Søk</DrawerTitle>
+          <Kept live={open}>
+            <SearchHead reading={reading}>{field}</SearchHead>
+            <div
+              // Clear of the keyboard, which lies over its foot.
+              className={cx("min-h-0 flex-1 overflow-y-auto overscroll-contain", underHeader, "pb-(--drawer-keyboard-inset,0px)")}
+              data-drawer-scroll=""
+            >
+              {children}
+            </div>
+          </Kept>
         </DrawerContent>
       </DrawerVirtualKeyboardProvider>
     </Drawer>

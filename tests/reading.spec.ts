@@ -53,10 +53,10 @@ test.describe("on a phone", () => {
     // Without its scripts it never hydrates, which `goto` waits for.
     await page.goto(origin, { waitUntil: "commit" });
     await page.waitForLoadState();
-    // From under the bar to the screen's bottom.
+    // From the screen's top to the dock, 56px along its foot.
     expect((await list(page).boundingBox())!.y).toBeLessThan(70);
     const rows = (await page.locator("[data-explorer-drawer] [data-drawer-scroll]").boundingBox())!;
-    expect(rows.y + rows.height).toBeGreaterThan(viewport.height - 40);
+    expect(rows.y + rows.height).toBeGreaterThan(viewport.height - 60);
     await context.close();
   });
 
@@ -131,15 +131,16 @@ test.describe("on a phone", () => {
     expect(seen.every((y, index) => index === 0 || y >= seen[index - 1] - 1), seen.join(" ")).toBe(true);
   });
 
-  test("the search's results close at a tap beside them, which opens nothing", async ({ page }) => {
+  test("the search lies over what's open, and closes onto it, opening nothing", async ({ page }) => {
     await page.goto("/");
-    await page.locator("#project-search").tap();
-    const card = page.locator("[data-search-card]");
-    await expect(card).toBeVisible();
+    await page.locator("[data-dock-search]").tap();
+    const search = page.locator("[data-search-drawer]");
+    await expect(search).toBeVisible();
     await page.locator("#project-search").fill("qqqq");
-    await expect(card.getByRole("option")).toHaveCount(0);
-    await page.touchscreen.tap(200, viewport.height - 60);
-    await expect(card).toHaveCount(0);
+    await expect(search.getByRole("option")).toHaveCount(0);
+    await shot(page, "reading-phone-search");
+    await search.getByRole("button", { name: "Avbryt" }).tap();
+    await expect(search).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
   });
 
@@ -147,7 +148,7 @@ test.describe("on a phone", () => {
     await context.grantPermissions(["geolocation"]);
     await context.setGeolocation({ latitude: 59.913, longitude: 10.75 });
     await page.goto("/");
-    await page.locator("#project-search").tap();
+    await page.locator("[data-dock-search]").tap();
     await page.getByRole("option", { name: "Nær meg" }).tap();
     await expect(drawer(page, "/sted/oslo")).toBeVisible();
   });

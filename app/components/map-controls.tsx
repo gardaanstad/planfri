@@ -65,18 +65,18 @@ type ControlsProps = {
   onZoomOut: () => void;
 };
 
-/** The share of a phone the map keeps over the sheet at rest, how far over that the controls ride, the gap they keep to the bar over them, and where that ends (explorer.tsx's `data-map-bar`), in pixels. */
-const [overSheet, ridden, clear, barEnds] = [0.42, 15, 8, 52];
+/** The share of a phone the map keeps over the sheet at rest, how far over that the controls ride, and the gap they keep to the screen's top, in pixels. */
+const [overSheet, ridden, clear] = [0.42, 15, 8];
 /**
- * Whether a phone has too little room between its bar and its sheet for so
- * many controls in a column, `groups` of them: then they lie in a row. By
+ * Whether a phone has too little room over its sheet for so many controls in
+ * a column, `groups` of them: then they lie in a row. By
  * the window's height alone: measured on the page, it had all of that laid
  * out in the middle of a sheet opening, as the controls move to it.
  */
 function useCrowded(phone: boolean, buttons: number, groups: number) {
   // Its padding and border, the buttons, the hairlines and the gaps between them all.
   const column = 16 + buttons * 36 + (groups - 1) + (buttons + groups - 2) * 6;
-  return useMediaQuery(`(height < ${((column + ridden + clear + barEnds) / overSheet).toFixed(2)}px)`) && phone;
+  return useMediaQuery(`(height < ${((column + ridden + clear) / overSheet).toFixed(2)}px)`) && phone;
 }
 
 /** A map's mode, or what of it shows: washed with its dot while on. */

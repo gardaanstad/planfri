@@ -346,7 +346,7 @@ Brought forward from another year, the map comes back to today.
 While it is, a bar stands over the map's top, centred in the map in
 sight, in two rows with a hairline between: on desktop a `mapTile`, 54px in
 line with the corner card and 40px under it, on phones a tile the width of
-the phone's bar and as round (`phoneBar`), 44px each, 8px under it: what's
+the sheets, its corners 22px (`phoneBar`), 44px each, 8px from the screen's top: what's
 in it, 36px tall and 4px in, is round at its ends (the segments and their
 track, the ✕'s and the switches' washes), concentric with its corners.
 

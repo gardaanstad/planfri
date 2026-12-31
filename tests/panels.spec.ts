@@ -595,7 +595,8 @@ test.describe("mobile panels", () => {
     // of its own below it.
     await expect(drawer.locator("[data-project-header] > [data-edge-blur=top]")).toHaveCount(1);
     const scroll = (await drawer.locator("[data-project-scroll]").boundingBox())!;
-    expect(Math.round(scroll.y)).toBeLessThanOrEqual(Math.round(header.y));
+    // Cut 2px down (`--sheet-lip`), where the sheet's corners are clear of it.
+    expect(Math.round(scroll.y - header.y)).toBe(2);
   });
 
   test("Vis mindre sticks to the bottom at once, as a paper bar", async ({
@@ -1177,11 +1178,11 @@ test.describe("mobile project actions, signed in", () => {
   }) => {
     await signIn(context, await member({ username: uniqueName("split") }));
     await page.goto("/");
-    const bar = page.locator("[data-map-bar]");
-    // The first: its drawer, with a row of the same name, opens inside the bar.
+    const bar = page.locator("[data-drawer-dock]");
+    // The first: its drawer, with a row of the same name, opens inside the dock.
     const gear = bar.getByRole("button", { name: "Innstillinger", exact: true }).first();
     const avatar = bar.getByRole("button", { name: "Konto", exact: true });
-    // The gear before the avatar, at the bar's end.
+    // The gear before the avatar, at the dock's end.
     expect((await gear.boundingBox())!.x).toBeLessThan((await avatar.boundingBox())!.x);
 
     await avatar.click();

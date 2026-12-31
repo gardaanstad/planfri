@@ -79,33 +79,17 @@
     },
     {
       "layout": "phone",
-      "zoom": 3.5,
-      "x": 240,
-      "y": 156,
-      "width": 480,
-      "height": 304,
-      "files": {
-        "light": {
-          "2": "/map-still/phone-3.5-light@2x.813660bc43.avif"
-        },
-        "dark": {
-          "2": "/map-still/phone-3.5-dark@2x.f15a1fcdcc.avif"
-        }
-      }
-    },
-    {
-      "layout": "phone",
       "zoom": 4,
       "x": 240,
-      "y": 194,
+      "y": 146,
       "width": 480,
-      "height": 380,
+      "height": 332,
       "files": {
         "light": {
-          "2": "/map-still/phone-4-light@2x.6745bec782.avif"
+          "2": "/map-still/phone-4-light@2x.79a73061b1.avif"
         },
         "dark": {
-          "2": "/map-still/phone-4-dark@2x.7ff1bc710f.avif"
+          "2": "/map-still/phone-4-dark@2x.5cbee77f8d.avif"
         }
       }
     },
@@ -113,15 +97,31 @@
       "layout": "phone",
       "zoom": 4.5,
       "x": 240,
-      "y": 234,
+      "y": 200,
+      "width": 480,
+      "height": 440,
+      "files": {
+        "light": {
+          "2": "/map-still/phone-4.5-light@2x.880ec633f9.avif"
+        },
+        "dark": {
+          "2": "/map-still/phone-4.5-dark@2x.a79253f458.avif"
+        }
+      }
+    },
+    {
+      "layout": "phone",
+      "zoom": 5,
+      "x": 240,
+      "y": 210,
       "width": 480,
       "height": 460,
       "files": {
         "light": {
-          "2": "/map-still/phone-4.5-light@2x.4628869818.avif"
+          "2": "/map-still/phone-5-light@2x.3bdbbb1a3e.avif"
         },
         "dark": {
-          "2": "/map-still/phone-4.5-dark@2x.a6366ee1b7.avif"
+          "2": "/map-still/phone-5-dark@2x.b16057af02.avif"
         }
       }
     }

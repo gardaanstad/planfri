@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { ChartColumn, CornerDownLeft, FolderTree, List, LocateFixed, MapPin, Plus, ScrollText, Users } from "lucide-react";
 import { type Category, categoryLabels, type ListProject, type Point, projectPlace } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
@@ -79,82 +78,6 @@ export type SearchProject = Pick<ListProject, "id" | "title" | "city" | "distric
 
 export { searchOptionId };
 
-/**
- * Phones: the card the results show in, under the search's bar, as far down
- * as the keyboard, or without it the folded list, leaves room for, scrolling
- * past that.
- */
-export function SearchCard({
-  children,
-  below = 0,
-  over = false,
-  onLeave,
-}: {
-  children: ReactNode;
-  /** What the folded list takes of the screen's bottom, in px. */
-  below?: number;
-  /** Over panels too (Lesemodus, where the bar stays over them). */
-  over?: boolean;
-  /** A tap or a drag on the page around it, which goes no further. */
-  onLeave?: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const card = ref.current;
-    const viewport = window.visualViewport;
-    if (!card) return;
-    const fit = () => {
-      // The page's own height, which a keyboard over it doesn't change.
-      const list = document.documentElement.clientHeight - below;
-      const bottom = viewport ? Math.min(viewport.offsetTop + viewport.height, list) : list;
-      const room = bottom - card.getBoundingClientRect().top - 8;
-      card.style.maxHeight = `${Math.max(120, Math.round(room))}px`;
-    };
-    fit();
-    viewport?.addEventListener("resize", fit);
-    viewport?.addEventListener("scroll", fit);
-    window.addEventListener("resize", fit);
-    return () => {
-      viewport?.removeEventListener("resize", fit);
-      viewport?.removeEventListener("scroll", fit);
-      window.removeEventListener("resize", fit);
-    };
-  }, [below]);
-  const card = (
-    <div
-      ref={ref}
-      className={cx(
-        // 8px under the bar, its width, round as it.
-        "absolute inset-x-2 top-[calc(60px+env(safe-area-inset-top))]",
-        over ? "z-[850]" : "z-[650]",
-        "overflow-y-auto overscroll-contain rounded-sheet border border-border bg-surface shadow-popover",
-      )}
-      data-search-ui=""
-      data-search-card=""
-    >
-      {children}
-    </div>
-  );
-  // Over the sheets, which lie beside the page (`SheetLayer`), so must it.
-  if (!over) return card;
-  return createPortal(
-    <>
-      {onLeave && (
-        // The page under it, from the bar down. Left open, a tap opened what
-        // was there, under the results.
-        <div
-          className="fixed inset-x-0 top-[calc(60px+env(safe-area-inset-top))] bottom-0 z-[849]"
-          onClick={onLeave}
-          onTouchMove={onLeave}
-          data-search-leave=""
-        />
-      )}
-      {card}
-    </>,
-    document.body,
-  );
-}
-
 /** `text` with the query's words in it set in bold. */
 function Marked({ text, query }: { text: string; query: string }) {
   const ranges = query ? matchRanges(text, query) : [];
@@ -207,8 +130,8 @@ function OneLine({ option, query, note }: { option: NamedOption; query: string; 
  * the projects (with nothing typed: the entries opened last, those most
  * projects name, and the lists): a place or an entry on one line, its count
  * at the end, a project on two (its title; where it is and its status). Enter in the field, on none of them, lists every hit.
- * On desktop it takes the list's place in the sidebar, on phones a card
- * under the search's bar. The field keeps focus: the arrows move `active`,
+ * On desktop it takes the list's place in the sidebar, on phones it fills
+ * the search's sheet. The field keeps focus: the arrows move `active`,
  * and a press on a row chooses it.
  */
 export default function SearchResults({
@@ -272,7 +195,7 @@ export default function SearchResults({
   const row = cx(
     "relative flex cursor-pointer items-center text-left",
     mobile
-      ? // Concentric with the card's corner, 6px in.
+      ? // Its text on the sheet's gutter, its wash 12px past it.
         "min-h-12 w-full gap-3 rounded-2xl px-3"
       : // The cards' wash, out 12px past the text on either side.
         "-mx-3 min-h-9 w-[calc(100%+24px)] gap-3 rounded-xl px-3 pointer-coarse:min-h-11",
