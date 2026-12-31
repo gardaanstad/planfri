@@ -154,6 +154,9 @@ test("tells ways apart by what they carry and how far along they are", () => {
   expect(classifyWay({ railway: "subway" })).toMatchObject({ kind: "metro" });
   expect(classifyWay({ railway: "light_rail" })).toMatchObject({ kind: "tram" });
   expect(classifyWay({ railway: "abandoned" })).toMatchObject({ kind: "rail", lifecycle: "abandoned" });
+  // A road on an old railway's bed: whichever is asked for.
+  expect(classifyWay({ railway: "razed", highway: "trunk" })).toMatchObject({ kind: "rail", lifecycle: "abandoned" });
+  expect(classifyWay({ railway: "razed", highway: "trunk" }, "road")).toMatchObject({ kind: "road", lifecycle: "built" });
   expect(classifyWay({ highway: "cycleway" })).toMatchObject({ kind: "cycle" });
   expect(classifyWay({ power: "line" })).toMatchObject({ kind: "power" });
   expect(classifyWay({ railway: "platform" })).toBeNull();

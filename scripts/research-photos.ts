@@ -13,7 +13,7 @@
  * 2000 pixels on its long edge, as WebP, without its metadata.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
@@ -128,6 +128,71 @@ export const unfreeLicence = (licence: string | undefined) =>
 
 export type Picture = { bytes: Uint8Array; width: number; height: number; format: string };
 
+const ofWikimedia = (url: string) => /(^|\.)(wikipedia|wikimedia)\.org$/.test(new URL(url).host);
+
+/**
+ * A request to Wikimedia, in one queue for all of the machine's agents: a
+ * dozen asking at once are turned away (429). Each takes the next free time,
+ * kept in a file, and one turned away moves it for all. A long wait (ten
+ * minutes, for originals: see `sized`) is given up on at once.
+ */
+async function askWikimedia(url: string | URL, init: RequestInit): Promise<Response> {
+  const file = join(dir, "wikimedia-next");
+  const lock = `${file}.lock`;
+  /** Changes the next free time, one process at a time; gives the one there was. */
+  const book = async (change: (next: number) => number) => {
+    mkdirSync(dir, { recursive: true });
+    for (;;) {
+      try {
+        mkdirSync(lock);
+        break;
+      } catch {
+        try {
+          // One left by a process that was stopped.
+          if (Date.now() - statSync(lock).mtimeMs > 5000) rmdirSync(lock);
+        } catch {}
+        await Bun.sleep(20 + Math.random() * 40);
+      }
+    }
+    try {
+      let next = 0;
+      try {
+        next = Number(readFileSync(file, "utf8")) || 0;
+      } catch {}
+      writeFileSync(file, String(change(next)));
+      return next;
+    } finally {
+      try {
+        rmdirSync(lock);
+      } catch {}
+    }
+  };
+  for (let attempt = 0; ; attempt++) {
+    const next = await book((next) => Math.max(next, Date.now()) + 150);
+    await Bun.sleep(Math.max(0, next - Date.now()));
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) });
+    if ((response.status !== 429 && response.status !== 503) || attempt === 2) return response;
+    const wait = Number(response.headers.get("retry-after")) || 10;
+    if (wait > 30) return response;
+    await book((next) => Math.max(next, Date.now() + wait * 1000));
+  }
+}
+
+/**
+ * A Wikimedia picture at one of the widths it keeps (500, 960, 1280, 1920),
+ * by its original's address or another size's. Originals are turned away
+ * after a handful, for ten minutes; these aren't.
+ */
+function sized(url: string, width: number) {
+  const { pathname } = new URL(url);
+  const name = /^\/wikipedia\/(\w+)\/(\w\/\w\w)\/([^/]+\.(?:jpe?g|png|webp))$/i.exec(pathname);
+  if (name) return `https://thumb.wikimedia.org/wikipedia/${name[1]}/thumb/${name[2]}/${name[3]}/${width}px-${name[3]}`;
+  return url.replace(/\/((?:lossy-)?(?:page\d+-)?)\d+px-([^/]+)$/, `/$1${width}px-$2`);
+}
+
+/** A picture small, for a sheet to choose from, where its server keeps one. */
+export const smaller = ({ url, width }: { url: string; width: number }) => (ofWikimedia(url) && width > 500 ? sized(url, 500) : url);
+
 /** A picture by its address, from the cache or fetched (with the page it's on as referrer). */
 export async function fetchPicture(url: string, referrer?: string): Promise<Picture | { error: string }> {
   const path = join(cacheDir, sha1(url));
@@ -138,14 +203,15 @@ export async function fetchPicture(url: string, referrer?: string): Promise<Pict
   if (!bytes) {
     try {
       let response: Response | undefined;
-      // Wikimedia and others ask a fetcher in a hurry to wait.
+      const headers = { "user-agent": agent, accept: "image/avif,image/webp,image/*;q=0.9", ...(referrer && { referer: referrer }) };
+      // Some ask a fetcher in a hurry to wait.
       for (let attempt = 0; attempt < 3; attempt++) {
         if (attempt) await Bun.sleep(1500 * attempt);
-        response = await fetch(url, {
-          headers: { "user-agent": agent, accept: "image/avif,image/webp,image/*;q=0.9", ...(referrer && { referer: referrer }) },
-          signal: AbortSignal.timeout(20_000),
-          redirect: "follow",
-        });
+        if (ofWikimedia(url)) {
+          response = await askWikimedia(url, { headers });
+          break;
+        }
+        response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000), redirect: "follow" });
         if (response.status !== 429 && response.status !== 503) break;
       }
       if (!response?.ok) return { error: `HTTP ${response?.status}` };
@@ -468,6 +534,19 @@ async function mapLimited<T, R>(items: T[], limit: number, work: (item: T) => Pr
   return results;
 }
 
+/** A Commons file's author as a name: without a template's requests, or addresses. */
+export function authorName(artist: string) {
+  const asked = /Please credit this photo (.+?) in the immediate vicinity/i.exec(artist);
+  const assumed = /(?:oppgitt\. (.+?) er antatt opphavsperson|author provided\. (.+?) assumed)/i.exec(artist);
+  return (asked?.[1] ?? assumed?.[1] ?? assumed?.[2] ?? artist)
+    .replace(/\(\s*(?:https?:\/\/\S+|talk|diskusjon)\s*\)/gi, "")
+    .replace(/(?:[,–-]\s*)?https?:\/\/\S+/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/[\s,;:–-]+$/, "")
+    .trim();
+}
+
 type ImageInfo = {
   url?: string;
   thumburl?: string;
@@ -483,7 +562,7 @@ type ImageInfo = {
 async function wikimediaApi(host: string, params: Record<string, string>) {
   const api = new URL(`https://${host}/w/api.php`);
   api.search = new URLSearchParams({ action: "query", format: "json", formatversion: "2", ...params }).toString();
-  const response = await fetch(api, { headers: { "user-agent": agent } });
+  const response = await askWikimedia(api, { headers: { "user-agent": agent } });
   if (!response.ok) throw new Error(`Wikimedia: HTTP ${response.status}`);
   return (await response.json()) as {
     query?: { pages?: { title?: string; missing?: boolean; pageimage?: string; imageinfo?: ImageInfo[] }[] };
@@ -508,13 +587,21 @@ function wikimediaPhoto(info: ImageInfo, lead: boolean): FoundPhoto | undefined 
     return parsed.href;
   };
   const original = clean(info.url);
-  const artist = meta("Artist");
+  const artist = authorName(meta("Artist") ?? "");
   const licence = meta("LicenseShortName");
   const taken = meta("DateTimeOriginal")?.match(/^\d{4}(-\d{2}(-\d{2})?)?/)?.[0];
-  const thumb = info.thumburl && clean(info.thumburl) !== original ? clean(info.thumburl) : undefined;
-  // A file narrower than the size asked for comes as it is, whatever the size it's said to be.
-  const width = (thumb ? info.thumbwidth : info.width) ?? 0;
-  const height = (thumb ? info.thumbheight : info.height) ?? 0;
+  // A file narrower than the size asked for comes as it is, whatever the size
+  // it's said to be: the widest size kept of it, then, unless that's too
+  // narrow for a cover and the file isn't.
+  const full = { width: info.width ?? 0, height: info.height ?? 0 };
+  const step = full.width > 1280 ? 1280 : full.width > 960 && full.width < 1200 ? 960 : undefined;
+  let thumb = info.thumburl && clean(info.thumburl) !== original ? clean(info.thumburl) : undefined;
+  let { width, height } = thumb ? { width: info.thumbwidth ?? 0, height: info.thumbheight ?? 0 } : full;
+  if (!thumb && step && sized(original, step) !== original) {
+    thumb = sized(original, step);
+    height = Math.round((full.height * step) / full.width);
+    width = step;
+  }
   if (Math.max(width, height) < 500) return undefined;
   return {
     url: thumb ?? original,
@@ -522,7 +609,7 @@ function wikimediaPhoto(info: ImageInfo, lead: boolean): FoundPhoto | undefined 
     width,
     height,
     ...(meta("ImageDescription") && { caption: meta("ImageDescription")!.slice(0, 300) }),
-    ...((artist || licence) && { credit: [artist?.slice(0, 200), licence].filter(Boolean).join(" / ") }),
+    ...((artist || licence) && { credit: [artist.slice(0, 200), licence].filter(Boolean).join(" / ") }),
     ...(licence && { licence }),
     ...(taken && { date: taken }),
     page: info.descriptionurl,
@@ -530,11 +617,23 @@ function wikimediaPhoto(info: ImageInfo, lead: boolean): FoundPhoto | undefined 
   };
 }
 
-/** A Wikipedia article's pictures, or a Commons file's, through Wikimedia's API. */
+/** A Wikipedia article's pictures, a Commons file's, a category's or a search's, through Wikimedia's API. */
 async function wikimedia(url: URL): Promise<PhotoListing | undefined> {
   const name = /^\/wiki\/(.+)$/.exec(url.pathname)?.[1];
-  if (!name) return undefined;
-  const titleOf = decodeURIComponent(name).replace(/_/g, " ");
+  const titleOf = name && decodeURIComponent(name).replace(/_/g, " ");
+  const search = url.searchParams.get("search");
+  const many: Record<string, string> | undefined = search
+    ? { generator: "search", gsrsearch: search, gsrnamespace: "6", gsrlimit: "40" }
+    : /^(Category|Kategori):/i.test(titleOf ?? "") ? { generator: "categorymembers", gcmtitle: titleOf!, gcmtype: "file", gcmlimit: "100" } : undefined;
+  if (many) {
+    const data = await wikimediaApi(url.host, { ...many, ...imageInfo });
+    const photos = (data.query?.pages ?? []).map((page) => page.imageinfo?.[0] && wikimediaPhoto(page.imageinfo[0], false));
+    // Those that could be a cover first.
+    const found = photos.filter((photo): photo is FoundPhoto => !!photo);
+    const cover = (photo: FoundPhoto) => Number(photo.width >= 1200 && photo.width > photo.height * 1.2);
+    return { page: url.href, title: search ?? titleOf!, photos: found.sort((a, b) => cover(b) - cover(a)) };
+  }
+  if (!titleOf) return undefined;
   if (/^(File|Fil):/i.test(titleOf)) {
     const data = await wikimediaApi(url.host, { titles: titleOf, redirects: "1", ...imageInfo });
     const page = data.query?.pages?.[0];
@@ -569,7 +668,7 @@ export async function findPhotos(url: string): Promise<PhotoListing | { error: s
   } catch {
     return { error: "not an address" };
   }
-  const wiki = /(^|\.)(wikipedia|wikimedia)\.org$/.test(parsed.host)
+  const wiki = ofWikimedia(url)
     ? await wikimedia(parsed).catch((error: Error) => ({ error: error.message }))
     : undefined;
   const listing = wiki ?? (await webPage(url));

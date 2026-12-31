@@ -437,9 +437,11 @@ const roadRanks: Record<string, number> = {
 const pathTypes = new Set(["cycleway", "footway", "path", "pedestrian", "bridleway", "steps"]);
 
 /** What a way carries and whether it's built, from its tags; null for what isn't a line. */
-export function classifyWay(tags: OsmTags): WayClass | null {
+export function classifyWay(tags: OsmTags, wanted?: LineKind): WayClass | null {
   if (tags.area === "yes") return null;
-  for (const key of ["railway", "highway", "power"]) {
+  // A road on an old railway's bed is tagged as both: the road, when a road's wanted.
+  const road = wanted === "road" || wanted === "cycle";
+  for (const key of road ? ["highway", "railway", "power"] : ["railway", "highway", "power"]) {
     let value = tags[key];
     let lifecycle: Lifecycle = "built";
     if (value && lifecycles[value]) {
@@ -950,7 +952,7 @@ function wayCost(
     prefer,
   }: { name?: string; ref?: string; prefer: Lifecycle[] },
 ): number {
-  const way = classifyWay(tags);
+  const way = classifyWay(tags, kind);
   if (!way || !wayFits(kind, way)) return Infinity;
   let cost = 1;
   if (way.kind === "road") cost *= [4, 2, 1.25, 1][way.rank] * (kind === "cycle" ? 2 : 1);
@@ -1013,7 +1015,7 @@ export function routeAlong(
   ways.forEach((way, index) => {
     const cost = wayCost(way.tags, kind, { name, ref, prefer });
     if (!Number.isFinite(cost) || way.nodes.length !== way.points.length) return;
-    const lifecycle = classifyWay(way.tags)?.lifecycle;
+    const lifecycle = classifyWay(way.tags, kind)?.lifecycle;
     const isCurrent = lifecycle !== undefined && prefer.includes(lifecycle);
     for (let i = 0; i < way.nodes.length; i++) {
       at.set(way.nodes[i], way.points[i]);
@@ -1102,7 +1104,7 @@ export function routeAlong(
   const usedIds = new Set(used.map(({ way }) => way.id));
   const beside = ways.filter((way) => {
     if (usedIds.has(way.id)) return true;
-    const fits = classifyWay(way.tags);
+    const fits = classifyWay(way.tags, kind);
     return (
       wayFits(kind, fits) &&
       [...namesOf(way.tags).map(foldName), ...refsOf(way.tags)].some((key) => keys.has(key))

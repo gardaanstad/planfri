@@ -24,6 +24,7 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `find <words> [--place <county or city>]` | Planfri's projects that match, with ids. `--without-sections`, words or none: the streets and roads that show no cross-section yet |
 | `show <id> --out <file>` | One project as research JSON, every value with its page, written to a file to correct in place |
 | `read <url>… [--links] [--grep <word,word>]` | Pages' text, verbatim. `--links`: subpages, and the plan documents and case files it links to on any site. `--grep`: only paragraphs (and links) holding a word (`byggestart,åpn,ferdig,kostnad,vedtatt`), for long pages |
+| `nb <words> [--from <year>] [--to <year>] [--kind aviser\|bøker]` | The National Library's scans that hold the words (a name in `"quotes"`): newspapers, books, the Storting's papers, each with what it says and its page's address, which `read` opens |
 | `osm <name> [--near <place>]` | What OpenStreetMap has by a name, each with its `drawing` |
 | `layers <words>` | The developer's own map data: public map layers (ArcGIS) and Statens vegvesen's road projects (NVDB), each with its `drawing` |
 | `plan <url\|file> [--page N] [--crop x0,y0,x1,y1] --out <png>` | A plan drawing (PDF of any size, or image) with a grid in its pixels, to read spots off. `--find <words>`: the pages that hold them; `--text [--page N]`: a page's text (PDFs `read` can't open); `--pages --out <png>`: small pictures of a dozen pages |
@@ -75,7 +76,7 @@ steps: see [cross-sections.md](cross-sections.md) § Many.
 An archive (projects done long ago: "railways opened 1980–2010") is the
 same, in batches of at most 12 subagents at a time. Their timeline ends
 `completed` with `now`; the built line is in OpenStreetMap, so it usually
-draws sure.
+draws sure. See **Long ago**.
 
 ## One project
 
@@ -129,6 +130,22 @@ find right.
 `finish` removes the run's worktree and branch (stopping its dev server) so
 the thread can be settled; it keeps a main checkout or a worktree with
 changes or commits of its own. Run nothing after it.
+
+## Long ago
+
+For what was built before the web, `nb '"<name>" åpning' --from <the year it
+opened> --to <the same>` finds the papers of those days: the opening, what it
+cost, who built it, when work began (search those years too, and the
+Storting's papers: `nb '"<name>" stortinget'`). They date steps, events and
+budgets better than Wikipedia; prefer them where the two differ, and give the
+page's address as `source`. The text is read by machine: check a number or
+date that looks odd against another paper, never quote it (no `body`, no
+`description`), and never take its pictures. A paper from before the event
+says what was planned, not what happened.
+
+An event that says how it fared since (closed, rebuilt, doubled) belongs too.
+The established name today is the title, and what it was called goes in an
+event when it changed.
 
 ## The queue
 
@@ -222,6 +239,9 @@ gets none.
 1. `photos <url> --out <jpg>` for the developer's project page, its news
    about the project, the municipality's, and the Norwegian Wikipedia
    article (in one Bash call, joined by `;`). Read the sheets it prints.
+   Commons has more than the article shows: `photos` also takes a category
+   (`https://commons.wikimedia.org/wiki/Category:<name>`) and a search
+   (`"https://commons.wikimedia.org/w/index.php?search=<words>"`).
 2. Pick, copying `url`, `source` and `credit` from its list as they stand,
    and `date` when it gives one.
 3. `check` refuses a photo `photos` didn't find on its `source` today, one
@@ -432,6 +452,7 @@ previewed in `scripts/research-map.ts`, plan drawings put on the map in
 `app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Photos
 are found and measured in `scripts/research-photos.ts`, read by
 `readPhotos` in `raw-input.ts` and uploaded to `app/api/agent/uploads`.
+The National Library's scans are searched and read in `scripts/research-nb.ts`.
 Logos are found and drawn in `scripts/research-logos.ts` and set through
 `app/api/agent/logos` (`app/lib/server/developer-logos.ts`).
 Cross-sections are read and written in `app/lib/research-sections.ts`,

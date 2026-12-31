@@ -5,6 +5,7 @@
  *   bun scripts/research.ts find <words> [--place <county or city>] [--without-sections] [--local]
  *   bun scripts/research.ts show <id|address> [--out <file>] [--md] [--local]
  *   bun scripts/research.ts read <url>... [--links] [--grep <word,word>] [--max <chars>]
+ *   bun scripts/research.ts nb <words> [--from <year>] [--to <year>] [--kind aviser|bøker|tidsskrift]
  *   bun scripts/research.ts osm <words> [--near <place>] [--local]
  *   bun scripts/research.ts layers <words> | layers --fields <layer url>
  *   bun scripts/research.ts plan <url|file> [--page N] [--crop x0,y0,x1,y1] [--out <png>] | --find <words> | --text [--page N] | --pages --out <png> [--from N]
@@ -156,12 +157,14 @@ import {
   searchLayers,
   searchOsm,
 } from "./research-map";
+import { isScan, readScan, searchScans } from "./research-nb";
 import { findLogos, type LogoPick, logoSheet, logoTile, recordedLogos, uploadableLogo } from "./research-logos";
 import {
   address,
   contactSheet,
   fetchPicture,
   findPhotos,
+  smaller,
   foundOn,
   recordedListing,
   unfree,
@@ -421,6 +424,10 @@ async function read(url: string): Promise<Page | { url: string; error: string }>
       const page = await wikipedia(parsed);
       if (page) return page;
     }
+    if (isScan(parsed)) {
+      const scan = await readScan(parsed);
+      return "error" in scan ? { url, error: scan.error } : { url, ...scan, links: [], documents: [] };
+    }
     const response = await fetch(parsed, {
       headers: { "user-agent": agent, "accept-language": "nb,no;q=0.9,en;q=0.5" },
       signal: AbortSignal.timeout(20_000),
@@ -524,6 +531,20 @@ async function readCommand(args: string[]) {
     const links = picked(page.links.filter((line) => !page.documents.includes(line)));
     if (links.length) console.log(`\nLinks:\n${links.join("\n")}`);
   }
+}
+
+/** Searches the National Library's scans (scripts/research-nb.ts). */
+async function nbCommand(args: string[]) {
+  const [from, to, kind] = [option(args, "--from"), option(args, "--to"), option(args, "--kind")];
+  const words = args.filter((arg) => !arg.startsWith("--")).join(" ");
+  if (!words) {
+    console.error('Usage: bun scripts/research.ts nb <words, a name in "quotes"> [--from <year or date>] [--to <year or date>] [--kind aviser|bøker|tidsskrift]');
+    process.exit(1);
+  }
+  const { total, scans } = await searchScans(words, { from, to, kind });
+  console.log(`${total} scans hold it${scans.length ? `; ${scans.length} of the best that anyone may open (read <address> for the whole page)` : ", none of the best that anyone may open: narrow the years, or put the name in quotes"}`);
+  for (const scan of scans)
+    console.log(`\n== ${scan.title}${scan.date ? ` · ${scan.date}` : ""}\n${scan.url}\n${scan.passages.map((passage) => `> ${passage}`).join("\n")}`);
 }
 
 const keyOrder = [
@@ -1501,9 +1522,11 @@ async function photosCommand(args: string[]) {
   );
   const sheet: { bytes: Uint8Array; label: string }[] = [];
   for (const [i, photo] of photos.entries()) {
-    // Measured as fetched: what a page or Wikimedia says of a size may not hold.
-    const picture = await fetchPicture(photo.url, photo.page);
-    const { width, height } = "error" in picture ? photo : picture;
+    // Measured as fetched: what a page says of a size may not hold. Of
+    // Wikimedia's, only a small one is, and `check` measures those picked.
+    const small = smaller(photo);
+    const picture = await fetchPicture(small, photo.page);
+    const { width, height } = "error" in picture || small !== photo.url ? photo : picture;
     const notFree =
       unfree(photo.url) ?? (photo.licence !== undefined && unfreeLicence(photo.licence) ? "its licence isn't free" : undefined);
     const lines = [
@@ -2053,6 +2076,7 @@ if (command === "read") await readCommand(rest);
 else if (command === "check") await checkCommand(rest);
 else if (command === "suggest") await suggestCommand(rest);
 else if (command === "find" || command === "show") await lookupCommand(command, rest);
+else if (command === "nb") await nbCommand(rest);
 else if (command === "osm") await osmCommand(rest);
 else if (command === "layers") await layersCommand(rest);
 else if (command === "plan") await planCommand(rest);
@@ -2069,7 +2093,7 @@ else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | nb <words> [--from <year>] [--to <year>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

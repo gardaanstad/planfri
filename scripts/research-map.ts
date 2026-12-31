@@ -626,7 +626,7 @@ async function waysNamed(
   const statements = variants.flatMap((value) => nameTagKeys.map((key) => `way["${key}"="${quote(value)}"]${scope};`));
   const elements = await overpass(`[out:json][timeout:120];${head}(${statements.join("")});out body geom;`);
   const ways = waysIn(elements).filter((way) => {
-    const fits = classifyWay(way.tags);
+    const fits = classifyWay(way.tags, kind);
     return wayFits(kind, fits) && wayHasStatus(fits, status);
   });
   if (!ways.length)
