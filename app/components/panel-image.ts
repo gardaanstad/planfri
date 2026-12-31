@@ -4,9 +4,10 @@
  * the list doesn't load until it shows photos.
  */
 import { getImageProps } from "next/image";
-import { defaultMaxWidth } from "./panel-resizer";
+import { panelSizing } from "./use-sidebar-mode";
 
-export const panelImageSizes = `(max-width: 768px) 100vw, ${defaultMaxWidth}px`;
+/** For the widest the panel is before anyone resizes it. */
+export const panelImageSizes = `(max-width: 768px) 100vw, ${panelSizing.widest}px`;
 
 const preloaded = new Set<string>();
 /**

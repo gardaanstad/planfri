@@ -5,7 +5,7 @@ import { drawnOf, hiddenDot, hiddenShape, type ShapeState, Tier } from "../../ap
 import { sizeAt } from "../../app/components/gl-map/sizes";
 import { ringOf } from "../../app/components/map-groups";
 import { isAlongExisting, lineOf } from "../../app/components/native-shapes";
-import { type Ink, projectDraws, rgbaOf } from "../../app/components/project-paint";
+import { type Ink, rgbaOf, strokesOf } from "../../app/components/project-paint";
 import { phased } from "../fixtures";
 
 const ink: Ink = {
@@ -33,7 +33,7 @@ const line = (id: string, category: Category, status: Status, year: number): Pro
   ...phased({ status, year: `${year}`, phaseDates: { construction: `${Math.min(year - 2, now - 1)}` }, skippedPhases: ["proposed", "planned"] }),
 });
 const drawsOf = (project: ListProject, shape: Partial<ShapeState> = {}) =>
-  projectDraws([{ drawn: drawnOf(project), shape: { ...hiddenShape, tier: Tier.Base, ...shape }, dot: hiddenDot, appear: 1 }], false, ink).strokes;
+  strokesOf({ drawn: drawnOf(project), shape: { ...hiddenShape, tier: Tier.Base, ...shape }, dot: hiddenDot, appear: 1 }, ink);
 const layersOf = (project: ListProject, shape: Partial<ShapeState> = {}) => drawsOf(project, shape).map(({ layer }) => layer);
 
 test("a finished road is the map's own, and all that's the project's is its outline, hollow", () => {

@@ -16,8 +16,8 @@ import type { Size } from "./gl-map/sizes";
 import { areaWeight, brighter, districtBand, type DotState, type Drawn, innerWidthOf, type ShapeState, Tier } from "./map-projects";
 import { isAlongExisting, type LineOf, lineOf, nativeLine, newLine, outlineOf } from "./native-shapes";
 
-/** What a layer draws of a project: the MapLibre layer's id, the project's, and its stroke or fill, or its dot. */
-type Draw<What> = { layer: string; id: string; draw: What };
+/** What a layer draws of a project: the MapLibre layer's id, its place among them, lowest first, and its stroke or fill, or its dot. */
+export type Draw<What> = { layer: string; at: number; draw: What };
 type Stroke = Omit<ProjectStroke, "key">;
 
 /** The map's own colours, for what a project's of: the ground names and signs stand on, a road's core, the ink of what runs on rails; and the keyboard's ring. */
@@ -53,29 +53,31 @@ export function rgbaOf(css: string): Rgba {
   return rgba;
 }
 
-/**
- * Every layer's strokes and fills for the projects, lowest first, and their
- * dots over them, as MapLibre draws them: layer by layer, each layer's
- * projects in the order given (stacked by status).
- */
-export function projectDraws(entries: readonly PaintEntry[], selecting: boolean, ink: Ink) {
-  const strokes: Draw<Stroke>[] = [];
-  const dots: Draw<ProjectDot>[] = [];
-  const shapes = entries.filter((entry) => entry.drawn.kind && entry.shape.tier !== Tier.Hidden);
-  for (const { id: layer, holds, look } of shapeLayers)
-    for (const entry of shapes) {
-      if (!holds(entry)) continue;
-      const { drawn, shape } = entry;
-      const draw: Stroke = { fill: false, join: "round", cap: "round", width: 0, ...look(entry, fadeOf(drawn, shape.selected, selecting), ink) };
-      if (draw.opacity > 0) strokes.push({ layer, id: drawn.project.id, draw });
-    }
-  for (const [layer, tier] of [["p-dot", Tier.Base], ["p-dot-up", Tier.Top]] as const)
-    for (const entry of entries) if (entry.dot.tier === tier) dots.push({ layer, id: entry.drawn.project.id, draw: dotOf(entry, selecting, ink) });
-  return { strokes, dots };
+/** The strokes and fills a project's shape is drawn with as it stands, lowest first, each by the layer it's in. */
+export function strokesOf(entry: PaintEntry, ink: Ink): Draw<Stroke>[] {
+  const { drawn, shape } = entry;
+  if (!drawn.kind || shape.tier === Tier.Hidden) return [];
+  return layersOf(entry)
+    .filter(({ holds }) => holds(entry))
+    .map(({ id: layer, look, clear }) => {
+      const { opacity, ...rest } = look(entry, ink);
+      return {
+        layer,
+        at: layerAt.get(layer)!,
+        draw: { fill: false, join: "round", cap: "round", width: 0, ...rest, ...strengthOf(drawn, shape.selected, opacity), ...(clear && { clear }) },
+      };
+    });
 }
 
-/** Open, at full strength; else stepped back for another open one, or by its own. */
-const fadeOf = (drawn: Drawn, selected: boolean, selecting: boolean) => (selected ? 1 : selecting ? 0.4 : drawn.fade);
+/** How strong a stroke or dot is: open, at its own strength; else faded by its project's own, and stepped back while another's open. */
+const strengthOf = (drawn: Drawn, selected: boolean, opacity: number) => (selected ? { opacity } : { opacity: opacity * drawn.fade, aside: opacity * 0.4 });
+
+/** Layer by layer, lowest first, each layer's in the order given: as they're drawn. */
+export function layered<What>(draws: Iterable<readonly Draw<What>[]>): Draw<What>[] {
+  const layers: Draw<What>[][] = [];
+  for (const own of draws) for (const draw of own) (layers[draw.at] ??= []).push(draw);
+  return layers.flat();
+}
 
 const colorOf = ({ drawn }: PaintEntry, lit: boolean) => {
   const css = statuses[drawn.project.status].color;
@@ -99,20 +101,22 @@ function kindOf(drawn: Drawn) {
 type Layer = {
   id: string;
   holds: (entry: PaintEntry) => boolean;
-  /** `fade`: how far the project is stepped back. Joins and caps are round unless it says. */
-  look: (entry: PaintEntry, fade: number, ink: Ink) => Pick<Stroke, "color" | "opacity"> & Partial<Stroke>;
+  /** At its full strength. Joins and caps are round unless it says. */
+  look: (entry: PaintEntry, ink: Ink) => Pick<Stroke, "color" | "opacity"> & Partial<Stroke>;
+  /** The map's names keep clear of it. */
+  clear?: boolean;
 };
 
 /** Districts, under every other project: a soft band inside its edge, as the map draws a border. */
 const districtLayers: Layer[] = [
   {
     id: "p-district-band",
-    holds: ({ drawn }) => drawn.kind === "district",
-    look: (entry, fade) => {
+    holds: () => true,
+    look: (entry) => {
       const { emphasized, hovered } = entry.shape;
       return {
         color: colorOf(entry, false),
-        opacity: fade * districtBand(emphasized || hovered).opacity,
+        opacity: districtBand(emphasized || hovered).opacity,
         join: "miter",
         cap: "butt",
         band: { cap: districtBand(emphasized).weight / 2, inner: innerWidthOf(entry.drawn.world) },
@@ -121,8 +125,8 @@ const districtLayers: Layer[] = [
   },
   {
     id: "p-district-edge",
-    holds: ({ drawn }) => drawn.kind === "district",
-    look: (entry, opacity, ink) => ({ color: entry.shape.focused ? ink.accent : colorOf(entry, false), width: entry.shape.focused ? focusRing : entry.shape.emphasized ? areaWeight(true) : 0.8, opacity: (entry.shape.focused || entry.shape.emphasized ? 1 : 0.6) * opacity }),
+    holds: () => true,
+    look: (entry, ink) => ({ color: entry.shape.focused ? ink.accent : colorOf(entry, false), width: entry.shape.focused ? focusRing : entry.shape.emphasized ? areaWeight(true) : 0.8, opacity: entry.shape.focused || entry.shape.emphasized ? 1 : 0.6 }),
   },
 ];
 
@@ -138,13 +142,15 @@ const tint: Record<Status, number> = { proposed: 0.2, planned: 0.36, constructio
 const focusRing = 5;
 const wider = (width: TransitLadder, by: number): TransitLadder => width.map(([zoom, at]) => [zoom, at + by]);
 
-/** A tier's layers, for the proposals in it, those decided on, or both. */
-function tierLayers(prefix: string, tier: Tier, { proposals, decided, emphasized, lit }: { proposals: boolean; decided: boolean; emphasized: boolean; lit: boolean | "state" }): Layer[] {
+/** A tier's layers. */
+function tierLayers(prefix: string, { emphasized, lit }: { emphasized: boolean; lit: boolean | "state" }): Layer[] {
   const statusOf = ({ drawn }: PaintEntry) => drawn.project.status;
   const layer = (name: string, kind: "area" | "line", only: (entry: PaintEntry) => boolean, look: Layer["look"]): Layer => ({
     id: `${prefix}-${name}`,
-    holds: (entry) => entry.shape.tier === tier && entry.drawn.kind === kind && (statusOf(entry) === "proposed" ? proposals : decided) && only(entry),
+    holds: (entry) => entry.drawn.kind === kind && only(entry),
     look,
+    // Of a status's line, solid; a proposal's light dashes let them through.
+    clear: (name === "outline" || name === "line") && !prefix.startsWith("p-proposed"),
   });
   const color = (entry: PaintEntry, ink: Ink) => (entry.shape.focused ? ink.accent : colorOf(entry, lit === "state" ? entry.shape.lit : lit));
   const of = ({ drawn }: PaintEntry) => kindOf(drawn).line;
@@ -156,42 +162,48 @@ function tierLayers(prefix: string, tier: Tier, { proposals, decided, emphasized
   const isNew = ({ drawn }: PaintEntry) => drawn.project.status !== "completed" || drawn.toCome;
   return [
     // An area is tinted, as the map tints what it's of, with a hairline to its shape as its buildings have; firmer as it's open or under the pointer.
-    layer("fill", "area", () => true, (entry, fade) => ({ fill: true, color: colorOf(entry, false), opacity: Math.min(0.7, tint[statusOf(entry)] + (emphasized || entry.shape.hovered || entry.shape.focused ? 0.16 : 0)) * fade })),
-    layer("edge", "area", () => true, (entry, fade, ink) => {
+    layer("fill", "area", () => true, (entry) => ({ fill: true, color: colorOf(entry, false), opacity: Math.min(0.7, tint[statusOf(entry)] + (emphasized || entry.shape.hovered || entry.shape.focused ? 0.16 : 0)) })),
+    layer("edge", "area", () => true, (entry, ink) => {
       const firm = emphasized || entry.shape.focused;
-      return { color: color(entry, ink), opacity: (firm ? 1 : 0.6) * fade, width: entry.shape.focused ? focusRing : firm ? outlineOf(statusOf(entry), true) : 0.8, ...(isProposal(entry) && !firm && { dashes: broken, cap: "butt" as const }) };
+      return { color: color(entry, ink), opacity: firm ? 1 : 0.6, width: entry.shape.focused ? focusRing : firm ? outlineOf(statusOf(entry), true) : 0.8, ...(isProposal(entry) && !firm && { dashes: broken, cap: "butt" as const }) };
     }),
     // Under an outline, the ground a railway to be lies on, and a road's own: pale, with what the map has there showing through, and gone where streets are drawn lane by lane.
-    layer("ground", "line", (entry) => isOutlined(entry) && isNew(entry), (entry, fade, ink) => ({
+    layer("ground", "line", (entry) => isOutlined(entry) && isNew(entry), (entry, ink) => ({
       color: of(entry).is === "road" ? ink.road : ink.ground,
-      opacity: (statusOf(entry) === "planned" ? 0.55 : 0.85) * fade,
+      opacity: statusOf(entry) === "planned" ? 0.55 : 0.85,
       width: native(entry).inside,
       cap: "butt",
       until: of(entry).is === "road" ? [15.2, 16] : undefined,
     })),
     // Open or under the pointer, it fills with its status.
-    layer("lit", "line", (entry) => (emphasized || entry.shape.focused) && isOutlined(entry), (entry, fade) => ({ color: colorOf(entry, false), opacity: 0.32 * fade, width: native(entry).inside, cap: "butt" })),
-    layer("track", "line", (entry) => of(entry).is === "rail" && isOutlined(entry) && isNew(entry), (entry, opacity, ink) => {
+    layer("lit", "line", (entry) => (emphasized || entry.shape.focused) && isOutlined(entry), (entry) => ({ color: colorOf(entry, false), opacity: 0.32, width: native(entry).inside, cap: "butt" })),
+    layer("track", "line", (entry) => of(entry).is === "rail" && isOutlined(entry) && isNew(entry), (entry, ink) => {
       const line = of(entry);
-      return { color: line.is === "rail" && line.mode !== "ferry" && line.mode !== "cable" ? ink.rail[line.mode] : ink.rail.rail, opacity, width: native(entry).core, dashes: track[statusOf(entry)], cap: "butt", since: statusOf(entry) === "planned" ? trackSince : undefined };
+      return { color: line.is === "rail" && line.mode !== "ferry" && line.mode !== "cable" ? ink.rail[line.mode] : ink.rail.rail, opacity: 1, width: native(entry).core, dashes: track[statusOf(entry)], cap: "butt", since: statusOf(entry) === "planned" ? trackSince : undefined };
     }),
-    layer("outline", "line", isOutlined, (entry, opacity, ink) => ({ color: color(entry, ink), opacity, width: entry.shape.focused ? wider(native(entry).outside, 2) : native(entry).outside, inner: native(entry).inside, join: "miter", cap: "butt" })),
+    layer("outline", "line", isOutlined, (entry, ink) => ({ color: color(entry, ink), opacity: 1, width: entry.shape.focused ? wider(native(entry).outside, 2) : native(entry).outside, inner: native(entry).inside, join: "miter", cap: "butt" })),
     // What's new is the road or the line itself, in its colour on the map's ground.
-    layer("casing", "line", (entry) => !isOutlined(entry) && !isProposal(entry), (entry, fade, ink) => ({ color: ink.ground, opacity: 0.85 * fade, width: wider(newLine(of(entry), emphasized), 2) })),
-    layer("line", "line", (entry) => !isOutlined(entry), (entry, opacity, ink) => ({ color: color(entry, ink), opacity, width: entry.shape.focused ? focusRing : width(entry), ...(isProposal(entry) && !entry.shape.focused && { dashes: broken, cap: "butt" as const }) })),
+    layer("casing", "line", (entry) => !isOutlined(entry) && !isProposal(entry), (entry, ink) => ({ color: ink.ground, opacity: 0.85, width: wider(newLine(of(entry), emphasized), 2) })),
+    layer("line", "line", (entry) => !isOutlined(entry), (entry, ink) => ({ color: color(entry, ink), opacity: 1, width: entry.shape.focused ? focusRing : width(entry), ...(isProposal(entry) && !entry.shape.focused && { dashes: broken, cap: "butt" as const }) })),
   ];
 }
 
-/** Lowest first. */
-const shapeLayers: Layer[] = [
-  ...districtLayers,
-  // Proposals beneath everything decided on, a hovered one just over them.
-  ...tierLayers("p-proposed", Tier.Base, { proposals: true, decided: false, emphasized: false, lit: false }),
-  ...tierLayers("p-proposed-up", Tier.Raised, { proposals: true, decided: false, emphasized: true, lit: true }),
-  ...tierLayers("p-decided", Tier.Base, { proposals: false, decided: true, emphasized: false, lit: false }),
-  // Open or hovered, over all the rest; hovered, an alignment brightens.
-  ...tierLayers("p-up", Tier.Top, { proposals: true, decided: true, emphasized: true, lit: "state" }),
-];
+// Proposals beneath everything decided on, a hovered one just over them;
+// open or hovered, over all the rest, and hovered, an alignment brightens.
+const proposedLayers = tierLayers("p-proposed", { emphasized: false, lit: false });
+const proposedUpLayers = tierLayers("p-proposed-up", { emphasized: true, lit: true });
+const decidedLayers = tierLayers("p-decided", { emphasized: false, lit: false });
+const upLayers = tierLayers("p-up", { emphasized: true, lit: "state" });
+/** Each layer's place, lowest first. */
+const layerAt = new Map([districtLayers, proposedLayers, proposedUpLayers, decidedLayers, upLayers].flat().map(({ id }, at) => [id, at]));
+
+/** The layers a project's shape is drawn in. */
+function layersOf({ drawn, shape }: PaintEntry) {
+  if (drawn.kind === "district") return districtLayers;
+  if (shape.tier === Tier.Top) return upLayers;
+  if (drawn.project.status !== "proposed") return decidedLayers;
+  return shape.tier === Tier.Raised ? proposedUpLayers : proposedLayers;
+}
 
 /** A dot is a disc of its status's colour on a thin rim of the map's ground, larger the more there is to see: its radius, and the rim's width outside it. */
 export const disc: Record<Status, { radius: number; rim: number }> = {
@@ -202,18 +214,25 @@ export const disc: Record<Status, { radius: number; rim: number }> = {
 };
 const grownBy = 2;
 
-function dotOf(entry: PaintEntry, selecting: boolean, ink: Ink): ProjectDot {
+/** A project's dot as it stands, while it shows. */
+export function dotOf(entry: PaintEntry, ink: Ink): Draw<ProjectDot>[] {
   const { drawn, dot, appear } = entry;
+  if (dot.tier === Tier.Hidden) return [];
   const { radius, rim } = disc[drawn.project.status];
-  const opacity = fadeOf(drawn, dot.selected, selecting) * appear;
-  return {
-    x: drawn.anchor[0],
-    y: drawn.anchor[1],
-    color: colorOf(entry, dot.lit),
-    opacity,
-    radius: radius + (dot.grown || dot.lit ? grownBy : 0),
-    strokeColor: dot.focused ? ink.accent : ink.ground,
-    strokeOpacity: opacity,
-    strokeWidth: dot.focused ? 3.5 : rim + (dot.grown ? 0.6 : 0),
-  };
+  const up = dot.tier === Tier.Top;
+  return [
+    {
+      layer: up ? "p-dot-up" : "p-dot",
+      at: up ? 1 : 0,
+      draw: {
+        x: drawn.anchor[0],
+        y: drawn.anchor[1],
+        color: colorOf(entry, dot.lit),
+        ...strengthOf(drawn, dot.selected, appear),
+        radius: radius + (dot.grown || dot.lit ? grownBy : 0),
+        strokeColor: dot.focused ? ink.accent : ink.ground,
+        strokeWidth: dot.focused ? 3.5 : rim + (dot.grown ? 0.6 : 0),
+      },
+    },
+  ];
 }

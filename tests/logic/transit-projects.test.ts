@@ -12,14 +12,19 @@ import { unpackFeatures } from "../../app/lib/transit-pack";
 
 /** The network as it's served, and what the page makes of it. */
 const served = <T>(file: TransitFile) => JSON.parse(readFileSync(join(import.meta.dir, "../../public", transitFiles[file]), "utf8")) as T;
-const corridors = unpackFeatures(served<Parameters<typeof unpackFeatures>[0]>("edges")).features.map(({ id, properties: p, geometry }) => ({
-  id: Number(id),
-  mode: p.m as "rail",
-  shift: Number(p.o) || 0,
-  section: typeof p.h === "number" ? p.h : null,
-  strands: Array.from({ length: Number(p.n) || 1 }, (_, i) => ({ at: 0, lines: String(p[`l${i}`] ?? "").split("|").filter(Boolean) })),
-  points: (geometry.coordinates as [number, number][]).flatMap(([lng, lat]) => worldPoint(lat, lng)),
-}));
+const corridors = unpackFeatures(served<Parameters<typeof unpackFeatures>[0]>("edges")).features.map(({ id, properties: p, geometry }) => {
+  const points = (geometry.coordinates as [number, number][]).flatMap(([lng, lat]) => worldPoint(lat, lng));
+  const [xs, ys] = [points.filter((_, i) => i % 2 === 0), points.filter((_, i) => i % 2)];
+  return {
+    id: Number(id),
+    mode: p.m as "rail",
+    shift: Number(p.o) || 0,
+    section: typeof p.h === "number" ? p.h : null,
+    strands: Array.from({ length: Number(p.n) || 1 }, (_, i) => ({ at: 0, lines: String(p[`l${i}`] ?? "").split("|").filter(Boolean) })),
+    points,
+    box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+  };
+});
 const network = snapCorridors(corridors);
 const finder = trackFinder(network);
 const railways = served<[string, number, number, number][]>("railways");
@@ -28,7 +33,6 @@ const project = (id: string, geometry: Point[], fields: Partial<ListProject> = {
   ({ id, title: id, categories: ["Samferdsel", "Jernbane"], status: "completed", year: "2022", geometry, geometryType: "line", center: geometry[0], timeline: [], updates: [], ...fields }) as unknown as ListProject;
 const tracksOf = (...projects: ListProject[]) =>
   projectTracks(
-    network,
     corridors,
     railways,
     projects.flatMap((each) => {

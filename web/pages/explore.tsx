@@ -10,10 +10,14 @@ import { UnreadProvider } from "../../app/components/unread-provider";
 import ExplorerShell from "../../app/components/explorer-shell";
 import UsernamePrompt from "../../app/components/username-prompt";
 import { DayContext } from "../../app/components/relative-time";
-import NotFound from "./not-found";
+import dynamic from "next/dynamic";
 import { decodeList, type WireList } from "../../app/lib/project-wire";
 import type { CommunityData } from "../../app/lib/community";
 import type { ListProject } from "../../app/lib/data";
+import type { ProjectsToCome } from "../../app/lib/projects-to-come";
+
+// Few pages aren't there.
+const NotFound = dynamic(() => import("./not-found"));
 
 export type ExploreProps = {
   /** The community read but the projects, */
@@ -24,6 +28,11 @@ export type ExploreProps = {
    */
   projects: WireList;
   list: string;
+  /**
+   * Given where `projects` are only those the page opens on, sent with it
+   * (lib/server/first-projects.ts): what's said of them all until they come.
+   */
+  toCome?: ProjectsToCome;
   /** The community read's tag, for the client's first poll. */
   communityTag?: string;
   userId?: string;
@@ -56,6 +65,7 @@ export default function ExplorePage(props: ExploreProps) {
     <CommunityProvider
       initialData={{ ...props.community, projects: decodeList(props.projects) }}
       initialList={props.list}
+      initialToCome={props.toCome}
       initialTag={props.communityTag}
       initialUserId={props.userId}
       initialComments={props.comments}

@@ -12,18 +12,18 @@ import { type Status, statuses } from "../lib/data";
 import type { ListProject, Point } from "../lib/data";
 import { isUncertain, isYetToCome } from "../lib/time-travel";
 import type { TransitTone } from "../lib/transit-look";
-import type { TransitHistory, TransitMode } from "../lib/transit";
 import { loadSections } from "../lib/transit-sections";
 import type { GlMap } from "./gl-map/gl-map";
 import { restFrom } from "./gl-map/transit/look";
-import type { TransitHeard } from "./gl-map/transit/layer";
-import { constructionFeature, type Corridor, lineUnder, type NamesShown, namesShown, type StationPoint, stationUnder, type Stretch, transitConstruction, transitCorridors, transitHistory, transitSpeeds, transitStations } from "./gl-transit";
+import type { ProjectTitle, TransitHeard } from "./gl-map/transit/layer";
+import { constructionFeature, lineUnder, type NamesShown, namesShown, stationUnder, transitNetwork, transitSpeeds } from "./gl-transit";
 import type { TransitLayer } from "./map-api";
 import { drawnOf } from "./map-projects";
 import { statusInk } from "./native-shapes";
 import { pointOf } from "./map-view";
 import { moveClear, type TransitPointer, transitPointer } from "./transit-pointer";
 import type { showVehicles } from "./transit-vehicles";
+import type { PageNetwork, PageStretch } from "./transit-worker";
 import { useLazyPart } from "./lazy-part";
 import { vehiclesPart } from "./map-parts";
 
@@ -48,30 +48,8 @@ type Props = {
   openId: string | null;
 };
 
-/** What the pointer finds things in; `then`: the network by when it opened. */
-type Network = { corridors: Corridor[]; stations: StationPoint[]; names: StationPoint[]; building: Stretch[]; then: Then[] };
-/** A stretch of the network by when it opened, there from then until it closed. */
-type Then = { mode: TransitMode; points: number[]; box: readonly number[]; name: string | null; opened: number; closed: number | null };
-
 /** At rest the network is read as the map comes this near, just before it shows (look.ts's `restFrom`). */
 const nearFrom = restFrom - 0.5;
-
-function stretchesThen(corridors: Corridor[], { lines, opened, others }: TransitHistory): Then[] {
-  const byId = new Map(corridors.map((corridor) => [corridor.id, corridor]));
-  const boxed = (points: number[]) => {
-    const [xs, ys] = [points.filter((_, i) => i % 2 === 0), points.filter((_, i) => i % 2)];
-    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  };
-  return [
-    ...opened.flatMap(([id, from, to, year, line]): Then[] => {
-      const corridor = byId.get(id);
-      if (!corridor) return [];
-      const points = corridor.points.slice(from * 2, to * 2 + 2);
-      return [{ mode: corridor.mode, points, box: boxed(points), name: lines[line], opened: year, closed: null }];
-    }),
-    ...others.map(([opened, closed, points, name, , mode]) => ({ mode, points, box: boxed(points), name, opened, closed: closed || null })),
-  ];
-}
 
 const noLines: string[] = [];
 const listOf = (key: string) => (key ? key.split(",") : null);
@@ -107,30 +85,40 @@ function nameOf(title: string) {
   return short.slice(0, 34).replace(/\s+\S*$/, "").replace(/(\s+(i|og|for|til|av|på|fra|med|ved|den|det|–|-|\d+\.))+$/i, "");
 }
 /** The projects' names on the map, by their statuses' ink. */
-function titlesOf(shown: readonly ListProject[], openId: string | null, tone: TransitTone) {
+function titlesOf(shown: readonly ListProject[], tone: TransitTone) {
   const names = shown
-    .filter((project) => !project.programme && !isUncertain(project) && (!openId || project.id === openId))
-    .map((project, index): StationPoint & { project: string } => {
-      const { anchor, box, kind } = drawnOf(project);
-      const { from, first } = titled[project.status];
-      const length = box && kind === "line" ? Math.max(box[2] - box[0], box[3] - box[1]) : 0;
+    .filter((project) => !project.programme && !isUncertain(project))
+    .map((project, index): ProjectTitle => {
+      const { from, name, at } = titleOf(project);
       return {
         id: firstTitle + index,
         stop: "",
-        name: nameOf(project.title),
+        name,
         mode: "rail",
         rank: 2,
-        from: length ? Math.max(8, Math.min(from, Math.ceil(Math.log2(120 / length) * 2) / 2)) : from,
+        from,
         strands: 1,
         shift: 0,
         bearing: 0,
-        x: anchor[0],
-        y: anchor[1],
-        title: { ink: statusInk[tone][project.status], room: 13, first },
+        x: at[0],
+        y: at[1],
+        title: { ink: statusInk[tone][project.status], room: 13, first: titled[project.status].first },
         project: project.id,
       };
     });
   return names.length ? { of: `${names.length} ${tone} ${hashOf(names.map(({ project, title }) => `${project}${title!.ink}`).join())}`, names } : null;
+}
+/** What of a name is the project's own: from when it shows, how it's written, and where. */
+const own = new WeakMap<ListProject, { from: number; name: string; at: readonly [number, number] }>();
+function titleOf(project: ListProject) {
+  let title = own.get(project);
+  if (!title) {
+    const { anchor, box, kind } = drawnOf(project);
+    const { from } = titled[project.status];
+    const length = box && kind === "line" ? Math.max(box[2] - box[0], box[3] - box[1]) : 0;
+    own.set(project, (title = { from: length ? Math.max(8, Math.min(from, Math.ceil(Math.log2(120 / length) * 2) / 2)) : from, name: nameOf(project.title), at: anchor }));
+  }
+  return title;
 }
 const hashOf = (text: string) => {
   let hash = 0;
@@ -163,8 +151,8 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
   // What only the pointer needs: read once the network's drawn, and the
   // speed view's stretches as that's first shown.
   const [drawn, setDrawn] = useState(false);
-  const [network, setNetwork] = useState<Network | null>(null);
-  const speeds = useRef<Stretch[] | null>(null);
+  const [network, setNetwork] = useState<PageNetwork | null>(null);
+  const speeds = useRef<PageStretch[] | null>(null);
   const names = useRef<NamesShown>(new Map());
   // The station under the pointer, and where a station or stretch was just
   // picked, to keep clear of what shows it.
@@ -179,11 +167,11 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
   const { projects } = transit;
   useEffect(() => {
     onAbsorb(new Set(drawn && tracks ? projects?.filter((project) => project.status === "completed" && tracks.pieces(project.id) && (project.id !== openId || tracks.isWhole(openId))).map(({ id }) => id) : []));
-    return () => onAbsorb(new Set());
   }, [drawn, tracks, projects, openId, onAbsorb]);
+  useEffect(() => () => onAbsorb(new Set()), [onAbsorb]);
   const outlined = useMemo(() => madeOf(tracks, shown), [tracks, shown]);
   const nameOnly = opened ?? openId;
-  const titles = useMemo(() => (near ? titlesOf(shown, nameOnly, tone) : null), [near, shown, nameOnly, tone]);
+  const titles = useMemo(() => (near ? titlesOf(shown, tone) : null), [near, shown, tone]);
   const picked = useRef<Point | null>(null);
   // The live vehicles, and the line of the one open.
   const vehicles = useRef<ReturnType<typeof showVehicles> | null>(null);
@@ -217,8 +205,9 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
       building: statuses.construction.color,
       track: marked === opened ? null : trackOf(tracks, marked),
       opened: trackOf(tracks, opened),
-      made: outlined && { ...outlined, aside: nameOnly !== null },
+      made: outlined,
       titles,
+      open: nameOnly,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by what's in it
     [tone, view, near, year, hiddenKey, quiet, highlight, codes, pickedKey, hovered, tracks, marked, opened, outlined, titles, nameOnly],
@@ -248,11 +237,13 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
   useEffect(() => {
     if (!drawn) return;
     let gone = false;
-    void Promise.all([transitCorridors(), transitStations(), transitConstruction(), transitHistory().catch(() => null)]).then(([corridors, { stations, names }, building, history]) => {
-      if (gone) return;
-      if (history) for (const station of stations) station.opened = history.stations[station.id];
-      setNetwork({ corridors, stations, names, building, then: history ? stretchesThen(corridors, history) : [] });
-    });
+    transitNetwork().then(
+      (read) => {
+        if (!gone) setNetwork(read);
+      },
+      // Its worker's code didn't come (a deploy since the page was read): it's drawn, and doesn't answer.
+      (error) => console.error("The transit network", error),
+    );
     return () => {
       gone = true;
     };
@@ -268,7 +259,7 @@ function Network({ map, pointerRef, transit, tone, quiet, shown, onNetwork, onAb
   const { lines, vehicles: vehiclesOn, selectedId, vehicle: openVehicle } = transit;
   const vehiclesCode = useLazyPart(vehiclesPart, vehiclesOn);
   useEffect(() => {
-    if (view === "speeds") void transitSpeeds().then((read) => (speeds.current = read));
+    if (view === "speeds") transitSpeeds().then((read) => (speeds.current = read), () => {});
   }, [view]);
   useEffect(() => {
     if (!vehiclesCode || view === "lines" || view === "rest") return;

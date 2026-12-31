@@ -246,12 +246,12 @@ export class GlRenderer {
         return this.heard.onChange();
       case "geometries":
         return this.give(({ shapes, base }) => {
-          shapes.setGeometries(command.geometries);
+          shapes.setGeometries(command.keys, command.geometries);
           base?.labels.setLines(shapes.linesUp());
         });
       case "draws":
         return this.give(({ shapes, base }) => {
-          shapes.setDraws(command.strokes, command.dots);
+          shapes.setDraws(command.strokes, command.dots, command.stepBack);
           base?.labels.setLines(shapes.linesUp());
         });
       case "raster":
@@ -288,8 +288,8 @@ export class GlRenderer {
   private hidden: { names: Set<string>; marks: Mark[] } = { names: new Set(), marks: [] };
 
   /** Turned off, it's let go of; its code is read as it's first turned on. */
-  private showTransit(show: TransitShow | null) {
-    this.transitShow = show;
+  private showTransit(changed: TransitShow | Partial<TransitShow> | null) {
+    const show = (this.transitShow = changed && ({ ...this.transitShow, ...changed } as TransitShow));
     if (this.transit) {
       if (show) return this.transit.show(show);
       this.transit.destroy();

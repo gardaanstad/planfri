@@ -9,6 +9,7 @@ import {
   dotZoomOf,
   isDistrict,
   isDot,
+  isDotAt,
   lineMidpoint,
   type ListProject,
   type Point,
@@ -121,56 +122,79 @@ function fadeOf(project: ListProject) {
 
 export type ShapeKind = "line" | "area" | "district";
 
-/** A project as the map knows it: its points in world pixels, for finding and grouping it. */
-export type Drawn = {
-  project: ListProject;
+/**
+ * A project as the map knows it: its points in world pixels, for finding and
+ * grouping it. Each part is worked out as it's first asked for: far out a
+ * project is a dot or in a group, and most are never seen closer.
+ */
+export class Drawn {
   /** Its drawn shape, if it has one: a programme's line and a dot on an address have none. */
-  kind: ShapeKind | null;
-  /** The shape's points, in world pixels at zoom 0. */
-  world: XY[];
-  /** Their extent. */
-  box: Box | null;
-  /** Where its dot sits, and where it groups. */
-  dot: Point;
-  anchor: XY;
-  /** The zoom from which its shape shows rather than its dot. */
-  dotZoom: number;
-  fade: number;
-  /** Done in the year shown, but not today: the map can't have it yet. */
-  toCome: boolean;
-};
-
-export function drawnOf(project: ListProject): Drawn {
-  const line = project.geometryType === "line";
-  const district = isDistrict(project);
-  const enough = line ? project.geometry.length > 1 : project.geometry.length > 2;
-  const kind: ShapeKind | null = !enough || isDot(project) ? null : district ? "district" : line ? "line" : "area";
-  const world = kind ? project.geometry.map(worldOf) : [];
-  let box: Box | null = null;
-  for (const point of world) {
-    const x = point[0];
-    const y = point[1];
-    if (!box) box = [x, y, x, y];
-    else {
-      if (x < box[0]) box[0] = x;
-      if (y < box[1]) box[1] = y;
-      if (x > box[2]) box[2] = x;
-      if (y > box[3]) box[3] = y;
-    }
+  readonly kind: ShapeKind | null;
+  constructor(readonly project: ListProject) {
+    const line = project.geometryType === "line";
+    const enough = line ? project.geometry.length > 1 : project.geometry.length > 2;
+    this.kind = !enough || isDot(project) ? null : isDistrict(project) ? "district" : line ? "line" : "area";
   }
-  // Zoomed out, areas are a few pixels wide and alignments a scribble.
-  const dot = line && project.geometry.length > 1 ? lineMidpoint(project.geometry) : project.center;
-  return {
-    project,
-    kind,
-    world,
-    box,
-    dot,
-    anchor: worldOf(dot),
-    dotZoom: dotZoomOf(project),
-    fade: fadeOf(project),
-    toCome: isYetToCome(project),
-  };
+  private heldWorld?: XY[];
+  /** The shape's points, in world pixels at zoom 0. */
+  get world() {
+    return (this.heldWorld ??= this.kind ? this.project.geometry.map(worldOf) : []);
+  }
+  private heldBox?: Box | null;
+  /** Their extent. */
+  get box() {
+    if (this.heldBox !== undefined) return this.heldBox;
+    if (!this.kind) return (this.heldBox = null);
+    let south = Infinity;
+    let west = Infinity;
+    let north = -Infinity;
+    let east = -Infinity;
+    for (const point of this.project.geometry) {
+      const lat = point[0];
+      const lng = point[1];
+      if (lat < south) south = lat;
+      if (lng < west) west = lng;
+      if (lat > north) north = lat;
+      if (lng > east) east = lng;
+    }
+    // The world keeps the order of what it's given: its corners are the points' own.
+    return (this.heldBox = [...worldOf([north, west]), ...worldOf([south, east])]);
+  }
+  private heldDot?: Point;
+  /** Where its dot sits, and where it groups. */
+  get dot() {
+    const { geometryType, geometry, center } = this.project;
+    return (this.heldDot ??= geometryType === "line" && geometry.length > 1 ? lineMidpoint(geometry) : center);
+  }
+  private heldAnchor?: XY;
+  get anchor() {
+    return (this.heldAnchor ??= worldOf(this.dot));
+  }
+  private heldDotZoom?: number;
+  /** The zoom from which its shape shows rather than its dot. */
+  get dotZoom() {
+    return (this.heldDotZoom ??= dotZoomOf(this.project));
+  }
+  /** Zoomed out, areas are a few pixels wide and alignments a scribble. */
+  isDotAt(zoom: number) {
+    return isDotAt(this.project, zoom);
+  }
+  private heldFade?: number;
+  get fade() {
+    return (this.heldFade ??= fadeOf(this.project));
+  }
+  /** Done in the year shown, but not today: the map can't have it yet. */
+  get toCome() {
+    return isYetToCome(this.project);
+  }
+}
+
+/** The same for a project as long as it's unchanged: filtered out and back, it's as it was. */
+const drawnAs = new WeakMap<ListProject, Drawn>();
+export function drawnOf(project: ListProject): Drawn {
+  let drawn = drawnAs.get(project);
+  if (!drawn) drawnAs.set(project, (drawn = new Drawn(project)));
+  return drawn;
 }
 
 /**

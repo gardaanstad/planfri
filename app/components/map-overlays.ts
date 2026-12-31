@@ -4,6 +4,7 @@
  * (map-editor.ts).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { afterPaint } from "../lib/after-paint";
 import type { ListProject, Point } from "../lib/data";
 import type { ProjectMarks } from "./base-style";
 import type { EngineProps } from "./map-api";
@@ -66,8 +67,10 @@ export function useProjectLayer(
     };
   }, [surface, latest]);
   useEffect(() => layer.current?.setProjects(projects), [projects]);
-  useEffect(() => layer.current?.select(selectedId), [selectedId]);
-  useEffect(() => layer.current?.selectGroup(idsOf(group)), [group]);
+  // A press opens the sheet or the panel first, and the map follows: it
+  // groups its projects afresh, which held up the first frame of that.
+  // Before the explorer moves the map there, asked for after the same frame.
+  useEffect(() => afterPaint(() => layer.current?.select(selectedId, idsOf(group))), [selectedId, group]);
   const highlight = useCallback((id: string | null) => {
     highlighted.current = id;
     layer.current?.highlight(id);

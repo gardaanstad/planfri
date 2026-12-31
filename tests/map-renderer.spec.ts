@@ -1,7 +1,7 @@
 import type { GlMap } from "../app/components/gl-map/gl-map";
 import { scaleBar } from "../app/components/map-view";
 import type { Page } from "@playwright/test";
-import { baseMapOn, drawnLayers, expect, pressOnMap, settled, test } from "./support";
+import { baseMapOn, drawnLayers, expect, pressOnMap, settled, test, wholeList } from "./support";
 
 // The map's own renderer (app/components/gl-map/): its hand and animations,
 // on a map; its lines and labels, on their own, as the specs' builds have no
@@ -173,7 +173,15 @@ test("Tab goes through what's in sight on the map, not the projects out of view 
   await expect(page.locator("[data-map-view]")).toBeVisible();
   const standIns = page.locator("[data-map-stand-ins] button");
   await expect(standIns.first()).toBeAttached();
-  // The seeds elsewhere in the country have stand-ins too.
+  // Those under the list have stand-ins too, and none elsewhere in the country.
+  const view = (await page.locator("[data-map-view]").boundingBox())!;
+  const boxes = await standIns.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
+  for (const { left, right, top, bottom } of boxes) {
+    expect(right).toBeGreaterThanOrEqual(view.x);
+    expect(left).toBeLessThanOrEqual(view.x + view.width);
+    expect(bottom).toBeGreaterThanOrEqual(view.y);
+    expect(top).toBeLessThanOrEqual(view.y + view.height);
+  }
   const sight = await inSight(page);
   expect(sight.left).toBeGreaterThan(300);
   await page.locator("[data-map-canvas]").focus();
@@ -257,6 +265,7 @@ test("where the browser has no WebGL, the map says so and the list still works",
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Kartet kan ikke vises her" })).toBeVisible();
   await expect(page.locator("[data-map-loading]")).toHaveCount(0);
+  await wholeList(page);
   await page.getByRole("link", { name: /Fornebubanen/ }).first().click();
   await expect(page).toHaveURL(/\/prosjekt\/fornebubanen/);
 });

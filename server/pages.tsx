@@ -31,7 +31,9 @@ import { readComments, readCommunity, readMember, unreadOf } from "../app/lib/se
 import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
 import { projectSnapshot } from "../app/lib/server/project-snapshot";
 import { embedded, embedList, embedListUrl } from "../app/lib/server/embed-list";
-import { listUrl } from "../app/lib/project-wire";
+import { encodeList, listUrl } from "../app/lib/project-wire";
+import { withProgrammes } from "../app/lib/programmes";
+import { firstProjects, opensUnfiltered } from "../app/lib/server/first-projects";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
 import { parseOpenDataFilters } from "../app/lib/open-data";
 import { extentPoints, placeExtent } from "../app/lib/places";
@@ -66,6 +68,8 @@ export type PageResult = {
    * so a page seen again doesn't bring it again (server/render.tsx).
    */
   external?: Record<string, string>;
+  /** What the page reads as soon as it's live: asked for once its code is in (web/entry-client.tsx). */
+  next?: string[];
   /**
    * What machines read of the page (JSON-LD, see `lib/structured-data.ts`):
    * written into its HTML beside the page, not rendered by it, so it isn't
@@ -228,6 +232,14 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
   const entry = entryRef && all ? readEntry(entryRef, all) : undefined;
   // As Cloudflare reads the device, whose copy of a shared page this is.
   const phone = pageIsPhone(c.req.raw.headers);
+  const search = new URL(c.req.url).searchParams;
+  const asReader = readingAsked(jar.get(readingCookie)?.value);
+  // The map and a project's page open with the projects they draw, the rest
+  // to follow; pages that gather or filter them wait for them all.
+  const first =
+    (kind === undefined || project) && !asReader && opensUnfiltered(search)
+      ? firstProjects(read.data.projects, read.rest.activity, project?.id)
+      : undefined;
   const userId = session?.user.id;
   const member = session?.user.username ? userId : undefined;
   const list = !name ? null : kind === "prosjekt" ? (project ? projectComments(project.id) : null) : authorComments(name);
@@ -238,8 +250,9 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     page: "explore",
     props: {
       community: read.rest,
-      projects: read.wire,
+      projects: first ? encodeList(first.projects) : read.wire,
       list: read.list,
+      toCome: first?.toCome,
       // The poll's first read is empty if nothing changed since.
       communityTag: read.etag,
       userId,
@@ -252,7 +265,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       mobileHint: phone,
       day: osloDay(Date.now()),
       // Lesemodus, chosen in this browser: rendered so, the map not loaded.
-      reading: readingAsked(jar.get(readingCookie)?.value),
+      reading: asReader,
       shared: shared || undefined,
       live: liveUpdates || undefined,
       routeProject: project?.id,
@@ -263,7 +276,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     status: more.notFound ? 404 : undefined,
     // The projects from their own address, kept by the browser and the CDN
     // until one changes: a page seen again brings only what's the viewer's.
-    external: { projects: listUrl(read.list) },
+    ...(first ? { next: [listUrl(read.list)] } : { external: { projects: listUrl(read.list) } }),
     // The page everyone shares, kept by the CDN; not a page that isn't there.
     ...(shared && !more.notFound && sharedHeaders({ projectId: project?.id, profile: kind === "profil" })),
   });
@@ -315,11 +328,15 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
   }
   // The map's own address opens on Norway, as its still shows it, unless
   // the query says otherwise or Lesemodus puts the map away.
-  const still = !new URL(c.req.url).search && !readingAsked(jar.get(readingCookie)?.value);
+  const still = !new URL(c.req.url).search && !asReader;
   return {
     ...page(pageMetadata({ title: siteName, path: mapPath }), {
       structuredData: siteGraph(siteURL()),
-      ...(still && { still: (projects: ListProject[]) => stillMarks(projects, phone, read.list) }),
+      // All of those the map will draw, though the page opens with a few.
+      ...(still && {
+        still: (projects: ListProject[]) =>
+          stillMarks(first ? withProgrammes(read.data.projects).filter((project) => !project.programme) : projects, phone, read.list),
+      }),
     }),
     ...(still && { headScript: stillScript(phone) }),
   };

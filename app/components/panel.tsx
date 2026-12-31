@@ -15,7 +15,7 @@ import { cx } from "../lib/cn";
 import { mapFlying, useMapFlight } from "../lib/map-flight";
 import { useReading } from "./reading-mode";
 import { clampRoom, iconFrame, iconHover, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
-import { SheetGrip } from "./action-sheet";
+import { SheetGrip } from "./sheet-grip";
 import {
   EdgeBlur,
   edgeReach,

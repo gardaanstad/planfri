@@ -197,6 +197,7 @@ export default function SearchResults({
   options,
   active,
   query,
+  toCome = false,
   mobile,
   onChoose,
   onActive,
@@ -210,6 +211,8 @@ export default function SearchResults({
   active: number;
   /** What's typed, to mark in what it found. */
   query: string;
+  /** Not all the projects are in yet. */
+  toCome?: boolean;
   mobile: boolean;
   onChoose: (option: SearchOption) => void;
   /** The pointer moved over the rows: the arrows' row goes (-1). */
@@ -427,7 +430,12 @@ export default function SearchResults({
           </Fragment>
         );
       })}
-      {query && !found && (
+      {query && !found && toCome && (
+        <p role="status" className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
+          Henter prosjektene …
+        </p>
+      )}
+      {query && !found && !toCome && (
         <div className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
           <p>Ingen treff</p>
           {/* Planfri is what its readers add: a project it lacks is one

@@ -110,12 +110,10 @@ import { apiRequest, errorMessage } from "../lib/api-client";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
 import { useCommunity, usePrefetchProject } from "./community-provider";
-import AccountMenu, { ModeratorMenu, readingRows, SettingsMenu } from "./account-menu";
-import AlertsPopover from "./alerts-popover";
+import { AccountMenu, AlertsPopover, barsAtOnce, barsPart, ModeratorMenu, PanelResizer, SettingsMenu, TimeTravelBar } from "./bars-part";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
 import ChoiceSelect, { choiceMenuPart } from "./choice-select";
-import { popupPart as menuPopupPart } from "./menu";
 import {
   CategoryFilter,
   FilterGroup,
@@ -128,16 +126,14 @@ import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { isTransitProject } from "../lib/transit-routes";
 import { useTransit } from "./use-transit";
 import { useProjectTracks } from "./use-project-tracks";
-import { TransitBar } from "./transit-bar";
 import { useStreets, useStreetsWith } from "./use-streets";
 import { metresApart } from "../lib/mercator";
 import { chooseStreet, onStreetChosen, streetChoice, streetChoiceIn, streetChoiceParams, useOpenStreet } from "../lib/street-view";
 import ProjectCard, { type CardTarget } from "./project-card";
 import { useListMotion } from "./use-list-motion";
-import PanelResizer from "./panel-resizer";
 import { useUnread } from "./unread-provider";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
-import ActionSheet, { type SheetAction } from "./action-sheet";
+import type { SheetAction } from "./action-sheet";
 import { notify } from "./toast";
 import {
   Drawer,
@@ -168,7 +164,8 @@ import { farPlaceNote, type FarPlace } from "../lib/far-places";
 import type { SearchOption } from "./search-results";
 import { framePoints, sectionsOf } from "../lib/programmes";
 import { highlightProjectEvent, openProjectEvent, type OpenProjectDetail } from "../lib/project-overlay";
-import { useProjectList, useRevealed } from "./use-project-list";
+import { useProjectList } from "./use-project-list";
+import { useRevealed } from "./revealed";
 import { type SectionLayer, usePanelLayers, type Layer } from "./use-panel-layers";
 import {
   defaultSidebarWidth,
@@ -178,7 +175,6 @@ import {
 import { useUrlSync } from "./use-url-sync";
 import type { OpenDataFilters } from "../lib/open-data";
 import { useTimeTravel } from "./use-time-travel";
-import { TimeTravelBar } from "./time-travel-bar";
 import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
 import {
@@ -206,6 +202,7 @@ import { placeHref } from "../lib/landing";
 import {
   ReadingContext,
   readingLabel,
+  readingRows,
   readingStored,
   storeReading,
 } from "./reading-mode";
@@ -217,7 +214,6 @@ import { openProfileEvent } from "../lib/profile-overlay";
 import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
 import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
-import YearNetwork from "./year-network";
 import MapStill from "./map-still";
 import {
   EdgeBlur,
@@ -399,6 +395,22 @@ const readingSnapPoints: DrawerSnapPoint[] = [1];
 /** Folded, a project's snap point is its height in pixels. */
 const isFolded = (point: DrawerSnapPoint | null) => typeof point === "string";
 /** The place menu's first option: the place the map is in. */
+/**
+ * What the search finds places by, in "Sted"'s order: the main cities, then
+ * the rest A–Å, those without projects too (the map goes there, the list
+ * showing what's near). Put in order once, as the search is first typed in.
+ */
+let placeNames: string[] | undefined;
+const namesOfPlaces = () =>
+  (placeNames ??= [
+    "Nær meg",
+    "Norge",
+    ...mainCities,
+    ...places
+      .map(({ name }) => name)
+      .filter((name) => !mainCities.includes(name))
+      .sort(byPlaceName),
+  ]);
 const herePlaceValue = "\u0000here";
 /** The place menu's next: the map round where one is. */
 const nearMeValue = "\u0000near";
@@ -476,17 +488,24 @@ function ListRows({
   items,
   scroller,
   renderCard,
+  rowHeight,
+  total,
   empty,
 }: {
   items: ListProject[];
+  /** How many there will be, until they're all in. */
+  total: number | undefined;
   scroller: RefObject<HTMLElement | null>;
+  /** About what a card takes, for those not drawn yet (see `useRevealed`). */
+  rowHeight: number;
   /** With the row's place in its list. */
   renderCard: (project: ListProject, index: number) => ReactNode;
   /** Shown once the last rows are gone. */
   empty: ReactNode;
 }) {
   const rows = useListMotion(items, rowKey, scroller, "data-card-id");
-  const shown = useRevealed(rows);
+  // The rows come a moment after the items: until then, room for all of those.
+  const { shown, rest } = useRevealed(rows, rowHeight, Math.max(total ?? 0, items.length, rows.length));
   // The rows as elements, made again only when they or what a card shows
   // change (`renderCard` is memoized on that): the explorer renders on
   // every key typed and every panel opened, and the same elements let React
@@ -498,10 +517,14 @@ function ListRows({
       <ol className="relative" data-list-motion="" data-sheet-rules="">
         {cards}
       </ol>
+      {rest}
       {rows.length === 0 && empty}
     </>
   );
 }
+
+/** Cards hovered within this of each other, in ms, are passed over, not looked at. */
+const hoverRun = 100;
 
 /** What the map controls take between the bar and a drawer: their two buttons, and room about them. */
 const controlsRoom = 184;
@@ -518,27 +541,74 @@ function coverControls(slot: HTMLElement | null, motion: DrawerMotion) {
   slot.style.transitionDelay = covered || motion.swiping ? "0ms" : "200ms";
   slot.toggleAttribute("data-covered", covered);
 }
+/** A drawer's slot for the map controls, once it's drawn: heard of by the map alone (`MapInSlot`). */
+type ControlsSlot = { current: HTMLDivElement | null; subscribe: (listener: () => void) => () => void };
 /**
- * A drawer's slot for the map controls, which follow its motion. The list's
- * is `deferred`: it's there as the page hydrates, before the map is, and
- * set at once, it rendered the whole explorer again in that same task.
+ * A drawer's slot for the map controls, which follow its motion. Its element
+ * isn't the explorer's state: that rendered the whole explorer again in the
+ * commit a sheet came in with, before its first frame.
  */
-function useControlsSlot(deferred = false) {
-  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const ref = useRef<HTMLDivElement | null>(null);
-  const node = useCallback(
-    (element: HTMLDivElement | null) => {
-      ref.current = element;
-      if (deferred) startTransition(() => setSlot(element));
-      else setSlot(element);
-    },
-    [deferred],
-  );
+function useControlsSlot() {
+  const [{ slot, node }] = useState(() => {
+    const listeners = new Set<() => void>();
+    const slot: ControlsSlot = {
+      current: null,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const node = (element: HTMLDivElement | null) => {
+      slot.current = element;
+      for (const listener of listeners) listener();
+    };
+    return { slot, node };
+  });
   const follow = useCallback(
-    (motion: DrawerMotion) => coverControls(ref.current, motion),
-    [],
+    (motion: DrawerMotion) => coverControls(slot.current, motion),
+    [slot],
   );
   return { slot, node, follow };
+}
+/**
+ * The search's field. What's typed is its own, and the explorer hears of it
+ * as it gets to it: held there, every letter waited on a render of the whole
+ * explorer before it showed. `set` counts the times the explorer has set the
+ * text itself (emptied it, put it back), which the field then takes.
+ */
+function SearchInput({
+  text,
+  set,
+  onType,
+  empty,
+  ...props
+}: Omit<ComponentProps<"input">, "value" | "onChange"> & {
+  text: string;
+  set: number;
+  onType: (text: string) => void;
+  /** Under the field while there's nothing in it. */
+  empty?: ReactNode;
+}) {
+  const [typed, setTyped] = useState(text);
+  const [taken, setTaken] = useState(set);
+  if (set !== taken) {
+    setTaken(set);
+    setTyped(text);
+  }
+  return (
+    <>
+      {!typed && empty}
+      <input
+        {...props}
+        value={typed}
+        onChange={(event) => {
+          const { value } = event.target;
+          setTyped(value);
+          startTransition(() => onType(value));
+        }}
+      />
+    </>
+  );
 }
 /** The search's ✕: its wash a step smaller than the bar's (`cellWash`). */
 const clearWash = cx(
@@ -668,6 +738,12 @@ const SettingsDialog = dynamic(() => import("./settings-dialog"));
 const ProjectEditor = dynamic(() => import("./project-editor"));
 const SavedProjects = dynamic(() => import("./saved-projects"));
 const DataDownload = dynamic(() => import("./data-download"));
+// The settings' sheet, on phones.
+const ActionSheet = dynamic(() => import("./action-sheet"));
+// The transit network's bar, while it's brought forward, and what a year
+// gone by built of it.
+const TransitBar = dynamic(() => import("./transit-bar").then((m) => m.TransitBar));
+const YearNetwork = dynamic(() => import("./year-network"));
 const AlertList = dynamic(() => import("./alert-list"));
 const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
@@ -725,6 +801,10 @@ if (
 // Phones' drawers, drawn by the server for a phone (see drawer-part.tsx).
 if (typeof window !== "undefined" && drawersAtOnce())
   await drawerPart.load().catch(() => {});
+// The bars, menus and rail about the map and the list, where the server drew
+// them (see bars-part.tsx).
+if (typeof window !== "undefined" && barsAtOnce())
+  await barsPart.load().catch(() => {});
 // What the search finds, never there at first paint: loaded as the search
 // opens, if not ahead while the page is idle.
 const searchPart = lazyPart(() => import("./search-results"));
@@ -732,7 +812,8 @@ const SearchResults = searchPart.component((search) => search.default);
 const SearchCard = searchPart.component((search) => search.SearchCard);
 const panelModules = [
   choiceMenuPart.load,
-  menuPopupPart.load,
+  () => import("./action-sheet"),
+  () => import("./menu").then(({ popupPart }) => popupPart.load()),
   filterPart.load,
   loadPost,
   searchPart.load,
@@ -752,6 +833,7 @@ const panelModules = [
   () => import("./suggestion-list"),
   () => import("./login-prompt"),
   mapMenuPart.load,
+  () => import("./transit-bar"),
   transitPart.load,
   vehiclesPart.load,
 ];
@@ -852,14 +934,16 @@ const loadMap = () => (mapCode ??= import("./map-shell"));
 if (typeof window !== "undefined") {
   if (readingStored()) setInstantMotion(true);
   else {
-    void loadMap();
+    // On phones the page's head has asked for its code, which runs once the
+    // page is live: before, it stood in its way.
+    if (drawersAtOnce()) void dataIn.then(loadMap);
+    else void loadMap();
     // What the map draws with, once the page's own data is in.
     void dataIn.then(askAhead);
   }
 }
-const ProjectMap = dynamic(() => loadMap(), {
-  ssr: false,
-  loading: () => (
+function MapLoading() {
+  return (
     // Under the phone's bar (z-650), so the search and the account are
     // there from the first paint rather than once the map's code is in;
     // on phones its words stand above the list's sheet, where they're seen.
@@ -871,8 +955,32 @@ const ProjectMap = dynamic(() => loadMap(), {
       <MapIcon size={24} />
       <span>Laster kartet …</span>
     </div>
-  ),
-});
+  );
+}
+const ProjectMap = dynamic(() => loadMap(), { ssr: false, loading: MapLoading });
+
+/**
+ * The map, its controls in a drawer's slot on phones. They stand in an element
+ * of their own that's moved from slot to slot: rendered into each slot, they
+ * were taken down and made anew as every sheet came and went.
+ */
+function MapInSlot({ slot, ...props }: Omit<ComponentProps<typeof ProjectMap>, "controlsContainer"> & { slot: ControlsSlot | undefined }) {
+  const [held] = useState(() => {
+    if (typeof document === "undefined") return null;
+    const element = document.createElement("div");
+    element.className = "contents";
+    return element;
+  });
+  useLayoutEffect(() => {
+    if (!slot || !held) return;
+    const place = () => {
+      if (slot.current && held.parentElement !== slot.current) slot.current.append(held);
+    };
+    place();
+    return slot.subscribe(place);
+  }, [slot, held]);
+  return <ProjectMap {...props} controlsContainer={slot ? held : undefined} />;
+}
 
 /**
  * Memoized: its props only change when the route does, so the layout's own
@@ -983,6 +1091,7 @@ export default memo(function Explorer({
   } = useAuth();
   const {
     projects,
+    toCome,
     saved,
     activity,
     mutate,
@@ -1002,7 +1111,9 @@ export default memo(function Explorer({
   // The search the list shows (`q` in the address), and what's typed in its
   // field, which becomes it once chosen (see `chooseSearch`).
   const [query, setQuery] = useState(initial.query);
-  const [draft, setDraft] = useState(initial.query);
+  const [{ draft, set: draftSet }, setDrafted] = useState({ draft: initial.query, set: 0 });
+  /** Not as it's typed (`typeSearch`): the field takes it (see `SearchInput`). */
+  const setDraft = (draft: string) => setDrafted(({ set }) => ({ draft, set: set + 1 }));
   // The search's results showing, and the row the arrows are on.
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchActive, setSearchActive] = useState(0);
@@ -1065,7 +1176,7 @@ export default memo(function Explorer({
     () => false,
   );
   // Tidsreise: the map and list as they stood, or will stand, in a year.
-  const timeTravel = useTimeTravel({ projects, initialYear: initial.year });
+  const timeTravel = useTimeTravel({ projects, toCome, initialYear: initial.year });
   const collapsedPref = useSyncExternalStore(
     subscribeCollapsed,
     storedCollapsed,
@@ -1578,7 +1689,11 @@ export default memo(function Explorer({
     );
   }
 
+  // A step through history before all the projects are in: which of them its
+  // address names is read once they are.
+  const popped = useRef(false);
   const onPopState = useEffectEvent(() => {
+    if (toCome) return void (popped.current = true);
     // Stepped back out of the explorer, to a page of its own: Next.js takes
     // it from here.
     if (!isExplorerPath(pathSegments(window.location.pathname))) return;
@@ -1661,6 +1776,11 @@ export default memo(function Explorer({
     if (next && next !== postId) enterPostView(next);
     else if (!next) leavePostView();
   });
+  useEffect(() => {
+    if (toCome || !popped.current) return;
+    popped.current = false;
+    onPopState();
+  }, [toCome]);
   // The last key pressed, cleared by a press on the search: tabbed into,
   // it waits for a key before showing what it offers, so the list it
   // would cover stays on the way through the page.
@@ -2470,7 +2590,7 @@ export default memo(function Explorer({
     slot: controlsSlot,
     node: controlsSlotNode,
     follow: followDrawer,
-  } = useControlsSlot(true);
+  } = useControlsSlot();
   const {
     slot: postControlsSlot,
     node: postControlsSlotNode,
@@ -2913,7 +3033,7 @@ export default memo(function Explorer({
   // The lists of entries, for the search: what each is called and holds,
   // Planer once any project names a plan.
   const entryLists = useMemo(() => {
-    const plansNamed = projects.some((project) => project.plans?.length);
+    const plansNamed = Boolean(toCome) || projects.some((project) => project.plans?.length);
     return [
       { label: "Alle steder", path: placesPath, words: "Alle steder fylker byer kommuner" },
       { label: "Alle kategorier", path: categoriesPath, words: "Alle kategorier typer vei bane bolig" },
@@ -2923,7 +3043,7 @@ export default memo(function Explorer({
         : []),
       { label: "Tall", path: figuresPath, words: "Tall statistikk budsjetter forsinkelser overskridelser" },
     ];
-  }, [projects]);
+  }, [projects, toCome]);
   // The entries opened last in this tab, newest first, for the search to
   // offer with nothing typed.
   const recentEntries = useSyncExternalStore(subscribeRecent, readRecent, noRecent);
@@ -3039,17 +3159,7 @@ export default memo(function Explorer({
         );
       return [...recent, ...places, ...developers, ...lists];
     }
-    // In "Sted"'s order: the main cities, then the rest A–Å, those
-    // without projects too (the map goes there, the list showing what's
-    // near).
-    const names = [
-      ...mainCities,
-      ...places
-        .map(({ name }) => name)
-        .filter((name) => !mainCities.includes(name))
-        .sort(byPlaceName),
-    ];
-    const ownPlaces = searchNames(["Nær meg", "Norge", ...names], typedSearch)
+    const ownPlaces = searchNames(namesOfPlaces(), typedSearch)
       .slice(0, 4)
       .map((name): SearchOption =>
         name === "Nær meg"
@@ -3150,7 +3260,7 @@ export default memo(function Explorer({
     }
   }
   function typeSearch(text: string) {
-    setDraft(text);
+    setDrafted(({ set }) => ({ draft: text, set }));
     setSearchActive(-1);
     // Emptied, there's no search.
     if (!text.trim()) setQuery("");
@@ -3202,13 +3312,16 @@ export default memo(function Explorer({
     // The ✕ goes with what it emptied: from the keyboard, back in the field.
     if (keyboardFocused(document.activeElement)) searchRef.current?.focus({ preventScroll: true });
   }
+  /** What's in the field now, which `draft` may be a letter or two behind. */
+  const typedNow = () => searchRef.current?.value ?? draft;
   /** Enter: every hit, in the list from its top, framed on the map. */
   function searchAll() {
-    setQuery(draft);
+    const typed = typedNow();
+    setQuery(typed);
     setHitsAsked((n) => n + 1);
-    closeSearch(draft.trim() ? "show" : "back");
+    closeSearch(typed.trim() ? "show" : "back");
     // Made over an entry, or in Lesemodus over anything: the list is under it.
-    if (draft.trim() && topLayer) {
+    if (typed.trim() && topLayer) {
       postView.current = null;
       clearPanels();
       showSection(null);
@@ -3239,7 +3352,7 @@ export default memo(function Explorer({
       return;
     }
     // The project, over the list of what was found.
-    setQuery(draft);
+    setQuery(typedNow());
     closeSearch("stay");
     openPost(option.project.id, {}, isMobile);
   }
@@ -3260,7 +3373,7 @@ export default memo(function Explorer({
       event.preventDefault();
       // The row the arrows are on, if any; else what's typed, every hit,
       // or where it names, when it names a place and no project.
-      const current = typedSearch === draft.trim();
+      const current = typedSearch === typedNow().trim();
       // Of what's typed: with nothing typed, the places offered aren't asked for.
       const place = typedSearch ? searchOptions.find((option) => option.kind === "place") : undefined;
       if (activeOption && current) chooseSearch(activeOption);
@@ -3275,7 +3388,7 @@ export default memo(function Explorer({
       // Empties it, then leaves it.
       event.preventDefault();
       event.stopPropagation();
-      if (draft) clearSearch();
+      if (typedNow()) clearSearch();
       else {
         backToEntry();
         closeSearch("back");
@@ -3292,7 +3405,9 @@ export default memo(function Explorer({
     autoCorrect: "off",
     autoCapitalize: "none",
     spellCheck: false,
-    value: draft,
+    text: draft,
+    set: draftSet,
+    onType: typeSearch,
     "aria-label": "Søk etter prosjekt eller sted",
     "aria-autocomplete": "list",
     "aria-expanded": resultsShown,
@@ -3301,8 +3416,6 @@ export default memo(function Explorer({
       resultsShown && activeIndex >= 0
         ? searchOptionId(searchListId, activeIndex)
         : undefined,
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
-      typeSearch(event.target.value),
     onPointerDown: () => {
       lastKey.current = "";
     },
@@ -3317,6 +3430,7 @@ export default memo(function Explorer({
       options={searchOptions}
       active={activeIndex}
       query={typedSearch}
+      toCome={Boolean(toCome)}
       mobile={isMobile}
       onChoose={chooseSearch}
       onActive={setSearchActive}
@@ -3356,20 +3470,20 @@ export default memo(function Explorer({
       }}
     >
       <Search className="shrink-0 text-muted" size={16} aria-hidden="true" />
-      {/* The placeholder drawn under the field, so a narrow sidebar can
-          shorten it to "Søk" (`narrow:` is a container query). */}
-      {!draft && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 left-[37px] flex items-center truncate text-ui text-muted"
-          data-search-placeholder=""
-        >
-          <span className="truncate narrow:hidden">Søk prosjekt eller sted</span>
-          <span className="hidden narrow:inline">Søk</span>
-        </span>
-      )}
-      <input
+      <SearchInput
         {...searchField}
+        // The placeholder drawn under the field, so a narrow sidebar can
+        // shorten it to "Søk" (`narrow:` is a container query).
+        empty={
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 left-[37px] flex items-center truncate text-ui text-muted"
+            data-search-placeholder=""
+          >
+            <span className="truncate narrow:hidden">Søk prosjekt eller sted</span>
+            <span className="hidden narrow:inline">Søk</span>
+          </span>
+        }
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none"
       />
       {!draft && !resultsShown && <SearchKey />}
@@ -3590,7 +3704,7 @@ export default memo(function Explorer({
     />
   );
 
-  const shown = listItems.length;
+  const shown = toCome && !filtersChanged ? toCome.rows : listItems.length;
   const projectsWord = (count: number) =>
     count === 1 ? "prosjekt" : "prosjekter";
   // What the list holds, in words, for screen readers (desktop shows no
@@ -3657,7 +3771,7 @@ export default memo(function Explorer({
   ].filter(Boolean);
   // In Tidsreise a year may have none: that's no filter's doing.
   const nothingMatches =
-    matching.length === 0 && !savedOnly && !timeTravel.on;
+    matching.length === 0 && !toCome && !savedOnly && !timeTravel.on;
   // Stable, so memoized cards skip re-rendering when the list changes.
   const openLatest = useRef(openPost);
   const openEntryLatest = useRef(openEntry);
@@ -3726,13 +3840,20 @@ export default memo(function Explorer({
   // Not its cover: a finger landing to scroll the list would fetch every
   // one it lands on.
   const touchCard = useCallback((id: string) => prefetchCard(id, false), [prefetchCard]);
+  const hoverShown = useRef({ timer: 0, at: -Infinity });
   const hoverCard = useCallback((id: string, hovering: boolean) => {
     const current = hoveredId.current;
     // Moving within it.
     if (hovering && current === id) return;
-    const next = hovering ? id : current === id ? null : current;
-    hoveredId.current = next;
-    mapApi.current?.highlight(next);
+    hoveredId.current = hovering ? id : current === id ? null : current;
+    // From one card to the next, the map is told once. In a run of them, as
+    // the list scrolls under the pointer, it's told where that ends: each
+    // was a redraw of the map, and of its tooltip, in the middle of a scroll.
+    const shown = hoverShown.current;
+    const running = hovering && performance.now() - shown.at < hoverRun;
+    if (hovering) shown.at = performance.now();
+    window.clearTimeout(shown.timer);
+    shown.timer = window.setTimeout(() => mapApi.current?.highlight(hoveredId.current), running ? hoverRun : 0);
     const ahead = prefetchLatest.current;
     window.clearTimeout(ahead.timer);
     // Not every card a pointer sweeps over on its way.
@@ -3768,6 +3889,7 @@ export default memo(function Explorer({
   // "Ingen prosjekter her": the empty state stands in for the count.
   const nothingHere =
     !filtersChanged &&
+    !toCome &&
     listItems.length === 0;
   // Memoized on what the cards show, so the list's rows are left alone by
   // the explorer's other renders (see `ListRows`).
@@ -3889,7 +4011,7 @@ export default memo(function Explorer({
       data-search-field=""
     >
       <Search className="shrink-0 text-muted" size={18} aria-hidden="true" />
-      <input
+      <SearchInput
         {...searchField}
         // 16px, so iOS doesn't zoom; the placeholder a step smaller.
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
@@ -4114,7 +4236,12 @@ export default memo(function Explorer({
           items={listItems}
           scroller={listRef}
           renderCard={renderCard}
+          rowHeight={density === "expanded" ? 300 : 99}
+          total={toCome && !filtersChanged ? toCome.rows : undefined}
           empty={
+            toCome ? (
+              <LoadingState className="py-10">Henter prosjektene …</LoadingState>
+            ) : (
             // Fades in as the last rows fade out over it.
             <div className="animate-panel-fade-in">
                 <EmptyState
@@ -4139,6 +4266,7 @@ export default memo(function Explorer({
                   )}
                 </EmptyState>
               </div>
+            )
           }
         />
         )}
@@ -4699,6 +4827,8 @@ export default memo(function Explorer({
                 arrival={entryArrival}
                 onSearch={!isMobile && !reading ? openSearchOver : undefined}
               />
+            ) : toCome ? (
+              <LoadingState className="flex-1 py-10">Henter prosjektene …</LoadingState>
             ) : (
               <div className="flex min-h-[250px] flex-col items-center justify-center gap-[18px] px-6 py-[55px] text-center text-muted">
                 <MapPin size={24} />
@@ -4955,7 +5085,7 @@ export default memo(function Explorer({
         onOpened={() => {
           if (layer === topLayer && held.length) setHeld([]);
           if (layer !== "project") return;
-          setPostSnap((current) => current && { ...current, fold: foldHeight() });
+          startTransition(() => setPostSnap((current) => current && { ...current, fold: foldHeight() }));
           if (!raiseBehindPost.current) return;
           raiseBehindPost.current = false;
           setSnapInstantly(true);
@@ -5302,7 +5432,8 @@ export default memo(function Explorer({
               // Lesemodus: hidden where it lies, so it keeps its size and
               // view; on phones the bar over it stays, with the search.
               <div className={cx("contents", reading && "invisible")} inert={reading || undefined}>
-            <ProjectMap
+            {toCome ? <MapLoading /> : (
+            <MapInSlot
               projects={
                 osm.on && osm.hideProjects ? noProjects : mapShownProjects
               }
@@ -5316,7 +5447,7 @@ export default memo(function Explorer({
               // what it frames stays put as it comes back.
               leftInset={isMobile ? undefined : sidebarCover}
               foldCredits={isMobile && nothingMatches}
-              controlsContainer={
+              slot={
                 isMobile
                   ? postOverMap
                     ? postControlsSlot
@@ -5352,6 +5483,7 @@ export default memo(function Explorer({
               // None anywhere (or the projects off): nothing to change.
               view={streetLayer.plans.length || streetLayer.open ? streetSwitch : undefined}
             />
+            )}
               </div>
             )}
             {/* Phones: the bar, tiles over the map's top as the desktop

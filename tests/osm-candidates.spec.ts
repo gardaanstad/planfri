@@ -1,3 +1,4 @@
+import type { GlMap } from "../app/components/gl-map/gl-map";
 import type { Page } from "@playwright/test";
 import { externalCache } from "../app/lib/db/schema";
 import type { Point, Project } from "../app/lib/data";
@@ -238,7 +239,8 @@ test.describe("on the map", () => {
       alta.id,
     );
 
-    // The map's projects can step out of the way.
+    // The map's projects can step out of the way: seen where the new one is.
+    await page.locator("[data-map-view]").evaluate((element) => (element as Element & { glMapForTests?: GlMap }).glMapForTests!.jumpTo({ center: [69.95, 23.15], zoom: 10 }));
     const created = page.locator("[data-project-map] [data-project-id]");
     await expect(created).not.toHaveCount(0);
     await panel.getByRole("button", { name: "Flere valg" }).click();

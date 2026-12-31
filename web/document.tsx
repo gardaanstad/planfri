@@ -5,7 +5,7 @@
  * the browser (web/entry-client.tsx).
  */
 import { useEffect, type ComponentProps, type ReactNode } from "react";
-import { preinit, preload, preloadModule } from "react-dom";
+import { preinit, preload } from "react-dom";
 import { AuthProvider } from "../app/components/auth-provider";
 import TooltipLayer from "../app/components/tooltip-layer";
 import { Toaster } from "../app/components/toast";
@@ -49,6 +49,8 @@ export type PageData = {
    * hydrates: left out of `props` (server/render.tsx), asked for from the head (app/lib/early.ts).
    */
   external?: Record<string, string>;
+  /** What it reads as soon as it's live, asked for once its code is in. */
+  next?: string[];
 };
 
 /** What the server's HTML asks the browser to fetch early (server/render.tsx). */
@@ -68,21 +70,20 @@ export type Resources = {
  */
 function Preloads({ styles, modules, later }: Resources) {
   for (const href of styles) preinit(href, { as: "style", precedence: "default" });
-  for (const href of modules) preloadModule(href);
-  // What it loads later is fetched, not compiled: a modulepreload is
-  // compiled as it comes in, which held up hydration (the map's MapLibre
-  // is large), so the page wasn't live by its load event. Anonymous, as
-  // modules and Vite's stylesheet loader ask for them: a preload that
-  // differs is fetched again. Stylesheets as preloads, not preinit, so
-  // they don't hold up the paint. At low priority: the page's own code
-  // comes first.
-  const options = { crossOrigin: "anonymous", fetchPriority: "low" } as const;
-  for (const href of later.scripts) preload(href, { as: "script", ...options });
-  for (const href of later.styles) preload(href, { as: "style", ...options });
+  // What it loads later: stylesheets as preloads, not preinit, so they don't
+  // hold up the paint; anonymous, as Vite's stylesheet loader asks for them:
+  // a preload that differs is fetched again.
+  for (const href of later.styles) preload(href, { as: "style", crossOrigin: "anonymous", fetchPriority: "low" });
   // MapLibre's tile index, at the usual priority, so the connection is open
   // by the time the map asks for more there.
   for (const href of later.preloads ?? []) preload(href, { as: "fetch", crossOrigin: "anonymous" });
-  return null;
+  // Its own code, then what it loads later, as modules, which Chrome compiles
+  // as they come in on another thread. All at low priority, in this order:
+  // Cloudflare sends scripts whole before pictures as urgent, so the map's
+  // still and a project's photo, asked for first, came after 200 kB of code,
+  // a second late on a phone's line. Written out, as React's `preloadModule`
+  // leaves a priority out.
+  return [...modules, ...later.scripts].map((href) => <link key={href} rel="modulepreload" href={href} fetchPriority="low" />);
 }
 
 // An error while rendering shows itself (development) or a way back

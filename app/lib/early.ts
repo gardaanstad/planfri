@@ -21,6 +21,14 @@ export function early(url: string, options?: RequestInit): Promise<Response> {
   return held;
 }
 
+/** Asks for something the page reads in a moment (`early`), ahead of the map's files on the line. */
+export function askEarly(url: string) {
+  const asked = fetch(url, { priority: "high" });
+  // A failure is heard of by who asks for it.
+  asked.catch(() => {});
+  (globalThis.planfriEarly ??= {})[url] = asked;
+}
+
 /**
  * The head's script: what the page waits for asked for at once; what can
  * wait (`later`), after all the head's preloads, as a server sends what's

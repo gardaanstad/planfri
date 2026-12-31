@@ -17,6 +17,8 @@ export type GroupMarker = {
   city: string | undefined;
   /** The places' names the pill stands for, kept off the base map. */
   hides: string[];
+  /** Its ring as last set (`ringOf`). */
+  ring: string;
   /** A circle's width and height; a pill's is read off the page. */
   size: number | null;
   /** A pill's box as the page last laid it out, once it has. */
@@ -59,6 +61,8 @@ export function groupMarkers(
       const size = borderBoxSize[0];
       if (!group || !size) continue;
       const box = { width: size.inlineSize, height: size.blockSize };
+      // Off the page for now: as wide as it was.
+      if (!box.width) continue;
       if (group.box?.width === box.width && group.box.height === box.height) continue;
       group.box = box;
       changed = true;
@@ -72,11 +76,13 @@ export function groupMarkers(
     const button = element("button", city ? "project-cluster is-named" : "project-cluster", inner);
     button.type = "button";
     if (size) button.style.width = button.style.height = `${size}px`;
-    button.style.setProperty("--ring", ringOf(list.map(({ status }) => status)));
+    const ring = ringOf(list.map(({ status }) => status));
+    button.style.setProperty("--ring", ring);
     button.setAttribute("aria-label", label(list.length, city));
     button.setAttribute("data-cluster", key);
     if (city) button.setAttribute("data-city", city);
-    const marker = map.marker(button);
+    // Dozens over the country, a few of them in sight.
+    const marker = map.marker(button, true);
     // Over the groups north of it, as markers stack.
     const lat = list.reduce((sum, project) => sum + project.center[0], 0) / list.length;
     button.style.zIndex = String(Math.round((90 - lat) * 100));
@@ -84,7 +90,7 @@ export function groupMarkers(
       event.stopPropagation();
       onPress(list, city);
     });
-    const group: GroupMarker = { marker, city, hides: [], size, box: null };
+    const group: GroupMarker = { marker, city, hides: [], ring, size, box: null };
     if (city) {
       pillOf.set(inner, group);
       sizes.observe(inner);
@@ -103,7 +109,10 @@ export function groupMarkers(
       }
       if (!group) all.set(key, (group = make(key, list, city)));
       // The same projects, in another year: their statuses then.
-      else group.marker.element.style.setProperty("--ring", ringOf(list.map(({ status }) => status)));
+      else {
+        const ring = ringOf(list.map(({ status }) => status));
+        if (ring !== group.ring) group.marker.element.style.setProperty("--ring", (group.ring = ring));
+      }
       group.marker.setAt(pointOf(at));
       return group;
     },
@@ -116,8 +125,8 @@ export function groupMarkers(
     },
     entries: () => all.entries(),
     values: () => all.values(),
-    /** Whether every pill's size is known. */
-    sized: () => [...all.values()].every((group) => !group.city || group.box),
+    /** Whether every pill's size is known, of those on the page. */
+    sized: () => [...all.values()].every((group) => !group.city || group.box || !group.marker.element.isConnected),
     /** Their marks: a circle's its size; a pill's, wider than tall, a row of squares its height. */
     marks: () =>
       [...all.values()].flatMap(({ marker, city, size, box }) => {

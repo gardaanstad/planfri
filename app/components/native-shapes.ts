@@ -49,7 +49,7 @@ const weight: Record<Status, number> = { proposed: 0.85, planned: 1.15, construc
 const raised = 1.3;
 
 /** How a line is drawn: what's in it, how far its outline's two lines are apart inside, and how wide the outline is outside. */
-export type NativeLine = { core: TransitLadder; inside: TransitLadder; outside: TransitLadder };
+export type NativeLine = Record<"core" | "inside" | "outside", [zoom: number, width: number][]>;
 
 const made = new Map<string, NativeLine>();
 export function nativeLine(of: Exclude<LineOf, { is: "other" }>, status: Status, emphasized: boolean): NativeLine {
@@ -60,9 +60,16 @@ export function nativeLine(of: Exclude<LineOf, { is: "other" }>, status: Status,
     // The base map's zooms are MapLibre's, one less than the app's.
     const road = of.is === "road" ? roadWidths.map(([zoom, widths]): [number, number] => [zoom + 1, widths[of.of]]) : [];
     const core = (zoom: number) => (of.is === "rail" ? strandWidth("rest", of.mode, zoom) : Math.max(0.9, ladderAt(road, zoom) - 1));
-    // A railway's outline stands a little off it; a road's is its own two lines.
-    const inside = (zoom: number) => core(zoom) + (of.is === "rail" ? 2 * ladderAt(outlineGap, zoom) : 0);
-    made.set(key, (line = { core: ladder(core), inside: ladder(inside), outside: ladder((zoom) => inside(zoom) + 2 * edge(zoom)) }));
+    line = { core: [], inside: [], outside: [] };
+    for (const zoom of zooms) {
+      const own = core(zoom);
+      // A railway's outline stands a little off it; a road's is its own two lines.
+      const inside = own + (of.is === "rail" ? 2 * ladderAt(outlineGap, zoom) : 0);
+      line.core.push([zoom, own]);
+      line.inside.push([zoom, inside]);
+      line.outside.push([zoom, inside + 2 * edge(zoom)]);
+    }
+    made.set(key, line);
   }
   return line;
 }

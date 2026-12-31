@@ -6,18 +6,54 @@
  * what the specs read of it (tests/support.ts): what each layer draws of a
  * project, as they read MapLibre's.
  */
+import type { Point } from "../lib/data";
 import type { GlMap } from "./gl-map/gl-map";
 import { bandWidth } from "./gl-map/band";
 import type { Rgba } from "./gl-map/gl";
-import { sizeAt } from "./gl-map/sizes";
+import type { Geometry, ProjectDot, ProjectStroke } from "./gl-map/shapes";
+import { sizeAt, strengthNow } from "./gl-map/sizes";
 import type { ProjectSink } from "./map-project-layer";
 import { type Drawn, hiddenDot, hiddenShape, Tier } from "./map-projects";
-import { type Ink, type PaintEntry, projectDraws } from "./project-paint";
+import { worldOf } from "./map-view";
+import { type Draw, dotOf, type Ink, layered, type PaintEntry, strokesOf } from "./project-paint";
 
 /** A layer's paint for a project, as the specs read it (tests/support.ts's `DrawnPaint`). */
 export type DrawnPaint = { width?: number; opacity: number; color: string };
 
 const hex = ([r, g, b]: Rgba) => `#${[r, g, b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
+
+/** A project with its state, and what it's drawn with in it, until that changes. */
+type Entry = PaintEntry & { strokes?: Draw<ProjectStroke>[]; dots?: Draw<ProjectDot>[] };
+
+// Each shape's key on the GPU: a project changed is a new key.
+const keys = new WeakMap<Drawn, string>();
+let made = 0;
+const keyOf = (drawn: Drawn) => {
+  let key = keys.get(drawn);
+  if (!key) keys.set(drawn, (key = `${drawn.project.id}#${++made}`));
+  return key;
+};
+
+/** Projects' shapes for the renderer, their points parts of one array, which goes to its worker as one. Rings are kept open; drawn, an area's outline closes on its first point. */
+function geometriesOf(shapes: { key: string; drawn: Drawn }[]): Geometry[] {
+  const all = new Float64Array(shapes.reduce((sum, { drawn }) => sum + drawn.project.geometry.length + 1, 0) * 2);
+  let at = 0;
+  return shapes.map(({ key, drawn: { kind, project } }) => {
+    const { geometry } = project;
+    const area = kind !== "line";
+    const from = at;
+    const put = (point: Point) => {
+      const place = worldOf(point);
+      all[at++] = place[0];
+      all[at++] = place[1];
+    };
+    for (const point of geometry) put(point);
+    const [first] = geometry;
+    const last = geometry[geometry.length - 1];
+    if (area && (last[0] !== first[0] || last[1] !== first[1])) put(first);
+    return { key, area, points: all.subarray(from, at) };
+  });
+}
 
 export type GlProjectSink = ProjectSink & {
   /** A project is open: the others step back. */
@@ -37,16 +73,8 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
   let selecting = false;
   let frozen = false;
   let order: Drawn[] = [];
-  const entries = new Map<string, PaintEntry>();
-  // Each shape's key on the GPU: a project changed is a new key.
-  const keys = new WeakMap<Drawn, string>();
-  let made = 0;
-  const keyOf = (drawn: Drawn) => {
-    let key = keys.get(drawn);
-    if (!key) keys.set(drawn, (key = `${drawn.project.id}#${++made}`));
-    return key;
-  };
-  const entryOf = (drawn: Drawn): PaintEntry => {
+  const entries = new Map<string, Entry>();
+  const entryOf = (drawn: Drawn): Entry => {
     const id = drawn.project.id;
     let entry = entries.get(id);
     if (!entry || entry.drawn !== drawn) {
@@ -56,18 +84,31 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
     return entry;
   };
 
+  /** The shapes given to the renderer, by key: each as it's first drawn, as far out hardly one is. */
+  const given = new Map<string, Geometry>();
+  /** What a project's drawn with, worked out as it changes. */
+  const strokesNow = (entry: Entry) => (entry.strokes ??= strokesOf(entry, ink).map(({ draw, ...rest }) => ({ ...rest, draw: { key: keyOf(entry.drawn), ...draw } })));
+  const dotNow = (entry: Entry) => (entry.dots ??= dotOf(entry, ink));
+
   // Changes come in runs (a regrouping sets hundreds of states): drawn once
   // they're all in, before the next frame.
   let queued = false;
   const draw = () => {
     queued = false;
     if (!map.surface.alive()) return;
-    const { strokes, dots } = projectDraws(order.map(entryOf), selecting, ink);
+    const all = order.map(entryOf);
+    const fresh = all.flatMap((entry) => {
+      const key = strokesNow(entry)[0]?.draw.key;
+      return key === undefined || given.has(key) ? [] : [{ key, drawn: entry.drawn }];
+    });
+    if (fresh.length) {
+      for (const geometry of geometriesOf(fresh)) given.set(geometry.key, geometry);
+      map.setGeometries("projects", [...given.values()]);
+    }
     map.setDraws(
       "projects",
-      // Names keep clear of a status's line, solid; a proposal's light dashes let them through.
-      strokes.map(({ layer, id, draw }) => ({ key: keyOf(entries.get(id)!.drawn), ...draw, ...((layer.endsWith("-outline") || layer.endsWith("-line")) && !layer.startsWith("p-proposed") && { clear: true }) })),
-      dots.map(({ draw }) => draw),
+      layered(all.map(strokesNow)).map(({ draw }) => draw),
+      layered(all.map(dotNow)).map(({ draw }) => draw),
     );
   };
   const redraw = () => {
@@ -80,7 +121,7 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
   const change = (id: string, to: Partial<PaintEntry>) => {
     const entry = entries.get(id);
     if (!entry) return;
-    Object.assign(entry, to);
+    Object.assign(entry, to, to.shape ? { strokes: undefined } : { dots: undefined });
     redraw();
   };
 
@@ -90,19 +131,10 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       order = [...list];
       const ids = new Set(order.map((drawn) => drawn.project.id));
       for (const id of entries.keys()) if (!ids.has(id)) entries.delete(id);
-      for (const drawn of order) entryOf(drawn);
-      map.setGeometries(
-        "projects",
-        order.flatMap((drawn) => {
-          if (!drawn.kind) return [];
-          // Rings are kept open; drawn, an area's outline closes on its first point.
-          const points = drawn.world.flat();
-          const [x, y] = drawn.world[0];
-          const last = drawn.world[drawn.world.length - 1];
-          if (drawn.kind !== "line" && (last[0] !== x || last[1] !== y)) points.push(x, y);
-          return [{ key: keyOf(drawn), area: drawn.kind !== "line", points }];
-        }),
-      );
+      // One changed or gone lets its shape go.
+      const kept = new Set(order.map(keyOf));
+      for (const key of given.keys()) if (!kept.has(key)) given.delete(key);
+      map.setGeometries("projects", [...given.values()]);
       redraw();
     },
     shape: (id, shape) => change(id, { shape }),
@@ -117,12 +149,12 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       frozen = true;
     },
     setSelecting(on) {
-      if (on === selecting) return;
       selecting = on;
-      redraw();
+      map.setStepBack(on);
     },
     setInk(next) {
       ink = next;
+      for (const entry of entries.values()) entry.strokes = entry.dots = undefined;
       redraw();
     },
     pointsOf(id) {
@@ -151,18 +183,18 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
         x0 * view.scale - view.left <= view.width &&
         y1 * view.scale - view.top >= 0 &&
         y0 * view.scale - view.top <= view.height;
-      const { strokes, dots } = projectDraws([entry], selecting, ink);
       const out: Record<string, DrawnPaint> = {};
       const box = entry.drawn.box;
       if (box && inSight(...box))
-        for (const { layer, draw } of strokes) {
+        for (const { layer, draw } of strokesNow(entry)) {
           const width = draw.band ? bandWidth(draw.band, 1, view.zoom - 1) : sizeAt(draw.width, view.zoom);
           if (!draw.fill && width === 0) continue;
-          out[layer] = { ...(!draw.fill && { width }), opacity: draw.opacity, color: hex(draw.color) };
+          out[layer] = { ...(!draw.fill && { width }), opacity: strengthNow(draw, selecting), color: hex(draw.color) };
         }
-      for (const { layer, draw } of dots) {
-        if (!inSight(draw.x, draw.y, draw.x, draw.y) || draw.opacity === 0) continue;
-        out[layer] = { width: draw.radius, opacity: draw.opacity, color: hex(draw.strokeWidth ? draw.strokeColor : draw.color) };
+      for (const { layer, draw } of dotNow(entry)) {
+        const opacity = strengthNow(draw, selecting);
+        if (!inSight(draw.x, draw.y, draw.x, draw.y) || opacity === 0) continue;
+        out[layer] = { width: draw.radius, opacity, color: hex(draw.strokeWidth ? draw.strokeColor : draw.color) };
       }
       return out;
     },

@@ -790,6 +790,7 @@ function DrawerContent({
   screenEdge,
   layer = "z-50",
   motion,
+  enters = false,
   restOffset = false,
   floating,
   onMotion,
@@ -822,6 +823,8 @@ function DrawerContent({
   layer?: string;
   /** Moving at once (`instant`), or faster than usual (`quick`). */
   motion?: "instant" | "quick";
+  /** Mounted open, it comes in from below, as one opened later does, rather than standing in place. */
+  enters?: boolean;
   /** Size the content to the settled snap point; see `useDrawerMotion`. */
   restOffset?: boolean;
   /**
@@ -844,7 +847,7 @@ function DrawerContent({
 
   // Mounted while open or leaving. Opened later, it comes in from below.
   const [mounted, setMounted] = React.useState(open);
-  const [phase, setPhase] = React.useState<"starting" | "ending" | null>(null);
+  const [phase, setPhase] = React.useState<"starting" | "ending" | null>(open && enters ? "starting" : null);
   if (open && !mounted) {
     setMounted(true);
     setPhase("starting");
@@ -993,11 +996,12 @@ function DrawerContent({
   React.useLayoutEffect(() => {
     if (open && mounted) swipe.reset();
   }, [open, mounted, swipe]);
-  // In: a frame after its first style, read (measured, above) with
-  // `data-starting-style`.
+  // In: with the next frame, its first style read (measured, above) with
+  // `data-starting-style`. Rendered in that frame, not after it, so it's the
+  // first to show the slide under way.
   React.useLayoutEffect(() => {
     if (phase !== "starting") return;
-    const frame = requestAnimationFrame(() => setPhase(null));
+    const frame = requestAnimationFrame(() => flushSync(() => setPhase(null)));
     return () => cancelAnimationFrame(frame);
   }, [phase]);
   // At rest open, or gone once it has gone out.

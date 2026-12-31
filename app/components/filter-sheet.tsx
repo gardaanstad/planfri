@@ -12,13 +12,13 @@ import { cx } from "../lib/cn";
 import { trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import {
-  SheetGrip,
   sheetBackdrop,
   openedByKeyboard,
   sheetTitle,
   sheetTitleGap,
   slideSheetAway,
 } from "./action-sheet";
+import { SheetGrip } from "./sheet-grip";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 import { useDropdownShield } from "./dropdown-shield";
 import { unselectable } from "../lib/ui";

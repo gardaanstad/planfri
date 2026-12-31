@@ -1,27 +1,14 @@
 "use client";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { cx } from "../lib/cn";
+import { panelSizing } from "./use-sidebar-mode";
 
-const storageKey = "planfri-panel-width";
-// The narrow sidebar's layout, whole: its list count, order and views on
-// one line, and its bar with room to type in the search.
-const minWidth = 360;
-const maxWidth = 760;
-// The map keeps at least this much of the window.
-const minMap = 360;
-/** How the sidebar is sized, for the map's still to frame as the map will (`lib/map-still.ts`). */
-export const panelSizing = { key: storageKey, min: minWidth, max: maxWidth, minMap, share: 0.32, narrowest: 452, widest: 480 };
+const { key: storageKey, min: minWidth, max: maxWidth, minMap } = panelSizing;
 // Narrower, the sidebar's controls give way (`narrow:`, see globals.css):
 // its list's 450px inside the sheet's 1px border.
 const narrowBelow = 452;
 const keyStep = 16;
 const largeKeyStep = 64;
-
-/**
- * The widest the panel is before anyone resizes it, on a wide window; what
- * its photos are fetched for (`panelImageSizes` in panel-image.ts).
- */
-export const defaultMaxWidth = panelSizing.widest;
 
 /**
  * The width the panel has before anyone resizes it: 32% of the window, but

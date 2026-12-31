@@ -4,7 +4,7 @@
  * Phones' drawers: the explorer's own and each panel's (`PanelDrawer`).
  * Only phones draw them, so only phones load this, through drawer-part.tsx.
  */
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { useReading } from "./reading-mode";
 import {
@@ -186,19 +186,12 @@ export function PanelDrawer({
   children: ReactNode;
 }) {
   const reading = !!useReading()?.reading;
-  // Mounted open, a drawer stands in place. One opened after the page
-  // has loaded mounts closed and opens on the next frame, so it slides up;
-  // one the page was opened on, rendered by the server, stands in place.
+  // One opened after the page has loaded slides up; one the page was opened
+  // on, rendered by the server, stands in place.
   const opensInPlace = useHydrating();
-  const [entered, setEntered] = useState(opensInPlace);
   // Come to rest after sliding in; a page opened on it starts there.
   const [settled, setSettled] = useState(opensInPlace);
   const popupRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (entered) return;
-    const frame = requestAnimationFrame(() => setEntered(true));
-    return () => cancelAnimationFrame(frame);
-  }, [entered]);
   const enter = useEffectEvent(() => onEnter?.());
   // The point a wheel or a tap unfolds it to: the next one up.
   const unfold = snap
@@ -207,11 +200,11 @@ export function PanelDrawer({
   // Where a press on the folded drawer began, to tell a tap from a drag.
   const press = useRef<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
-    if (open && entered) enter();
-  }, [open, entered]);
+    if (open) enter();
+  }, [open]);
   return (
     <Drawer
-      open={open && entered}
+      open={open}
       snapPoints={snap?.points}
       snapPoint={snap?.point}
       onSnapPointChange={(point) => {
@@ -288,6 +281,7 @@ export function PanelDrawer({
               return;
             snap.onChange(unfold ?? 1);
           }}
+          enters={!opensInPlace}
           layer={stackLayers[Math.min(index, stackLayers.length - 1)]}
           contentClassName={cx(panelDrawerInnerClasses, "select-text")}
           handle={reading ? undefined : gripBar}

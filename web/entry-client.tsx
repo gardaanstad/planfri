@@ -6,7 +6,7 @@ import "@vitejs/plugin-react/preamble";
 import { hydrateRoot } from "react-dom/client";
 import { Document, type PageData } from "./document";
 import { loadPage } from "./pages";
-import { early } from "../app/lib/early";
+import { askEarly, early } from "../app/lib/early";
 import { dataArrived } from "../app/lib/page-data";
 import { reportError, watchCodeLoads, type ErrorKind } from "../app/lib/page-errors";
 
@@ -52,7 +52,9 @@ async function readExternal(data: PageData) {
 }
 
 const data = pageData();
-const [Page] = await Promise.all([loadPage(data.page), readExternal(data).then(dataArrived)]);
+const [Page] = await Promise.all([loadPage(data.page), data.external && readExternal(data).then(dataArrived)]);
+// Not before: it would take the line from the code.
+data.next?.forEach(askEarly);
 
 /** Logs an error React met as it would, and tells the server (production). */
 const report = (kind: ErrorKind) => (error: unknown, info: { componentStack?: string }) => {

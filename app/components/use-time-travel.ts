@@ -1,12 +1,13 @@
 "use client";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { ListProject } from "../lib/data";
+import type { ProjectsToCome } from "../lib/projects-to-come";
 import {
   storedTimeTravel,
   storeTimeTravel,
   subscribeTimeTravel,
 } from "../lib/explore-state";
-import { doneByYear, projectsInYear, yearRange } from "../lib/time-travel";
+import { doneByYear, firstYear, projectsInYear, yearRange } from "../lib/time-travel";
 
 /**
  * Tidsreise: the map and the list as they stood, or will stand, in a year.
@@ -16,9 +17,12 @@ import { doneByYear, projectsInYear, yearRange } from "../lib/time-travel";
  */
 export function useTimeTravel({
   projects,
+  toCome,
   initialYear,
 }: {
   projects: ListProject[];
+  /** What's said of them all, until they're in. */
+  toCome: ProjectsToCome | null;
   initialYear?: number;
 }) {
   const stored = useSyncExternalStore(
@@ -29,7 +33,10 @@ export function useTimeTravel({
   const [linked, setLinked] = useState(initialYear !== undefined);
   const open = stored || linked;
   const [nowYear] = useState(() => new Date().getFullYear());
-  const range = useMemo(() => yearRange(projects, nowYear), [projects, nowYear]);
+  const range = useMemo(
+    () => (toCome ? { min: firstYear, max: toCome.max } : yearRange(projects, nowYear)),
+    [projects, toCome, nowYear],
+  );
   const [chosen, setYear] = useState(initialYear ?? nowYear);
   const year = Math.min(Math.max(chosen, range.min), range.max);
   /** Another year than this. */
@@ -45,7 +52,7 @@ export function useTimeTravel({
     setLinked(false);
     storeTimeTravel(!open);
   }, [open, today]);
-  const done = useMemo(() => doneByYear(projects), [projects]);
+  const done = useMemo(() => (toCome ? new Map(toCome.done) : doneByYear(projects)), [projects, toCome]);
   // Stepping through the years hands the map the same project wherever its
   // status stays, so it redraws only those that change.
   const shown = useMemo(

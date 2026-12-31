@@ -56,7 +56,7 @@ export function UnreadProvider({
   initialUserId?: string;
 }) {
   const { user } = useAuth();
-  const { projects, activity } = useCommunity();
+  const { projects, activity, toCome } = useCommunity();
   const [state, setState] = useState({
     unread: initialUnread,
     userId: initialUserId,
@@ -81,11 +81,13 @@ export function UnreadProvider({
     },
     [userId],
   );
-  // The first community data is what the server counted with.
-  const initial = useRef({ projects, activity });
+  // The first community data is what the server counted with: once all of
+  // it is in, where the page opened with some of the projects.
+  const initial = useRef(toCome ? null : { projects, activity });
   useEffect(() => {
+    if (toCome) return;
+    const first = (initial.current ??= { projects, activity });
     if (!userId) return;
-    const first = initial.current;
     if (
       state.userId === userId &&
       first.projects === projects &&
@@ -97,7 +99,7 @@ export function UnreadProvider({
     });
     // state.userId only tells whether the first read is still current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, userId, projects, activity]);
+  }, [load, userId, projects, activity, toCome]);
 
   const unread = userId && state.userId === userId ? state.unread : null;
   const news = useMemo(

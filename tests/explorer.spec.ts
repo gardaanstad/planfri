@@ -26,6 +26,7 @@ import {
   shot,
   signIn,
   swipeDown,
+  wholeList,
   test,
   touchMove,
   uniqueName,
@@ -588,9 +589,41 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // Named by the chunks vite.config.mts makes: a module the phone's drawers
     // and a project's page share can bring all of `post` into the first load.
     const html = await (await page.goto("/", { waitUntil: "commit" }))!.text();
-    const first = [...html.matchAll(/<link rel="(?:modulepreload|stylesheet)"[^>]*href="\/assets\/([^"]+)"/g)].map(([, name]) => name);
+    const asked = [...html.matchAll(/<link rel="(?:modulepreload|stylesheet)"[^>]*href="\/assets\/([^"]+)"/g)].map(([, name]) => name);
+    // The page's own come first, then what it loads later, from the map's.
+    const later = asked.findIndex((name) => name.startsWith("map-shell-"));
+    expect(later, asked.join(" ")).toBeGreaterThan(0);
+    const first = asked.slice(0, later);
     expect(first.some((name) => name.startsWith("phone-drawers-")), first.join(" ")).toBe(true);
     expect(first.filter((name) => name.startsWith("post"))).toEqual([]);
+  });
+
+  test("the page is live with the projects it shows, and says the rest are on their way", async ({ page }) => {
+    let send = () => {};
+    const sent = new Promise<void>((resolve) => (send = resolve));
+    await page.route("**/api/projects?*", async (route) => {
+      await sent;
+      await route.continue();
+    });
+    await page.goto("/");
+    const list = page.getByRole("region", { name: "Prosjektliste" });
+    const cards = list.locator("[data-card-id]");
+    await expect(cards).toHaveCount(16);
+    // The list has room for them all, at 99px each.
+    const room = (await list.locator("[data-list-rest]").evaluate((rest) => (rest as HTMLElement).offsetHeight)) / 99;
+    expect(room).toBeGreaterThan(1);
+    const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
+    await search.fill("qqqq");
+    const waiting = page.getByText("Henter prosjektene …").filter({ visible: true });
+    await expect(waiting.first()).toBeVisible();
+    await expect(page.getByText("Ingen treff").filter({ visible: true })).toHaveCount(0);
+    send();
+    await expect(page.getByText("Ingen treff").filter({ visible: true }).first()).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await search.fill("");
+    await page.keyboard.press("Escape");
+    await wholeList(page);
+    await expect(cards).toHaveCount(16 + room);
   });
 
   test("Les mer is there once the whole description is, though its box is as tall", async ({ page, request }) => {
@@ -812,6 +845,22 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, 0.58);
   });
 
+  test("a tap that opens a project from the map presses nothing in its sheet", async ({ page }) => {
+    // The project in the middle of the screen, where its sheet comes up under the finger.
+    await page.goto("/?kart=59.9100,10.7500,13");
+    await foldList(page);
+    await pressOnMap(page, project.id);
+    await expect(page).toHaveURL(atProject);
+    await expectDrawerHeight(page, 0.58, "project");
+    // The tap's click comes after what it opened.
+    await page.waitForTimeout(200);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(page).toHaveURL(atProject);
+    // And the next press is one: its photo opens.
+    await page.locator("[data-project-drawer] [data-lead-gallery] img").first().tap();
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+  });
+
   test("a tap on the map closes a project opened from it", async ({ page }) => {
     await page.goto("/?kart=59.9100,10.7500,13");
     await foldList(page);
@@ -839,8 +888,9 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const kart = () => new URL(page.url()).searchParams.get("kart")!;
     await expect.poll(kart).toMatch(/,6$/);
     const before = kart().split(",").map(Number);
-    // Grouped at this zoom: opened from its stand-in, as from the list.
-    await page.locator(`[data-project-id="${project.id}"]`).dispatchEvent("click");
+    // Grouped at this zoom, with no stand-in on the map: opened from the list, once the map's up, to have a view to go back to.
+    await settled(page);
+    await page.locator(`[data-card-id="${project.id}"] [data-card-link]`).dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
     await expect.poll(() => Number(kart().split(",")[2])).toBeGreaterThan(10);
     await page
@@ -981,7 +1031,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(page).toHaveURL(atList);
     await expectDrawerHeight(page, 1);
     await settled(page);
-    expect(await order()).toEqual(before.order);
+    // Rows further down may have been drawn since.
+    expect((await order()).slice(0, before.order.length)).toEqual(before.order);
     expect(await scroller.evaluate((element) => element.scrollTop)).toBe(
       before.scroll,
     );
@@ -2777,10 +2828,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // leaves in sight: the map's centre stands west of it.
     await page.goto("/");
     await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,\d+\.\d+,[56](\.5)?$/);
+    await wholeList(page);
     await expect(card(page, "Nyhavna")).toBeVisible();
     await expect(card(page, project.title)).toBeVisible();
     // A shared view opens where it was shared, and narrows the list to its place.
     await page.goto(oslo);
+    await wholeList(page);
     await expect(card(page, project.title)).toBeVisible();
     await expect(card(page, "Nyhavna")).toHaveCount(0);
     await page.getByRole("button", { name: "Zoom ut", exact: true }).click();
@@ -3451,6 +3504,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto(oslo);
     const list = listRegion(page);
     await settled(page);
+    await wholeList(page);
     await expect(card(page, "Nyhavna")).toHaveCount(0);
     const id = await list.locator("[data-card-id]").last().getAttribute("data-card-id");
     const target = list.locator(`[data-card-id="${id}"]`);
@@ -3783,6 +3837,7 @@ test.describe("the place follows the map", () => {
       await page.goto(
         "/?kart=59.9100,10.1900,9&status=proposed,planned,construction",
       );
+      await wholeList(page);
       // Zoomed out over Oslo, the view names no place yet.
       await expect(place(page, "Norge")).toHaveText("Norge");
       const zoomIn = page.getByRole("button", { name: "Zoom inn", exact: true });

@@ -33,12 +33,14 @@ import { clusterZoom, type Group, groupsAt, pillHeight } from "./map-groups";
 import {
   areaInSight,
   boundsZoom,
+  boxContains,
   boxOf,
   lineInSight,
   padBox,
   type Pointer,
   pointOf,
   screenOf,
+  type View,
   worldAt,
   worldOf,
   type XY,
@@ -63,22 +65,25 @@ const projectTooltip = (project: ListProject) =>
       .join(" · "),
   );
 
-/** A project as drawn, with what's on screen for it and the state it's drawn in. */
-type Entry = Drawn & {
+/** A project on the map, with what's on screen for it and the state it's drawn in. */
+type Entry = {
+  drawn: Drawn;
   /** Its place in the order the projects came in. */
   order: number;
-  /**
-   * Focusable stand-ins over the shape and the dot, for the keyboard and
-   * assistive technology: the shape's kept while the project is drawn, the
-   * dot's only while the dot shows.
-   */
-  shapeButton: HTMLButtonElement | null;
-  dotButton: HTMLButtonElement | null;
+  /** What of it the map shows, if it's in no group: its shape or its dot, never both. */
+  shown: "shape" | "dot" | null;
+  /** A focusable stand-in over that, for the keyboard and assistive technology, while it's in view. */
+  standIn: HTMLButtonElement | null;
   shape: ShapeState;
   dotState: DotState;
 };
 
-const same = <State extends object>(a: State, b: State) => (Object.keys(a) as (keyof State)[]).every((key) => a[key] === b[key]);
+const same = <State extends object>(a: State, b: State) => {
+  for (const key in a) if (a[key] !== b[key]) return false;
+  return true;
+};
+/** Which attribute a stand-in names its project by. */
+const standsBy = { shape: "data-project-id", dot: "data-project-dot" } as const;
 
 /**
  * What draws the projects: the projects drawn, stacked in the order they
@@ -107,10 +112,8 @@ export type ProjectLayer = {
   setProjects: (projects: ListProject[]) => void;
   /** The map came to rest and the groups and stand-ins haven't followed yet (for tests). */
   settling: () => boolean;
-  /** The open project. */
-  select: (id: string | null) => void;
-  /** Drawn selected along with the open project: an open programme's sections. */
-  selectGroup: (ids: ReadonlySet<string>) => void;
+  /** The open project, and those drawn selected along with it: an open programme's sections. */
+  select: (id: string | null, group: ReadonlySet<string>) => void;
   /** Drawn as the selected one, e.g. while its list card is hovered. */
   highlight: (id: string | null) => void;
   /**
@@ -132,8 +135,8 @@ export type ProjectLayer = {
 };
 
 /** Projects as drawn, in the order they stack within their tiers: by status, then as they came. */
-const stackedOf = (list: (Drawn & { order: number })[]) =>
-  [...list].sort((a, b) => statusStack[a.project.status] - statusStack[b.project.status] || a.order - b.order);
+const stackedOf = (list: Entry[]) =>
+  [...list].sort((a, b) => statusStack[a.drawn.project.status] - statusStack[b.drawn.project.status] || a.order - b.order).map(({ drawn }) => drawn);
 
 export function createProjectLayer(
   map: MapSurface,
@@ -149,9 +152,9 @@ export function createProjectLayer(
     onMarks: (marks: ProjectMarks) => void;
   },
 ): ProjectLayer {
-  // Each project as drawn, in the order they came in, kept while the
-  // project is unchanged so filtering touches only those that come and go.
-  const drawn = new Map<string, Entry>();
+  // Each project, in the order they came in, kept while the project is
+  // unchanged so filtering touches only those that come and go.
+  const entries = new Map<string, Entry>();
   let selectedId = options.selected;
   let group: ReadonlySet<string> = options.group;
   let highlightedId = options.highlighted;
@@ -159,7 +162,7 @@ export function createProjectLayer(
   let absorbed: ReadonlySet<string> = options.absorbed;
   /** A line the network has, with none of its own for now. */
   const inNetwork = (id: string) => {
-    const { project, toCome } = drawn.get(id) ?? {};
+    const { project, toCome } = entries.get(id)?.drawn ?? {};
     if (project?.status !== "completed" || toCome || !absorbed.has(id) || id === focusedId) return false;
     // Open, the network draws its track whole; brought out for a moment, or as one of a programme's, it has a line of its own.
     return id === selectedId || (!group.has(id) && id !== highlightedId && id !== pointedId);
@@ -182,7 +185,7 @@ export function createProjectLayer(
   const setShape = (entry: Entry, next: ShapeState, force = false) => {
     if ((!force && same(entry.shape, next)) || !sink.alive()) return;
     entry.shape = next;
-    if (entry.kind) sink.shape(entry.project.id, next);
+    if (entry.drawn.kind) sink.shape(entry.drawn.project.id, next);
   };
   // Dots fade in as they appear, as shapes collapse into them on zooming
   // out: each a little later in its fade, frame by frame.
@@ -206,10 +209,11 @@ export function createProjectLayer(
     if ((!force && same(entry.dotState, next)) || !sink.alive()) return;
     const appears = entry.dotState.tier === Tier.Hidden && next.tier !== Tier.Hidden;
     entry.dotState = next;
-    sink.dot(entry.project.id, next);
+    const { id } = entry.drawn.project;
+    sink.dot(id, next);
     if (appears && placed && !force && !reducedMotion()) {
-      appearing.set(entry.project.id, performance.now());
-      sink.appear(entry.project.id, 0);
+      appearing.set(id, performance.now());
+      sink.appear(id, 0);
       appearFrame ||= requestAnimationFrame(fadeIn);
     }
   };
@@ -229,19 +233,18 @@ export function createProjectLayer(
     restyle(id);
   };
   // Focus comes back to a project's stand-in once it closes; a pointer shows no ring.
-  const open = ({ project }: Entry, button: HTMLButtonElement | null) => {
-    quietFocus(button);
-    options.onSelect(project.id);
+  const open = ({ drawn, standIn }: Entry) => {
+    quietFocus(standIn);
+    options.onSelect(drawn.project.id);
   };
-  const standIn = (entry: Entry, part: "dot" | "shape", before: Element | null = null) => {
-    const { id, title, status } = entry.project;
+  const makeStandIn = (entry: Entry, before: Element | null) => {
+    const { id, title, status } = entry.drawn.project;
     const button = element("button", status === "proposed" ? "is-proposed" : "");
     button.type = "button";
-    button.hidden = part === "shape";
     button.setAttribute("aria-label", `${title}, ${statuses[status].label}`);
-    button.setAttribute(part === "dot" ? "data-project-dot" : "data-project-id", id);
+    button.classList.toggle("is-selected", isSelected(id));
     // Pressed as a button, it takes focus as the shape would.
-    button.addEventListener("click", () => open(entry, button));
+    button.addEventListener("click", () => open(entry));
     // The keyboard's focus rings the shape or dot and names it, as a
     // pointer over it would; a press's focus shows neither.
     button.addEventListener("focus", ringFocus);
@@ -249,28 +252,60 @@ export function createProjectLayer(
     standIns.insertBefore(button, before);
     return button;
   };
+  /** A stand-in over its shape or dot. */
+  const placeOver = ({ drawn, shown, standIn, dotState }: Entry, view: View) => {
+    if (!standIn) return;
+    if (shown === "shape") return drawn.box && placeOverBox(view, standIn, drawn.box);
+    const [x, y] = screenOf(view, drawn.anchor);
+    const r = dotRadius(dotState.grown);
+    placeStandIn(standIn, x - r, y - r, r * 2, r * 2);
+  };
   /**
-   * The shapes' stand-ins not made yet, once the map is up and the page
-   * idle, in the projects' order: zoomed out, hardly a shape shows, and
-   * some hundreds of hidden buttons held the map's first view back.
+   * The stand-ins, for what the map shows in the view and nothing else:
+   * some hundreds of projects had one each, all but a few out of sight, and
+   * every one was the page's to style and place as the map came to rest.
+   * In the projects' order, for Tab to go through them in; one with focus
+   * stays, wherever the map goes.
    */
-  let standInsLater = 0;
-  const idle = typeof requestIdleCallback === "function";
-  const makeStandIns = (deadline?: IdleDeadline) => {
-    standInsLater = 0;
+  const placeStandIns = () => {
+    dropLater();
     if (!map.alive()) return;
+    const now = map.view();
+    const view = pane.viewFor(now);
+    const [left, top] = worldAt(now, [0, 0]);
+    const [right, bottom] = worldAt(now, [now.width, now.height]);
+    const inView = ({ drawn, shown }: Entry) => {
+      if (shown === "dot") return boxContains([left, top, right, bottom], drawn.anchor);
+      const { box } = drawn;
+      return box !== null && box[0] <= right && box[2] >= left && box[1] <= bottom && box[3] >= top;
+    };
     let next: Element | null = null;
-    for (const entry of [...drawn.values()].reverse()) {
-      if (entry.kind && !entry.shapeButton) {
-        if (deadline && deadline.timeRemaining() < 1) return laterStandIns();
-        entry.shapeButton = standIn(entry, "shape", next);
-        entry.shapeButton.classList.toggle("is-selected", isSelected(entry.project.id));
+    for (const entry of [...entries.values()].reverse()) {
+      const { shown } = entry;
+      if (!shown || !(inView(entry) || (entry.standIn && entry.standIn === document.activeElement))) {
+        entry.standIn?.remove();
+        entry.standIn = null;
+        continue;
       }
-      next = entry.shapeButton ?? next;
+      const button: HTMLButtonElement = (entry.standIn ??= makeStandIn(entry, next));
+      if (!button.hasAttribute(standsBy[shown])) {
+        button.removeAttribute(standsBy[shown === "dot" ? "shape" : "dot"]);
+        button.setAttribute(standsBy[shown], entry.drawn.project.id);
+      }
+      placeOver(entry, view);
+      next = button;
     }
   };
+  // The first, once the map is up and the page idle: they'd hold the map's first view back.
+  let standInsLater = 0;
+  const idle = typeof requestIdleCallback === "function";
   const laterStandIns = () => {
-    standInsLater ||= idle ? requestIdleCallback(makeStandIns) : window.setTimeout(makeStandIns, 500);
+    standInsLater ||= idle ? requestIdleCallback(placeStandIns, { timeout: 500 }) : window.setTimeout(placeStandIns, 200);
+  };
+  const dropLater = () => {
+    if (idle) cancelIdleCallback(standInsLater);
+    else window.clearTimeout(standInsLater);
+    standInsLater = 0;
   };
   // Whether the focused stand-in is the keyboard's, ringed and named;
   // read again as focus moves and as the keyboard comes into use.
@@ -294,47 +329,28 @@ export function createProjectLayer(
   const modality = new MutationObserver(() => requestAnimationFrame(ringFocus));
   modality.observe(document.documentElement, { attributes: true, attributeFilter: ["data-pointer"] });
   const add = (project: ListProject): Entry => {
-    const entry: Entry = {
-      ...drawnOf(project),
-      order: order++,
-      shapeButton: null,
-      dotButton: null,
-      shape: hiddenShape,
-      dotState: hiddenDot,
-    };
-    if (entry.kind && placed) entry.shapeButton = standIn(entry, "shape");
-    return entry;
+    return { drawn: drawnOf(project), order: order++, shown: null, standIn: null, shape: hiddenShape, dotState: hiddenDot };
   };
-  const remove = (entry: Entry) => {
-    if (pointedId === entry.project.id) pointedId = null;
-    if (hovered?.drawn === entry) hovered = null;
-    entry.shapeButton?.remove();
-    entry.dotButton?.remove();
-    appearing.delete(entry.project.id);
-    sink.forget(entry.project.id);
-  };
-
-  /** Where each shown shape and dot lies, for its stand-in. */
-  const layout = () => {
-    const view = pane.viewFor(map.view());
-    for (const entry of drawn.values()) {
-      if (entry.shapeButton && !entry.shapeButton.hidden && entry.box) placeOverBox(view, entry.shapeButton, entry.box);
-      if (entry.dotButton) {
-        const [x, y] = screenOf(view, entry.anchor);
-        const r = dotRadius(entry.dotState.grown);
-        placeStandIn(entry.dotButton, x - r, y - r, r * 2, r * 2);
-      }
-    }
+  const remove = ({ drawn, standIn }: Entry) => {
+    const { id } = drawn.project;
+    if (pointedId === id) pointedId = null;
+    if (hovered?.drawn === drawn) hovered = null;
+    standIn?.remove();
+    appearing.delete(id);
+    sink.forget(id);
   };
 
   // What's under the pointer: a project's dot, its shape, or a district's
   // inside, among those shown.
   const candidates = function* () {
-    for (const entry of drawn.values()) {
-      const half = laidOut.get(entry.project.id);
-      yield { drawn: entry, shape: entry.shape.tier || (showsShape(entry) && !inNetwork(entry.project.id) ? Tier.Base : Tier.Hidden), dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order, half: typeof half === "number" ? half : 0 };
+    for (const { drawn, shown, shape, dotState, order } of entries.values()) {
+      if (!shown) continue;
+      const { id } = drawn.project;
+      const half = laidOut.get(id);
+      yield { drawn, shape: shape.tier || (shown === "shape" && !inNetwork(id) ? Tier.Base : Tier.Hidden), dot: dotState.tier, grown: dotState.grown, order, half: typeof half === "number" ? half : 0 };
     }
   };
+  const entryOf = (drawn: Drawn) => entries.get(drawn.project.id)!;
   let hovered: Hit | null = null;
   // A project opened under the pointer, whose tooltip waits for the
   // pointer to leave it and come back.
@@ -345,23 +361,24 @@ export function createProjectLayer(
     hovered = hit;
     if (hit?.drawn !== dismissed) dismissed = null;
     if (previous && !same) {
-      const entry = previous.drawn as Entry;
+      const entry = entryOf(previous.drawn);
       setShape(entry, { ...entry.shape, hovered: false });
-      if (previous.part === "dot" || entry.kind === "line") unpoint(entry.project.id);
+      if (previous.part === "dot" || previous.drawn.kind === "line") unpoint(previous.drawn.project.id);
     }
     if (!hit || !at) {
       hoverTip.hide();
       return;
     }
-    const entry = hit.drawn as Entry;
+    const { project, kind } = hit.drawn;
     if (!same) {
+      const entry = entryOf(hit.drawn);
       if (hit.part !== "dot") setShape(entry, { ...entry.shape, hovered: true });
       // An alignment comes out as when open, the rest left as they are.
-      if (hit.part === "dot" || entry.kind === "line") point(entry.project.id);
+      if (hit.part === "dot" || kind === "line") point(project.id);
     }
     // Sticky: it follows the pointer, rather than pinning to the middle.
-    if (entry === dismissed) hoverTip.hide();
-    else hoverTip.show(entry.project.id, () => projectTooltip(entry.project), map.unproject(at));
+    if (hit.drawn === dismissed) hoverTip.hide();
+    else hoverTip.show(project.id, () => projectTooltip(project), map.unproject(at));
   };
 
   const markers = groupMarkers(map, { onPress: (list, city) => zoomToGroup(list, city), onSized: () => options.onMarks(marks()) });
@@ -376,9 +393,14 @@ export function createProjectLayer(
   /**
    * The groups at each zoom step, for the projects there are and those
    * open: kept until either changes, and the steps either side worked out
-   * while the map rests, so crossing one is no wait.
+   * while the map rests, so crossing one is no wait. Those with nothing
+   * open are kept while something is, as it closes again.
    */
-  const groupings = new Map<number, Group[]>();
+  const atRest = new Map<number, Group[]>();
+  let groupings = atRest;
+  const groupAfresh = () => {
+    groupings = selectedId || group.size ? new Map() : atRest;
+  };
   const groupsOn = (zoom: number): Group[] => {
     let groups = groupings.get(zoom);
     if (!groups) groupings.set(zoom, (groups = groupsFor(zoom)));
@@ -397,14 +419,25 @@ export function createProjectLayer(
     if (zoom >= clusterZoom) return [];
     // The open project's shape stays clear: a group that would sit on it
     // shows its projects one by one instead.
-    const open = selectedId ? drawn.get(selectedId) : undefined;
-    const keepClear = open && open.project.geometry.length > 1 ? padBox(boxOf(open.project.geometry), 0.15) : null;
+    const open = selectedId ? entries.get(selectedId)?.drawn.project : undefined;
+    const keepClear = open && open.geometry.length > 1 ? padBox(boxOf(open.geometry), 0.15) : null;
     return groupsAt(zoom, {
-      drawn: drawn.values(),
-      apart: (entry) => isSelected(entry.project.id),
+      drawn: [...entries.values()].map(({ drawn }) => drawn),
+      apart: ({ project }) => isSelected(project.id),
       step: step(),
       keepClear,
     });
+  };
+  /** A group's projects, and the name its marker goes by: once for each, as those at rest come back. */
+  const named = new WeakMap<Group, { list: ListProject[]; ids: string[]; key: string }>();
+  const namesOf = (of: Group) => {
+    let names = named.get(of);
+    if (!names) {
+      const list = of.members.map(({ project }) => project);
+      const ids = list.map(({ id }) => id);
+      named.set(of, (names = { list, ids, key: [...ids].sort().join(" ") }));
+    }
+    return names;
   };
   const cluster = () => {
     window.clearTimeout(firstGrouping);
@@ -422,10 +455,9 @@ export function createProjectLayer(
     const hadFocus = ({ marker }: GroupMarker, ids: string[]) => {
       if (marker.element.contains(document.activeElement)) lostFocus = ids;
     };
-    for (const { members, at, city, hides } of groupsOn(zoom)) {
-      const list = members.map((entry) => entry.project);
-      const ids = list.map((project) => project.id);
-      const key = [...ids].sort().join(" ");
+    for (const grouping of groupsOn(zoom)) {
+      const { at, city, hides } = grouping;
+      const { list, ids, key } = namesOf(grouping);
       kept.add(key);
       const group = markers.place(key, list, city, at, (lost) => hadFocus(lost, ids));
       group.hides = hides ?? [];
@@ -440,37 +472,25 @@ export function createProjectLayer(
         hadFocus(group, key.split(" "));
         markers.drop(key);
       }
-    for (const entry of drawn.values()) {
-      const ungrouped = !grouped.has(entry.project.id);
-      const small = zoom < entry.dotZoom;
-      // A project shows as its shape or its dot, never both.
-      const shapeShown = ungrouped && !small && entry.kind !== null;
-      const dotShown = ungrouped && small;
-      if (shapeShown) entry.shapeButton ??= standIn(entry, "shape");
-      if (entry.shapeButton) entry.shapeButton.hidden = !shapeShown;
-      if (dotShown && !entry.dotButton) entry.dotButton = standIn(entry, "dot");
-      else if (!dotShown && entry.dotButton) {
-        entry.dotButton.remove();
-        entry.dotButton = null;
-      }
-      if (!shapeShown && hovered?.drawn === entry && hovered.part !== "dot") hoverOn(null, null);
-      if (!dotShown && hovered?.drawn === entry && hovered.part === "dot") hoverOn(null, null);
-      drawAs(entry, shapeShown, dotShown);
+    for (const entry of entries.values()) {
+      const { drawn } = entry;
+      const shown = grouped.has(drawn.project.id) ? null : drawn.isDotAt(zoom) ? "dot" : drawn.kind && "shape";
+      if (shown === entry.shown) continue;
+      entry.shown = shown;
+      if (hovered?.drawn === drawn) hoverOn(null, null);
+      drawAs(entry);
     }
+    if (placed) placeStandIns();
+    else laterStandIns();
+    placed = true;
     // Focus on a group that went moves to the first of its projects (its
     // own group now, its dot or its shape), rather than out of the map.
     if (lostFocus.length) {
-      const standing = (id: string) => {
-        const { dotButton, shapeButton } = drawn.get(id) ?? {};
-        return groupOf.get(id)?.marker.element ?? [dotButton, shapeButton].find((button) => button && !button.hidden);
-      };
+      const standing = (id: string) => groupOf.get(id)?.marker.element ?? entries.get(id)?.standIn;
       (lostFocus.map(standing).find(Boolean) ?? map.canvas).focus({ preventScroll: true });
     }
-    if (!placed) laterStandIns();
-    placed = true;
     // New pills' marks wait for the page to lay them out.
     if (markers.sized()) options.onMarks(marks());
-    layout();
   };
   /** The dots and groups as placed, for the base map's labels to keep clear of. */
   const marks = (): ProjectMarks => ({
@@ -478,32 +498,28 @@ export function createProjectLayer(
     cities: [...markers.values()].flatMap((group) => (group.city ? group.hides : [])),
     features: [
       ...markers.marks(),
-      ...[...drawn.values()]
+      ...[...entries.values()]
         .filter((entry) => entry.dotState.tier !== Tier.Hidden)
-        .map((entry) => markAt(entry.dot, dotRadius(entry.dotState.grown) * 2 + 2)),
+        .map((entry) => markAt(entry.drawn.dot, dotRadius(entry.dotState.grown) * 2 + 2)),
     ],
   });
   /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
   const isUp = (id: string, project: ListProject) =>
     isSelected(id) || (project.status !== "proposed" && (id === highlightedId || id === pointedId));
-  /** Whether a project shows as its shape, if only as the street laid out along it. */
-  const showsShape = (entry: Entry) => Boolean(entry.shapeButton && !entry.shapeButton.hidden);
   /** Sets a project's feature state for whether it shows, and how. */
-  const drawAs = (
-    entry: Entry,
-    shapeShown = showsShape(entry),
-    dotShown = entry.dotState.tier !== Tier.Hidden,
-  ) => {
-    const id = entry.project.id;
+  const drawAs = (entry: Entry) => {
+    const { project } = entry.drawn;
+    const { id } = project;
     const selected = isSelected(id);
     const emphasized = selected || id === highlightedId || id === pointedId;
-    const up = isUp(id, entry.project);
+    const up = isUp(id, project);
     const focused = id === focusedId;
     const aside = !focused && laidOut.has(id) && !(laidOut.get(id) === "beside" && emphasized);
     // Hovered, an alignment or dot brightens too; open, it keeps its colour.
     const lit = emphasized && !selected;
     setShape(entry, {
-      tier: !shapeShown || aside || inNetwork(id) ? Tier.Hidden : up ? Tier.Top : emphasized ? Tier.Raised : Tier.Base,
+      // Its street laid out along it, or its track the network's, it's drawn as that.
+      tier: entry.shown !== "shape" || aside || inNetwork(id) ? Tier.Hidden : up ? Tier.Top : emphasized ? Tier.Raised : Tier.Base,
       selected,
       lit,
       emphasized,
@@ -513,13 +529,13 @@ export function createProjectLayer(
     // A dot under the pointer keeps its size; open or its card hovered, it grows.
     const grown = selected || id === highlightedId;
     setDot(entry, {
-      tier: !dotShown ? Tier.Hidden : up ? Tier.Top : Tier.Base,
+      tier: entry.shown !== "dot" ? Tier.Hidden : up ? Tier.Top : Tier.Base,
       selected,
       lit,
       grown,
       focused,
     });
-    for (const button of [entry.shapeButton, entry.dotButton]) button?.classList.toggle("is-selected", selected);
+    entry.standIn?.classList.toggle("is-selected", selected);
   };
   /**
    * The first zoom step from `from` on where a group no longer stands as
@@ -589,19 +605,20 @@ export function createProjectLayer(
       });
   };
   const style = (id: string | null) => {
-    const entry = id ? drawn.get(id) : undefined;
+    const entry = id ? entries.get(id) : undefined;
     if (!id || !entry) return;
     drawAs(entry);
     // Opened, the panel names it: its tooltip goes until the pointer
     // comes back to it.
-    if (isSelected(id) && hovered?.drawn === entry) {
-      dismissed = entry;
+    if (isSelected(id) && hovered?.drawn === entry.drawn) {
+      dismissed = entry.drawn;
       hoverTip.hide();
     }
     const marker = groupOf.get(id);
     // Inside a group, the group lights up in its place.
     marker?.marker.element.classList.toggle("is-highlighted", groupOf.get(highlightedId ?? "") === marker);
-    if (!marker && entry.dotButton) layout();
+    // A dot brought out is larger.
+    if (entry.shown === "dot") placeOver(entry, pane.viewFor(map.view()));
   };
   // A hovered card's project shows its tooltip centred over it: over the
   // group it sits in, its dot, the midpoint of its line or the top of its
@@ -615,43 +632,39 @@ export function createProjectLayer(
       if (other !== button) other.removeAttribute("aria-describedby");
     button?.setAttribute("aria-describedby", hintTip.element.id);
   };
-  // Tab goes only to what's in sight: the map holds every project's
-  // stand-in, most of them out of view, where focus would be lost from
-  // sight for hundreds of presses. Told as the key goes down, so it follows
-  // the panels too, and costs a pointer nothing.
+  // Tab goes only to what's in sight: the map runs on under the list and
+  // the sheets, and a shape's box reaches past what's drawn, where focus
+  // would be lost from sight. Told as the key goes down, so it follows the
+  // panels too, and costs a pointer nothing.
   const tabStops = (event: KeyboardEvent) => {
     if (event.key !== "Tab" || !placed) return;
+    if (standInsLater) placeStandIns();
     const view = map.view();
     const [x0, y0, x1, y1] = map.sight();
     const [left, top] = worldAt(view, [x0, y0]);
     const [right, bottom] = worldAt(view, [x1, y1]);
     const within = ([x, y]: XY) => x >= left && x <= right && y >= top && y <= bottom;
-    const shows = ({ kind, box, world }: Entry) => {
-      if (!box || box[0] > right || box[2] < left || box[1] > bottom || box[3] < top) return false;
-      return (kind === "line" ? lineInSight(world, [left, top, right, bottom]) : areaInSight(world, [left, top, right, bottom])) > 0;
-    };
-    const take = (element: HTMLElement | null, taken: boolean) => {
+    const shows = ({ drawn: { kind, world, anchor }, shown }: Entry) =>
+      shown === "dot" ? within(anchor) : (kind === "line" ? lineInSight(world, [left, top, right, bottom]) : areaInSight(world, [left, top, right, bottom])) > 0;
+    const take = (element: HTMLElement, taken: boolean) => {
       const index = taken ? 0 : -1;
-      if (element && element.tabIndex !== index) element.tabIndex = index;
+      if (element.tabIndex !== index) element.tabIndex = index;
     };
-    for (const entry of drawn.values()) {
-      if (entry.shapeButton && !entry.shapeButton.hidden) take(entry.shapeButton, shows(entry));
-      take(entry.dotButton, within(entry.anchor));
-    }
+    for (const entry of entries.values()) if (entry.standIn) take(entry.standIn, shows(entry));
     for (const { marker } of markers.values()) take(marker.element, within(worldOf(marker.at())));
   };
   window.addEventListener("keydown", tabStops, true);
   const placeHint = () => {
     const id = highlightedId ?? focusedId;
-    const entry = id ? drawn.get(id) : undefined;
+    const entry = id ? entries.get(id) : undefined;
     if (!id || !entry || (id === selectedId && id !== focusedId)) {
       hintTip.hide();
       describe(null);
       return;
     }
-    const { project } = entry;
+    const { project, kind, anchor } = entry.drawn;
     const marker = groupOf.get(id);
-    const line = entry.kind === "line";
+    const line = kind === "line";
     const dot = entry.dotState.tier !== Tier.Hidden;
     const point = Boolean(marker) || dot;
     const area = !point && !line;
@@ -662,7 +675,7 @@ export function createProjectLayer(
     const markerAt: XY | null = groupAt ? screenOf(view, worldOf(groupAt)) : null;
     const shown = point
       ? (() => {
-          const [x, y] = markerAt ?? screenOf(view, entry.anchor);
+          const [x, y] = markerAt ?? screenOf(view, anchor);
           return x >= inSight[0] && x <= inSight[2] && y >= inSight[1] && y <= inSight[3];
         })()
       : line
@@ -684,7 +697,7 @@ export function createProjectLayer(
       const xs = clamped.map(([x]) => x);
       const top = Math.min(...clamped.map(([, y]) => y));
       at = pointOf(worldAt(view, [(Math.min(...xs) + Math.max(...xs)) / 2, top]));
-    } else at = entry.dot;
+    } else at = entry.drawn.dot;
     // Clear of the marker or line the tooltip points at.
     const lift = marker
       ? (marker.size ?? pillHeight) / 2
@@ -694,7 +707,7 @@ export function createProjectLayer(
           ? bandWeight(project, true) / 2
           : 2;
     hintTip.show(id, () => projectTooltip(project), at, { offset: -(lift + 4) });
-    describe(id === focusedId ? (dot ? entry.dotButton : entry.shapeButton) : null);
+    describe(id === focusedId ? entry.standIn : null);
   };
   /** Draws the projects afresh as their state changed. */
   const restyle = (...ids: (string | null)[]) => {
@@ -708,7 +721,7 @@ export function createProjectLayer(
   // Regrouped as the zoom crosses a step; the stand-ins follow every move.
   const settled = () => {
     if (stepAt() !== groupedAt) cluster();
-    else layout();
+    else placeStandIns();
     placeHint();
     groupAhead();
   };
@@ -730,39 +743,41 @@ export function createProjectLayer(
       at: (at) => hitAt(worldAt(map.view(), at), map.zoom(), candidates(), reach),
       hover: hoverOn,
       press: ({ drawn, part }) => {
-        const entry = drawn as Entry;
-        if (part === "dot") options.onSelect(entry.project.id);
-        else open(entry, entry.shapeButton);
+        if (part === "dot") options.onSelect(drawn.project.id);
+        else open(entryOf(drawn));
       },
     },
     settling: () => settling !== 0,
-    standInOf: (hit) => {
-      const entry = hit.drawn as Entry;
-      return hit.part === "dot" ? entry.dotButton : entry.shapeButton;
+    standInOf({ drawn }) {
+      const entry = entryOf(drawn);
+      // Pressed before the map came to rest.
+      if (!entry.standIn) placeStandIns();
+      return entry.standIn;
     },
     // Projects that stay keep their stand-ins; changed ones are drawn afresh.
     setProjects(projects) {
       const wanted = new Map(projects.map((project) => [project.id, project]));
       let changed = false;
-      for (const [id, entry] of drawn)
-        if (wanted.get(id) !== entry.project) {
+      for (const [id, entry] of entries)
+        if (wanted.get(id) !== entry.drawn.project) {
           remove(entry);
-          drawn.delete(id);
+          entries.delete(id);
           changed = true;
         }
-      const kept = drawn.size;
-      const list = [...wanted.values()].map((project) => drawn.get(project.id) ?? add(project));
+      const kept = entries.size;
+      const list = [...wanted.values()].map((project) => entries.get(project.id) ?? add(project));
       changed ||= list.length > kept;
       // Grouping follows the order the projects come in; stacking goes by
       // kind and status (in the layers).
-      const before = [...drawn.keys()].join();
-      drawn.clear();
+      const before = [...entries.keys()].join();
+      entries.clear();
       list.forEach((entry, index) => {
         entry.order = index;
-        drawn.set(entry.project.id, entry);
+        entries.set(entry.drawn.project.id, entry);
       });
-      if (!changed && before === [...drawn.keys()].join()) return;
-      groupings.clear();
+      if (!changed && before === [...entries.keys()].join()) return;
+      atRest.clear();
+      groupAfresh();
       sink.setDrawn(stackedOf(list));
       // As the map comes up, the projects are grouped in a task after this
       // one, while MapLibre's worker cuts their tiles: two shorter tasks
@@ -771,22 +786,17 @@ export function createProjectLayer(
       if (placed) regroup();
       else firstGrouping ||= window.setTimeout(regroup);
     },
-    select(id) {
-      const previous = selectedId;
+    select(id, ids) {
+      const before = new Set([selectedId, ...group]);
+      const now = new Set([id, ...ids]);
+      const alike = id === selectedId && now.size === before.size && [...now].every((one) => before.has(one));
       selectedId = id;
-      if (previous === id) return;
-      groupings.clear();
+      group = ids;
+      if (alike) return;
+      groupAfresh();
       // The open project leaves its group, and a closed one may rejoin it.
       cluster();
-      restyle(previous, id);
-    },
-    selectGroup(ids) {
-      const previous = group;
-      group = ids;
-      if (!previous.size && !ids.size) return;
-      groupings.clear();
-      cluster();
-      restyle(...previous, ...ids);
+      restyle(...new Set([...before, ...now]));
     },
     highlight(id) {
       const previous = highlightedId;
@@ -805,7 +815,7 @@ export function createProjectLayer(
     },
     // After a style that came back new, every feature's state again.
     restate() {
-      for (const entry of drawn.values()) {
+      for (const entry of entries.values()) {
         setShape(entry, entry.shape, true);
         setDot(entry, entry.dotState, true);
       }
@@ -813,8 +823,7 @@ export function createProjectLayer(
     destroy() {
       cancelAnimationFrame(appearFrame);
       window.clearTimeout(firstGrouping);
-      if (idle) cancelIdleCallback(standInsLater);
-      else window.clearTimeout(standInsLater);
+      dropLater();
       modality.disconnect();
       window.removeEventListener("keydown", tabStops, true);
       map.off("moveend", settleSoon);
@@ -825,10 +834,10 @@ export function createProjectLayer(
       window.clearTimeout(settling);
       standInsLayer.remove();
       if (sink.alive()) {
-        for (const entry of drawn.values()) remove(entry);
+        for (const entry of entries.values()) remove(entry);
         sink.setDrawn([]);
       }
-      drawn.clear();
+      entries.clear();
     },
   };
 }

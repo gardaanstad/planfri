@@ -41,7 +41,7 @@ async function plans(): Promise<Plan[]> {
   const { stillFraming } = await import("../app/lib/map-still");
   const { boxOf } = await import("../app/components/map-view");
   const { norwayBounds } = await import("../app/lib/data");
-  const { panelSizing: p } = await import("../app/components/panel-resizer");
+  const { panelSizing: p } = await import("../app/components/use-sidebar-mode");
   const box = boxOf(norwayBounds);
   const panelOf = (width: number) =>
     Math.round(

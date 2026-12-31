@@ -626,6 +626,17 @@ export function dotZoomOf(project: ListProject) {
     : maxDotZoom;
   return Math.min(Math.max(line ? lineDotZoom : areaDotZoom, fits), maxDotZoom);
 }
+/** Whether it shows as its dot at a zoom. */
+export function isDotAt(project: ListProject, zoom: number) {
+  const line = project.geometryType === "line";
+  // None shows as itself before the first of these; and one that reaches
+  // that far is as long at least. Its length needn't be known, then.
+  if (zoom < (line ? lineDotZoom : areaDotZoom)) return true;
+  if (line && reachOf(project) * 2 ** zoom >= lineDotLength) return false;
+  return zoom < dotZoomOf(project);
+}
+/** How far a project's shape reaches, corner to corner, in pixels at zoom 0. */
+export const reachOf = (project: ListProject) => projectedShape(project).reach;
 /**
  * A project placed on one spot (its address) rather than drawn: a dot on
  * the map at every zoom.
@@ -669,9 +680,15 @@ class ProjectedShape {
   private heldExtent?: { min: Point; max: Point };
   /** Its lowest corner and its highest. */
   get extent() {
-    return (this.heldExtent ??= this.reach());
+    return (this.heldExtent ??= this.corners());
   }
-  private reach(): { min: Point; max: Point } {
+  /** How far it is from the one to the other, in pixels at zoom 0. */
+  get reach() {
+    if (!this.project.geometry.length) return 0;
+    const { min, max } = this.extent;
+    return (Math.hypot(((max[0] - min[0]) * Math.PI) / 180, max[1] - min[1]) * 256) / (2 * Math.PI);
+  }
+  private corners(): { min: Point; max: Point } {
     if (!this.project.geometry.length) return { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
     // Mercator keeps the order of what it's given: the corners are the points' own.
     let south = Infinity;
@@ -724,6 +741,17 @@ class ProjectedShape {
     return sum;
   }
 }
+/** A view's corners in Mercator, once for the hundreds of projects asked of. */
+const projectedViews = new WeakMap<ViewBounds, Bounds>();
+function projectedBounds(bounds: ViewBounds) {
+  let view = projectedViews.get(bounds);
+  if (!view) {
+    const [west, south] = mercator([bounds.south, bounds.west]);
+    const [east, north] = mercator([bounds.north, bounds.east]);
+    projectedViews.set(bounds, (view = { west, south, east, north }));
+  }
+  return view;
+}
 // Once per project: the list checks every project on each frame the map moves.
 const projected = new WeakMap<ListProject, ProjectedShape>();
 function projectedShape(project: ListProject) {
@@ -738,18 +766,12 @@ function projectedShape(project: ListProject) {
  * an alignment is its dot.
  */
 export function projectInBounds(project: ListProject, bounds: ViewBounds) {
-  const [west, south] = mercator([bounds.south, bounds.west]);
-  const [east, north] = mercator([bounds.north, bounds.east]);
+  const { west, south, east, north } = projectedBounds(bounds);
   const inside = ([x, y]: Point) =>
     x >= west && x <= east && y >= south && y <= north;
-  const line = project.geometryType === "line";
-  const dotted =
-    line &&
-    bounds.zoom !== undefined &&
-    // No line shows as itself before the first of these: its length needn't be known.
-    (bounds.zoom < lineDotZoom || bounds.zoom < dotZoomOf(project));
   const shape = projectedShape(project);
-  if (!project.geometry.length || dotted) return inside(shape.dot);
+  if (!project.geometry.length) return inside(shape.dot);
+  const line = project.geometryType === "line";
   // Zoomed out, an area's dot sits on its centre.
   if (!line && inside(shape.center)) return true;
   const { min, max } = shape.extent;
@@ -758,6 +780,7 @@ export function projectInBounds(project: ListProject, bounds: ViewBounds) {
     return false;
   if (min[0] >= west && max[0] <= east && min[1] >= south && max[1] <= north)
     return true;
+  if (line && bounds.zoom !== undefined && isDotAt(project, bounds.zoom)) return inside(shape.dot);
   const { points } = shape;
   if (points.some(inside)) return true;
   // Liang–Barsky: whether the side from a to b crosses the view.

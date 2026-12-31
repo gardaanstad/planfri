@@ -225,6 +225,15 @@ export const expect = new Proxy(assert, {
       : Reflect.get(target, key),
 });
 
+/**
+ * Draws every row of the list, for one further down than it's drawn yet
+ * (app/components/revealed.tsx): the browser's own search has all of them drawn.
+ */
+export async function wholeList(page: Page) {
+  await page.keyboard.press("Control+f");
+  await expect(page.locator("[data-list-rest]")).toHaveCount(0);
+}
+
 export const origin = `http://127.0.0.1:${process.env.TEST_PORT}`;
 export const secret = "test-only-secret-never-use-in-production-72f9d1";
 export const db = drizzle(

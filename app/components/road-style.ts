@@ -4,6 +4,7 @@
  * Zooms here are the base map's, one less than the explorer's (256-pixel tiles).
  */
 import type maplibregl from "maplibre-gl";
+import { once } from "../lib/once";
 import { imageContext } from "./map-image";
 
 type RoadTone = "light" | "dark";
@@ -38,8 +39,8 @@ const signs: Record<RoadTone, Record<"green" | "white", { plate: string; ink: st
   },
 };
 const signPrefix = "planfri-road";
-const signFont = () =>
-  `600 10px ${getComputedStyle(document.body).fontFamily || "sans-serif"}`;
+/** The page's own font: asked of its style once, not for each of a view's dozens of plates. */
+const signFont = once(() => `600 10px ${getComputedStyle(document.body).fontFamily || "sans-serif"}`);
 
 /** A plate's image's name: its tone, where its road is, and its numbers. */
 export const roadSignId = (tone: RoadTone, abroad: boolean, ref: string) => `${signPrefix}:${tone}:${abroad ? "abroad" : "norway"}:${ref}`;

@@ -10,6 +10,7 @@ import { laidOut } from "../../lib/laid-out";
 import type { MapSurface, SurfaceMarker } from "../map-surface";
 import { type Covered, pointOf, sightOf, type View, worldOf } from "../map-view";
 import { type Camera, cornerOf, screenOf, worldAt } from "./camera";
+import { telling } from "./changes";
 import type { Command } from "./commands";
 import { Engine, takeWarmed } from "./engine";
 import { easeOut, flightPath, type Place, type Spot } from "./flight";
@@ -48,8 +49,8 @@ const overlayOrder: Overlay[] = ["route", "candidates", "projects"];
 /** A place on the world, and the point of the view it's kept at while the zoom changes. */
 type Held = { at: Spot; world: Spot };
 
-/** An element at a place on the world, and where it was last put on screen. */
-type Marker = { element: HTMLElement; x: number; y: number; at: string };
+/** An element at a place on the world, and where it was last put on screen; `sparing`: on the page only while it's near the view. */
+type Marker = { element: HTMLElement; x: number; y: number; at: string; sparing: boolean };
 
 type Animation = {
   from: Place;
@@ -97,6 +98,10 @@ export type GlMapOptions = {
 
 /** What a camera sees, as the app has it (map-view.ts). */
 const viewFrom = (camera: Camera): View => ({ ...cornerOf(camera), width: camera.width, height: camera.height, zoom: camera.zoom });
+
+/** How far the map pans before its markers are placed afresh, in pixels; and how near its edges one is that's on the page only while it's near: as far, and as wide as the widest. */
+const paneReach = 512;
+const nearby = paneReach + 160;
 
 /** Longer since the last frame than this, in milliseconds, the map was still or the page stalled: a move goes on by an ordinary frame's worth, not in one leap. */
 const longestFrame = 34;
@@ -526,8 +531,13 @@ export class GlMap {
   }
   /** How the transit layer stands, or null while it's off ("transit" says as it's drawn, and which names it shows). */
   setTransit(show: TransitShow | null) {
-    this.show({ type: "transit", show });
+    const before = this.transitTold;
+    this.transitTold = show;
+    // Only what changed of it: the projects' names and tracks are some hundreds.
+    const changed = show && before ? Object.fromEntries(Object.entries(show).filter(([key, value]) => value !== before[key as keyof TransitShow])) : show;
+    this.show({ type: "transit", show: changed });
   }
+  private transitTold: TransitShow | null = null;
 
   /** The transit layer's live vehicles, where each is and goes, or null while they're hidden. The map stays as it is, idle if it was. */
   setVehicles(show: VehiclesShow | null) {
@@ -561,17 +571,38 @@ export class GlMap {
   /** What each overlay draws over the base map, bottom first: its shapes, and the strokes and dots it draws them with. */
   private overlays = new Map(overlayOrder.map((name) => [name, { geometries: [] as Geometry[], strokes: [] as ProjectStroke[], dots: [] as ProjectDot[] }]));
 
+  /** What the renderer was last told of them: each shape once, and of the strokes and dots what changed. */
+  private shapesTold: ReadonlySet<string> = new Set();
+  private strokesTold = telling<ProjectStroke>();
+  private dotsTold = telling<ProjectDot>();
+  private stepBack = false;
+
   /** An overlay's shapes, each kept on the GPU by its key: one no longer given goes. */
   setGeometries(name: Overlay, geometries: Geometry[]) {
     this.overlays.get(name)!.geometries = geometries;
-    this.show({ type: "geometries", geometries: [...this.overlays.values()].flatMap((overlay) => overlay.geometries) });
+    const all = [...this.overlays.values()].flatMap((overlay) => overlay.geometries);
+    const fresh = all.filter(({ key }) => !this.shapesTold.has(key));
+    if (!fresh.length && all.length === this.shapesTold.size) return;
+    this.shapesTold = new Set(all.map(({ key }) => key));
+    this.show({ type: "geometries", keys: [...this.shapesTold], geometries: fresh });
   }
 
-  /** How an overlay draws its shapes, in order, and its dots. */
+  /** How an overlay draws its shapes, in order, and its dots, each the same object as long as it's drawn alike. */
   setDraws(name: Overlay, strokes: ProjectStroke[], dots: ProjectDot[]) {
     Object.assign(this.overlays.get(name)!, { strokes, dots });
+    this.tellDraws();
+  }
+  /** Whether a project's open, and those that step back for one (`aside`) do. */
+  setStepBack(on: boolean) {
+    if (on === this.stepBack) return;
+    this.stepBack = on;
+    this.tellDraws(true);
+  }
+  private tellDraws(turned = false) {
     const all = [...this.overlays.values()];
-    this.show({ type: "draws", strokes: all.flatMap((overlay) => overlay.strokes), dots: all.flatMap((overlay) => overlay.dots) });
+    const strokes = this.strokesTold(all.flatMap((overlay) => overlay.strokes));
+    const dots = this.dotsTold(all.flatMap((overlay) => overlay.dots));
+    if (strokes || dots || turned) this.show({ type: "draws", strokes, dots, stepBack: this.stepBack });
   }
 
   /** City labels to leave out, and boxes the base map's labels keep clear of: the projects' groups and dots. */
@@ -621,8 +652,8 @@ export class GlMap {
     if (this.moving && placed?.zoom === camera.zoom) {
       const from = cornerOf(placed);
       const to = cornerOf(camera);
-      // Not so far that they're out of the page's reach.
-      if (Math.abs(from.left - to.left) < 4096 && Math.abs(from.top - to.top) < 4096) return shift(from.left - to.left, from.top - to.top);
+      // Not so far that one left off the page would be in it.
+      if (Math.abs(from.left - to.left) < paneReach && Math.abs(from.top - to.top) < paneReach) return shift(from.left - to.left, from.top - to.top);
     }
     this.markersIn = camera;
     shift(0, 0);
@@ -630,18 +661,26 @@ export class GlMap {
   }
 
   private placeMarker(marker: Marker) {
-    const at = screenOf((this.markersIn ??= this.camera), marker.x, marker.y);
+    const { element, sparing } = marker;
+    const camera = (this.markersIn ??= this.camera);
+    const at = screenOf(camera, marker.x, marker.y);
+    if (sparing) {
+      const near = at.x > -nearby && at.y > -nearby && at.x < camera.width + nearby && at.y < camera.height + nearby;
+      // One with focus stays, for the keys to go on moving the map from it.
+      if (!near && !element.contains(document.activeElement)) return element.remove();
+      if (!element.parentNode) this.markerPane.append(element);
+    }
     // On whole pixels at rest, as MapLibre places its markers; as the map
     // moves, right where it is: stepping a pixel at a time, a group's pill
     // jittered over the map gliding under it.
     const place = (value: number) => (this.moving ? Math.round(value * 100) / 100 : Math.round(value));
     const transform = `translate(-50%, -50%) translate(${place(at.x)}px, ${place(at.y)}px)`;
-    if (marker.at !== transform) marker.element.style.transform = marker.at = transform;
+    if (marker.at !== transform) element.style.transform = marker.at = transform;
   }
 
-  marker(element: HTMLElement): SurfaceMarker {
+  marker(element: HTMLElement, sparing = false): SurfaceMarker {
     element.classList.add("map-marker");
-    const marker: Marker = { element, x: 0, y: 0, at: "" };
+    const marker: Marker = { element, x: 0, y: 0, at: "", sparing };
     let point: [number, number] = [0, 0];
     return {
       element,
@@ -654,7 +693,7 @@ export class GlMap {
         this.placeMarker(marker);
         if (placed) return;
         this.markers.add(marker);
-        this.markerPane.append(element);
+        if (!sparing) this.markerPane.append(element);
       },
       remove: () => {
         this.markers.delete(marker);
@@ -694,7 +733,7 @@ export class GlMap {
       resize: () => this.resize(),
       // Drawn as it's resized.
       redraw: () => {},
-      marker: (element) => this.marker(element),
+      marker: (element, sparing) => this.marker(element, sparing),
     };
   }
 }

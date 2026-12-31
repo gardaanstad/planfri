@@ -89,28 +89,36 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   (`--drawer-initial-offset`), a property that isn't inherited: inherited,
   the drawer's whole content was styled and laid out again as it went.
 - **Preloads**: the page's stylesheets as `preinit` (they block its paint);
-  its modules as `modulepreload`; the code it loads once it runs (`later`
-  in server/production.ts: the map on the explorer and embeds, MapLibre
-  and all) as plain `preload`s, script and style, anonymous as
-  modules and Vite's stylesheet loader ask for them. Not `modulepreload`
-  for those: Chrome compiles a modulepreload as it arrives, which held up
-  hydration; and not `preinit` for the stylesheets, which would hold up the
+  its modules as `modulepreload`, and after them the code it loads once it
+  runs (`later` in server/production.ts: the map on the explorer and
+  embeds). All the code at low priority, though the page waits for it: of
+  what's as urgent, Cloudflare sends scripts whole before pictures, and the
+  map's still and a project's photo, asked for first, came after 200 kB of
+  code, a second late on a phone's line. In that order, the code comes
+  right behind them. `later`'s stylesheets are plain `preload`s, anonymous
+  as Vite's stylesheet loader asks for them; `preinit` would hold up the
   paint. On a project's address `project-post` counts as the page's own
   (`keysOf`): the server draws the project open, so its stylesheet is
   `preinit` with the others (a preload alone left the server's panel
   unstyled until the scripts ran), and the explorer waits for its code
-  before hydrating, so it's a `modulepreload`. The entry comes first among
-  the modulepreloads, at the usual priority, not the low one React's
-  `bootstrapModules` would give it (render.tsx writes the script tag itself,
-  at the end of the body, which finds the preloaded module rather than
-  fetching it again). Left to its script tag, it came in after the page's
-  other chunks and held up hydration; the load event waited on it, which
+  before hydrating, so it's among its own modules. The entry comes first of
+  them (render.tsx writes the script tag itself, at the end of the body,
+  which finds the preloaded module rather than fetching it again). Left to
+  its script tag, it came in after the page's other chunks and held up
+  hydration; the load event waited on it, which
   had hidden that specs typed and clicked before the page was live. They
   now wait for the ready sign: the document's own effect sets
   `data-hydrated` on `<html>` once it has hydrated (web/document.tsx), and
   `test` from tests/support.ts makes `goto`, `reload`, `goBack` and
   `goForward` return once it's there.
-- **Fetched early, not preloaded**: the data a page hydrates with (the
+- **The first projects, then all of them**: the map's page and a project's
+  come with the projects they draw as they open
+  (`app/lib/server/first-projects.ts`), a few kB in the HTML; the whole
+  list, 126 kB, is asked for once the page's code is in and drawn once it's
+  live (`toCome` in community-provider.tsx says it's on its way). A page
+  that filters or gathers them (a search, a place, an entry, Lesemodus)
+  still waits for them all.
+- **Fetched early, not preloaded**: the data such a page hydrates with (the
   projects' list) and what the map opens on (the baked overview's manifest
   and letters) are fetched by a script in the head (`app/lib/early.ts`),
   its answers kept for the code that wants them. Safari doesn't give a

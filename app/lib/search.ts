@@ -286,6 +286,14 @@ export function searchIds(index: SearchIndex, query: string) {
   return hits && new Set(hits.map((hit) => hit.item.id));
 }
 
+/** Names made ready to search, each once: the same places and entries are searched at every letter. */
+const nameFields = new Map<string, Field>();
+function nameField(name: string) {
+  let made = nameFields.get(name);
+  if (!made) nameFields.set(name, (made = field(name, 1)));
+  return made;
+}
+
 /**
  * Names (places) matching `query`, best first, then in the order given:
  * the start of the name, then of a word in it, then inside it, then with a
@@ -295,7 +303,7 @@ export function searchNames(names: string[], query: string): string[] {
   const { tokens } = queryWords(query);
   if (!tokens.length) return [];
   const typed = query.trim().toLocaleLowerCase("nb");
-  const fields = names.map((name) => field(name, 1));
+  const fields = names.map(nameField);
   const score = (typos: boolean) =>
     fields.map((field) => {
       let total = 0;

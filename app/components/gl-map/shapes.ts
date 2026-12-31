@@ -6,18 +6,19 @@
 import earcut from "earcut";
 import { floatLineStride, LineStrip } from "../../lib/line-strip";
 import { type Band, bandWidth } from "./band";
+import { type Changes, heard } from "./changes";
 import { type Camera, cornerOf } from "./camera";
 import type { GroundDashes } from "./dashes";
 import { drawRange, dropMesh, type Layout, makeMesh, type Mesh, premultiply, type Program, type Px, quadCorners, Quads, type Rgba, setPlaces, worldParts } from "./gl";
 import { lineLook, Looks } from "./looks";
-import { dotSizeAt, type Size, sizeAt } from "./sizes";
+import { dotSizeAt, type Size, sizeAt, strengthNow } from "./sizes";
 
 /**
  * A project's shape: its points on the world (zoom 0's pixels, x and y in
  * turn), an area's ring closed on itself. `key` names it: a key's points are
  * uploaded once, and drawn by the strokes naming it.
  */
-export type Geometry = { key: string; area: boolean; points: number[] };
+export type Geometry = { key: string; area: boolean; points: readonly number[] | Float64Array };
 
 /** One stroke or fill of a project's shape, in the order drawn (project-paint.ts). */
 export type ProjectStroke = {
@@ -25,6 +26,8 @@ export type ProjectStroke = {
   fill: boolean;
   color: Rgba;
   opacity: number;
+  /** How strong it is instead while it's to step back, for a project that's open. */
+  aside?: number;
   /** In CSS pixels, by the zoom where it's a ladder; a district band's follows the zoom its own way (`band`). */
   width: Size;
   /** An outline, two lines with nothing drawn between them: how far apart they are inside. */
@@ -52,9 +55,10 @@ export type ProjectDot = {
   y: number;
   color: Rgba;
   opacity: number;
+  /** As a stroke's. */
+  aside?: number;
   radius: number;
   strokeColor: Rgba;
-  strokeOpacity: number;
   strokeWidth: number;
 };
 
@@ -85,6 +89,9 @@ const dotLayout: Layout = {
 export class ShapeLayer {
   private shapes = new Map<string, Shape>();
   private strokes: ProjectStroke[] = [];
+  private given: ProjectDot[] = [];
+  /** A project's open: the others step back. */
+  private stepBack = false;
   private looks: Looks;
   private dots: Quads;
 
@@ -101,9 +108,9 @@ export class ShapeLayer {
     return this.strokes.length + this.dots.count / 6;
   }
 
-  /** The shapes there are: new keys are uploaded, keys no longer named let go. */
-  setGeometries(geometries: Geometry[]) {
-    const wanted = new Set(geometries.map((geometry) => geometry.key));
+  /** The shapes there are, by their keys, and those new among them, uploaded: a key no longer named is let go. */
+  setGeometries(keys: string[], geometries: Geometry[]) {
+    const wanted = new Set(keys);
     for (const [key, { strips, fill }] of this.shapes)
       if (!wanted.has(key)) {
         for (const mesh of [...strips.values(), fill]) dropMesh(this.gl, mesh);
@@ -152,16 +159,21 @@ export class ShapeLayer {
     return mesh;
   }
 
-  /** What's drawn, lowest first: the shapes' strokes and fills, then the dots. */
-  setDraws(strokes: ProjectStroke[], dots: ProjectDot[]) {
-    this.strokes = strokes;
+  /** What's drawn, lowest first, as it changed: the shapes' strokes and fills, then the dots. */
+  setDraws(strokes: Changes<ProjectStroke> | null, given: Changes<ProjectDot> | null, stepBack: boolean) {
+    if (strokes) this.strokes = heard(this.strokes, strokes);
+    const turned = stepBack !== this.stepBack;
+    this.stepBack = stepBack;
+    if (!given && !turned) return;
+    const dots = (this.given = given ? heard(this.given, given) : this.given);
     // Six vertices a dot: its place on the world; the corner; its colour and
     // its stroke's; its radius, stroke width, opacity and its stroke's.
     const floats = dotLayout.stride / 4;
     const data = new Float32Array(dots.length * 6 * floats);
     let o = 0;
-    for (const { x, y, color, strokeColor, radius, strokeWidth, opacity, strokeOpacity } of dots) {
-      const dot = [...worldParts(x, y), 0, 0, ...color, ...strokeColor, radius, strokeWidth, opacity, strokeOpacity];
+    for (const { x, y, color, strokeColor, radius, strokeWidth, ...strengths } of dots) {
+      const opacity = strengthNow(strengths, stepBack);
+      const dot = [...worldParts(x, y), 0, 0, ...color, ...strokeColor, radius, strokeWidth, opacity, opacity];
       for (let c = 0; c < 12; c += 2, o += floats) {
         data.set(dot, o);
         data[o + 4] = quadCorners[c];
@@ -209,11 +221,12 @@ export class ShapeLayer {
     const y1 = (top + camera.height + 32) / scale;
     // Those in view and what they look like now, a row each.
     const drawn: { shape: Shape; mesh: Mesh; fill: boolean }[] = [];
-    for (const { key, fill, join, cap, band, width, inner, until, since, color, opacity, dashes: pattern } of this.strokes) {
+    for (const stroke of this.strokes) {
+      const { key, fill, join, cap, band, width, inner, until, since, color, dashes: pattern } = stroke;
       const shape = this.shapes.get(key);
       if (!shape || shape.box[2] < x0 || shape.box[0] > x1 || shape.box[3] < y0 || shape.box[1] > y1) continue;
       const wide = band ? bandWidth(band, 1, zoom) : sizeAt(width, camera.zoom);
-      const strength = opacity * (until ? 1 - along(until, camera.zoom) : 1) * (since ? along(since, camera.zoom) : 1);
+      const strength = strengthNow(stroke, this.stepBack) * (until ? 1 - along(until, camera.zoom) : 1) * (since ? along(since, camera.zoom) : 1);
       if ((!fill && wide <= 0) || strength <= 0) continue;
       const mesh = fill ? shape.fill : this.stripOf(shape, join, cap);
       if (!mesh) continue;

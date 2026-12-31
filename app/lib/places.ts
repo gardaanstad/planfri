@@ -174,8 +174,16 @@ const byName = new Map(places.map((place) => [place.name, place]));
  * place menu's names are ordered as the page hydrates.
  */
 export function byPlaceName(a: string, b: string) {
-  const [x, y] = [a, b].map((name) => name.toLowerCase().replace(/[æøå]/g, (letter) => ({ æ: "{", ø: "|", å: "}" })[letter]!));
+  const x = orderOf(a);
+  const y = orderOf(b);
   return x < y ? -1 : x > y ? 1 : 0;
+}
+/** A name written so that it sorts as it's to: kept, as the map's groups are ordered over and over. */
+const orders = new Map<string, string>();
+function orderOf(name: string) {
+  let order = orders.get(name);
+  if (order === undefined) orders.set(name, (order = name.toLowerCase().replace(/[æøå]/g, (letter) => ({ æ: "{", ø: "|", å: "}" })[letter]!)));
+  return order;
 }
 /** A place by name. */
 export const findPlace = (name: string) => byName.get(name);
@@ -413,11 +421,10 @@ function mostPlace(inView: string[][]): string {
     const main = mainCities.indexOf(name);
     return main < 0 ? mainCities.length : main;
   };
-  return (
-    [...counts.keys()].sort(
-      (a, b) => counts.get(b)! - counts.get(a)! || rank(a) - rank(b) || a.localeCompare(b, "nb"),
-    )[0] ?? ""
-  );
+  let most = "";
+  for (const [name, count] of counts)
+    if (!most || (count - counts.get(most)! || rank(most) - rank(name) || byPlaceName(most, name)) > 0) most = name;
+  return most;
 }
 
 // ---------------------------------------------------------------------------

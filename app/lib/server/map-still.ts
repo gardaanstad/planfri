@@ -8,7 +8,7 @@ import { dotSizeAt } from "../../components/gl-map/sizes";
 import { disc } from "../../components/project-paint";
 import { drawnOf, statusStack } from "../../components/map-projects";
 import { boxOf } from "../../components/map-view";
-import { panelSizing } from "../../components/panel-resizer";
+import { panelSizing } from "../../components/use-sidebar-mode";
 import manifest from "../../components/map-still.json";
 import { basemapBuilt } from "../basemap";
 import { type ListProject, norwayBounds, statuses } from "../data";

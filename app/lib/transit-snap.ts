@@ -77,7 +77,7 @@ type NetworkFeature = {
 };
 
 /** Corridors as they're given to snap to: each strand's place and lines, and their points on the world, x and y in turn. */
-type GivenCorridor = { mode: TransitMode; shift: number; strands: { at: number; lines: string[] }[]; points: readonly number[] };
+type GivenCorridor = { mode: TransitMode; shift: number; strands: { at: number; lines: string[] }[]; points: ArrayLike<number> };
 
 /** The corridors of public/transit/edges.json (transit-network.ts), ready to snap to. */
 export function snapCorridors(given: readonly GivenCorridor[]): SnapNetwork {

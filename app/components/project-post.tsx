@@ -74,6 +74,7 @@ import { errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
 import { withHttps } from "../lib/web-address";
+import { useAfterPaint } from "./use-after-paint";
 import { useMapFlight } from "../lib/map-flight";
 import {
   addChip,
@@ -510,10 +511,13 @@ function ProjectMeta({
   project,
   timeline,
   mobile,
+  whole,
   children,
 }: {
   project: ListProject;
   mobile: boolean;
+  /** Its first line alone, until the post's first frame is up. */
+  whole: boolean;
   /** What a step or milestone opens in Oppdateringer. */
   timeline: ComponentProps<typeof PhaseTimeline>["open"];
   children?: ReactNode;
@@ -610,7 +614,7 @@ function ProjectMeta({
           </span>
         )}
       </p>
-      <ProjectPlate
+      {whole && <ProjectPlate
         project={project}
         budget={budgetFigure}
         budgetName={
@@ -643,8 +647,8 @@ function ProjectMeta({
           )
         }
         className="mt-2"
-      />
-      {programme ? (
+      />}
+      {!whole ? null : programme ? (
         <ProgrammeSections
           programme={project}
           sections={sections}
@@ -716,7 +720,11 @@ function BelowTabs({
   now,
   children,
   ...props
-}: ComponentProps<"div"> & { now: boolean }) {
+}: Omit<ComponentProps<"div">, "children"> & {
+  now: boolean;
+  /** Called once it's to be drawn: a post renders several times before that. */
+  children: () => ReactNode;
+}) {
   const hydrating = useSyncExternalStore(
     noSubscription,
     () => false,
@@ -727,7 +735,7 @@ function BelowTabs({
   const [landed, setLanded] = useState(false);
   const shown = useDeferredValue(landed || !flying, now || hydrating);
   if (shown && !landed) setLanded(true);
-  return <div {...props}>{shown && children}</div>;
+  return <div {...props}>{shown && children()}</div>;
 }
 
 /** The description's paragraphs; none when it's empty. */
@@ -1959,8 +1967,6 @@ function ProjectPost({
       (entry) => entry.kind === "event" || !entry.upcoming,
     );
   const entries = news(project);
-  // The same told in full, once the record is in.
-  const recordEntries = record ? news(record) : [];
   // Where each step's date is from, and the Ferdig its year history is told under.
   const sourceOf = (id: string) =>
     record?.timeline.find((step) => step.id === id)?.source;
@@ -2263,6 +2269,10 @@ function ProjectPost({
       onNotify(errorMessage(error, "Kunne ikke slette prosjektet."), { error: true });
     }
   }
+  // Pressed, a project shows its photo and title at once, and what's under
+  // them a frame or two later: drawn in one go, a phone's sheet stood still
+  // for as long as all of it took.
+  const whole = useAfterPaint(Boolean(initialEdit || initialUpdateId || initialCommentId || initialSection));
   const photos = projectPhotos(project);
   const gallery = photos.length > 0 && (
     <ImageGallery
@@ -2386,13 +2396,15 @@ function ProjectPost({
                     project={project}
                     timeline={timeline}
                     mobile={mobile}
+                    whole={whole}
                   >
                     {/* Under the timeline it asks about. */}
-                    {record && <ProjectQuestion project={record} onNotify={onNotify} />}
+                    {whole && record && <ProjectQuestion project={record} onNotify={onNotify} />}
                     {!mobile && gallery && (
                       <div className="mt-5">{gallery}</div>
                     )}
                   </ProjectMeta>
+                  {whole && <>
                   <ProjectIntro project={project} record={record} />
                   {record && <ConsultationNotice project={record} />}
                   {record?.crossSections?.length || record?.junctions?.length ? <ProjectStreet project={record} /> : null}
@@ -2405,12 +2417,13 @@ function ProjectPost({
                   {record && (
                     <ProjectFreshness project={record} onHistory={openHistory} onNotify={onNotify} />
                   )}
+                  </>}
                 </>
               )}
             </section>
             {/* The head marked off from what's written on it by the tabs'
                 own rule. */}
-            <nav
+            {whole && <nav
               className="relative mx-4.5 mt-3 border-b border-transparent md:mx-gutter-scroll"
               hidden={Boolean(draft)}
               id="project-sections"
@@ -2460,7 +2473,7 @@ function ProjectPost({
                   </div>
                 )}
               </div>
-            </nav>
+            </nav>}
             <div
               className="px-4.5 pt-4.5 pb-8 md:px-gutter-scroll md:pt-5"
             >
@@ -2471,6 +2484,10 @@ function ProjectPost({
                   initialUpdateId || initialCommentId || initialSection,
                 )}
               >
+                {() => {
+                // The same told in full, once the record is in.
+                const recordEntries = record ? news(record) : [];
+                return <>
                 <div
                   id="project-panel-discussion"
                   hidden={tab !== "discussion"}
@@ -2598,6 +2615,8 @@ function ProjectPost({
                     <LoadingState className="min-h-32">Henter oppdateringer …</LoadingState>
                   )}
                 </section>
+                </>;
+                }}
               </BelowTabs>
             </div>
           </div>

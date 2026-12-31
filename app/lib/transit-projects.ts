@@ -10,18 +10,23 @@
  * for how far off it is, how it's turned and whether one corridor goes on
  * into the next, is the track it's of.
  *
- * Worked out on the page from the projects as they are, so one added or
- * drawn anew is found at once. Pure: the network is transit-snap.ts's.
+ * Worked out in the browser from the projects as they are, so one added or
+ * drawn anew is found at once: in a worker (transit-worker.ts), and what's
+ * asked of them on the page. Pure: the network is transit-snap.ts's.
  */
 import type { ListProject, Point } from "./data";
 import type { TransitMode, TransitRailways } from "./transit";
 import { cornersNear, metresPerPixel, type SnapNetwork, worldPoint } from "./transit-snap";
 import { projectsAlong } from "./transit-routes";
 
-type Drawn = Pick<ListProject, "id" | "categories" | "geometry" | "geometryType" | "programme">;
+/** What of a project its track is found by. */
+export type Drawing = Pick<ListProject, "id" | "categories" | "geometry" | "geometryType" | "programme">;
 
 /** What each category's projects are built for. */
 const modesOf: Record<string, TransitMode[]> = { Jernbane: ["rail"], "T-bane": ["metro"], Sporvei: ["tram"] };
+/** Whether a project may have a track: a line, of something that runs on rails. */
+export const mayHaveTrack = ({ categories, geometry, geometryType, programme }: Drawing) =>
+  !programme && geometryType === "line" && geometry.length > 1 && categories.some((category) => category in modesOf);
 
 /** A stretch of a corridor (its place among the network's), from and to so far along it, in world pixels. */
 export type TrackPiece = { corridor: number; from: number; to: number };
@@ -134,9 +139,9 @@ export function trackFinder(network: SnapNetwork) {
     return best;
   };
 
-  function trackOf(project: Drawn): ProjectTrack | null {
+  function trackOf(project: Drawing): ProjectTrack | null {
+    if (!mayHaveTrack(project)) return null;
     const modes = new Set(project.categories.flatMap((category) => modesOf[category] ?? []));
-    if (!modes.size || project.programme || project.geometryType !== "line" || project.geometry.length < 2) return null;
     const metres = metresPerPixel(project.geometry[project.geometry.length >> 1][0]);
     const samples = samplesOf(project.geometry.map(([lat, lng]) => worldPoint(lat, lng)), metres);
     if (samples.length < 2) return null;
@@ -268,7 +273,7 @@ function joined(pieces: TrackPiece[]) {
 // What the map and its panels ask of them.
 
 /** A corridor as transit-network.ts reads it, as far as this needs: in the network's order. */
-type Corridor = { id: number; section: number | null; points: readonly number[]; strands: { lines: string[] }[] };
+type Corridor = { id: number; section: number | null; points: ArrayLike<number>; box: readonly number[]; strands: { lines: string[] }[] };
 /** A stretch between two stations, as the map picks it (`TransitSection`): on which entry of sections.json, where it was pressed, and its ends. */
 type Stretch = { corridor: number; point: Point; ends: { point: Point }[] };
 
@@ -289,8 +294,29 @@ const made = (a: Found, b: Found) => order(a.project) - order(b.project) || a.tr
 const order = ({ status }: ListProject) => ({ completed: 0, construction: 1, planned: 2, proposed: 3 })[status];
 type Found = { project: ListProject; track: ProjectTrack };
 
+/** The nearest place to a point on each leg of a corridor, in world pixels: how far along it, and how far off. */
+function* legsOff({ points }: Corridor, x: number, y: number) {
+  let far = 0;
+  for (let i = 2; i < points.length; i += 2) {
+    const ax = points[i - 2];
+    const ay = points[i - 1];
+    const dx = points[i] - ax;
+    const dy = points[i + 1] - ay;
+    const length = Math.hypot(dx, dy);
+    const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (length * length))) : 0;
+    yield { along: far + length * t, off: Math.hypot(ax + dx * t - x, ay + dy * t - y) };
+    far += length;
+  }
+}
+/** How far along a corridor one of its points is. */
+function alongAt({ points }: Corridor, index: number) {
+  let far = 0;
+  for (let i = 1; i <= index; i++) far += Math.hypot(points[i * 2] - points[i * 2 - 2], points[i * 2 + 1] - points[i * 2 - 1]);
+  return far;
+}
+
 /** The projects found on the network, by place, line and station. */
-export function projectTracks(network: SnapNetwork, corridors: readonly Corridor[], railways: TransitRailways, found: Found[], projects: readonly ListProject[]) {
+export function projectTracks(corridors: readonly Corridor[], railways: TransitRailways, found: Found[], projects: readonly ListProject[]) {
   const bySection = new Map<number, number[]>();
   corridors.forEach(({ section }, index) => {
     if (section !== null) bySection.set(section, [...(bySection.get(section) ?? []), index]);
@@ -309,17 +335,8 @@ export function projectTracks(network: SnapNetwork, corridors: readonly Corridor
   const placeOn = (section: number, [lat, lng]: Point) => {
     const [x, y] = worldPoint(lat, lng);
     let best: { corridor: number; along: number; off: number } | null = null;
-    for (const corridor of bySection.get(section) ?? []) {
-      const { xy, along } = network.corridors[corridor];
-      for (let i = 1; i < along.length; i++) {
-        const [ax, ay] = [xy[i * 2 - 2], xy[i * 2 - 1]];
-        const [dx, dy] = [xy[i * 2] - ax, xy[i * 2 + 1] - ay];
-        const length = dx * dx + dy * dy;
-        const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
-        const off = Math.hypot(ax + dx * t - x, ay + dy * t - y);
-        if (!best || off < best.off) best = { corridor, along: along[i - 1] + (along[i] - along[i - 1]) * t, off };
-      }
-    }
+    for (const corridor of bySection.get(section) ?? [])
+      for (const leg of legsOff(corridors[corridor], x, y)) if (!best || leg.off < best.off) best = { corridor, ...leg };
     return best;
   };
   const at = (section: number, point: Point) => {
@@ -358,17 +375,22 @@ export function projectTracks(network: SnapNetwork, corridors: readonly Corridor
     /** Those whose track passes a station; and those not on any, drawn near it. */
     atStation(point: Point): ListProject[] {
       const metres = metresPerPixel(point[0]);
-      const near = cornersNear(network, worldPoint(...point), atStation / metres, () => true);
-      const own = near.flatMap(({ corridor, along }) => (on.get(corridor) ?? []).filter(({ piece }) => along >= piece.from - slack / metres && along <= piece.to + slack / metres));
+      const [x, y] = worldPoint(...point);
+      const far = atStation / metres;
+      const own = [...on].flatMap(([corridor, pieces]) => {
+        const { box } = corridors[corridor];
+        if (x < box[0] - far || x > box[2] + far || y < box[1] - far || y > box[3] + far) return [];
+        const near = [...legsOff(corridors[corridor], x, y)].filter(({ off }) => off <= far);
+        return pieces.filter(({ piece }) => near.some(({ along }) => along >= piece.from - slack / metres && along <= piece.to + slack / metres));
+      });
       return byStanding([...unique(own).map(({ project }) => project), ...projectsAlong([point], loose)]);
     },
     /** The railway a place is on (Østfoldbanen), if it has a name. */
     railwayAt(section: number, point: Point): string | null {
       const place = placeOn(section, point);
       if (!place) return null;
-      const { along } = network.corridors[place.corridor];
-      const { id } = corridors[place.corridor];
-      return railways.find(([, edge, from, to]) => edge === id && place.along >= along[from] && place.along <= along[to])?.[0] ?? null;
+      const corridor = corridors[place.corridor];
+      return railways.find(([, edge, from, to]) => edge === corridor.id && place.along >= alongAt(corridor, from) && place.along <= alongAt(corridor, to))?.[0] ?? null;
     },
     /** A project's track as the renderer draws it: each corridor's id, and how far along it from and to. */
     pieces: (id: string): [id: number, from: number, to: number][] | null => known.get(id)?.track.pieces.map(({ corridor, from, to }) => [corridors[corridor].id, from, to]) ?? null,

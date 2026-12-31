@@ -16,9 +16,10 @@ import { rootMetadata, type PageResult } from "./pages";
 
 /**
  * What decides a page's code besides its kind: whether it opens on a
- * project, or draws entries (on an entry's address, or in Lesemodus).
+ * project, or draws entries (on an entry's address, or in Lesemodus), a
+ * phone's drawers, or the bars and menus about the map (bars-part.tsx).
  */
-export type PageContext = { project?: boolean; entries?: boolean; phone?: boolean };
+export type PageContext = { project?: boolean; entries?: boolean; phone?: boolean; bars?: boolean };
 
 /** Where the browser finds the client's code: the build's manifest, or Vite's dev server. */
 export type Assets = {
@@ -169,6 +170,8 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     entries: explore && (!!entryOfPath(url.pathname) || !!result.props.reading),
     // A phone's drawers, drawn by the server for its user agent.
     phone: explore && !!result.props.mobileHint,
+    // A desktop's, and a member's menu.
+    bars: explore && (!result.props.mobileHint || !!result.props.member),
   };
   // Props read from their own address are rendered with, not sent.
   const external = result.external;
@@ -181,6 +184,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     head: metadataTags({ ...rootMetadata(), ...result.metadata }),
     root,
     ...(external && { external }),
+    ...(result.next && { next: result.next }),
   };
   const later = assets.later(result.page, context);
   let failed: unknown;

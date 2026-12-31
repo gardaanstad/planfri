@@ -175,6 +175,9 @@ function lucideIcons(): Plugin {
  *   there from the start too, use that a project's page or an entry's does: in
  *   `post`, two small modules had every phone fetch all of a project's page,
  *   and wait for its stylesheet, before it painted the map;
+ * - `bars`: what stands about a desktop's map and list, and a member's menu
+ *   (explorer-bars.ts), and `menus`, what a project's page draws with too: a
+ *   phone's signed-out map has neither;
  * - `post` and `entries`: a project's page (project-post.tsx), and
  *   entries' and Lesemodus' (entry-parts.ts), which the explorer fetches
  *   ahead, or loads with the page on their addresses; what both use is a
@@ -194,13 +197,13 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
   const file = (path: string) => resolve(root, path);
   const entry = file("web/entry-client.tsx");
   const explore = file("web/pages/explore.tsx");
-  const parts = { post: file("app/components/project-post.tsx"), entries: file("app/components/entry-parts.ts") };
+  const parts = { post: file("app/components/project-post.tsx"), entries: file("app/components/entry-parts.ts"), bars: file("app/components/explorer-bars.ts") };
   // Its own renderer starts as planfri-map.tsx runs: a chunk of its own, so MapLibre's map can load without.
   const map = { shell: file("app/components/map-shell.tsx"), own: file("app/components/planfri-map.tsx") };
   const drawers = file("app/components/phone-drawers.tsx");
   const waits = file("app/components/explorer.tsx");
   const pages = ["not-found", "personvern", "apne-data", "logg-inn", "konto", "embed"];
-  type Name = "core" | "shared" | "explore" | "post" | "entries" | "post-entries" | "map";
+  type Name = "core" | "shared" | "explore" | "menus" | "bars" | "post" | "entries" | "post-entries" | "map";
   type Reach = Record<Name, Set<string>>;
   // Worked out once, on the first module named: a build splits once.
   let reach: Reach | null = null;
@@ -228,18 +231,21 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
     for (const id of waiting) explored.delete(id);
     const post = closure(parts.post);
     const entries = closure(parts.entries);
+    const bars = closure(parts.bars);
     for (const id of closure(drawers)) if ((post.has(id) || entries.has(id)) && !waiting.includes(id)) explored.add(id);
     return {
       core: closure(entry),
       shared: new Set([...explored].filter((id) => others.has(id))),
       explore: explored,
+      menus: new Set([...bars].filter((id) => post.has(id))),
+      bars,
       "post-entries": new Set([...post].filter((id) => entries.has(id))),
       post,
       entries,
       map: closure(map.shell),
     };
   };
-  const roots = new Set([entry, explore, parts.post, parts.entries, map.shell, map.own]);
+  const roots = new Set([entry, explore, parts.post, parts.entries, parts.bars, map.shell, map.own]);
   const group = (name: Name, priority: number): Rolldown.CodeSplittingGroup => ({
     // Named for the bundler's timing report, which otherwise warns on every build.
     debugName: name,
@@ -250,15 +256,51 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
     priority,
   });
   return [
-    { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 8 },
-    group("core", 7),
-    group("shared", 6),
-    group("explore", 5),
+    { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 10 },
+    group("core", 9),
+    group("shared", 8),
+    group("explore", 7),
+    group("menus", 6),
+    group("bars", 5),
     group("post-entries", 4),
     group("post", 3),
     group("entries", 2),
     group("map", 1),
   ];
+}
+
+/**
+ * The chunks a page hydrates with, by name: those `chunkGroups` names, and
+ * the modules that stay chunks of their own.
+ */
+const firstChunks = new Set(["entry-client", "react", "core", "shared", "explore", "phone-drawers", "explorer-bars", "bars", "menus", "post", "post-entries", "project-post", "map-shell", "planfri-map", "map"]);
+/**
+ * Tells V8 that what's in them runs as the page loads (Chrome's explicit
+ * compile hints): each function is then compiled as its file comes in, off
+ * the main thread, rather than on it as it's first called. Hydrating calls
+ * thousands, and half of its time on a phone went to compiling them.
+ * Other engines read it as the comment it is.
+ */
+function compileHints(): Plugin {
+  return {
+    name: "compile-hints",
+    apply: "build",
+    applyToEnvironment: (environment) => environment.name === "client",
+    // After Vite's own, which puts the list of what each chunk loads first in
+    // it: V8 reads the hint at a file's very start.
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        for (const file of Object.values(bundle)) {
+          if (file.type !== "chunk" || !firstChunks.has(file.name)) continue;
+          file.code = `//# allFunctionsCalledOnLoad\n${file.code}`;
+          // A line further down, for the source map.
+          const map = bundle[`${file.fileName}.map`];
+          if (map?.type === "asset") map.source = String(map.source).replace('"mappings":"', '"mappings":";');
+        }
+      },
+    },
+  };
 }
 
 /**
@@ -292,7 +334,7 @@ function workerParts(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-  plugins: [planfri(), bakedBuild(root), lucideIcons(), react(), tailwindcss()],
+  plugins: [planfri(), bakedBuild(root), lucideIcons(), react(), tailwindcss(), compileHints()],
   resolve: {
     alias: [
       // The `next/*` modules app/ still imports, until the sweep after

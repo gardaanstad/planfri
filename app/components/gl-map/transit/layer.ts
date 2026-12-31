@@ -88,10 +88,15 @@ export type TransitShow = {
   /** The open project's track, drawn whole over the network while no line is brought out, its stations named; else outlined round those that are. */
   opened: TransitShow["track"];
   /** All the track finished projects made, outlined: its pieces as `track`'s, and what they're of, to tell them from others. */
-  made: { of: string; pieces: [id: number, from: number, to: number][]; color: string; /** A project's open: the others step back. */ aside: boolean } | null;
+  made: { of: string; pieces: [id: number, from: number, to: number][]; color: string } | null;
   /** The projects' names, written on the map among the others at rest; `of` tells one set from another. */
-  titles: { of: string; names: StationPoint[] } | null;
+  titles: { of: string; names: ProjectTitle[] } | null;
+  /** The open project: its name alone is on the map, and what the others made steps back. */
+  open: string | null;
 };
+
+/** A project's name, as a station's is told. */
+export type ProjectTitle = StationPoint & { project: string };
 
 /** What the page hears of it: that it's drawn; and the names on the map at a step, for the pointer: `id, x, y, half width, half height` for each, from their stations. */
 export type TransitHeard = { type: "drawn" } | { type: "names"; names: Float32Array };
@@ -499,7 +504,7 @@ export class TransitLayer {
       const look = this.look("speeds", camera, 1, dim);
       set.draw(camera, px, dpr, dashes, { ...look, dashes: () => buildingDashes, keep: 1 });
     }
-    this.drawMade(camera, px, dpr, dashes, outlined * (1 - 0.6 * Math.max(dim, stands.made?.aside ? 1 : 0)));
+    this.drawMade(camera, px, dpr, dashes, outlined * (1 - 0.6 * Math.max(dim, stands.open !== null ? 1 : 0)));
     this.drawTrack(camera, px, dpr, dashes, now);
     if (stands.view !== "rest") this.drawRound(camera, px, dpr, dashes, now);
     // As the view changes, the one going fades out under the one coming.
@@ -622,7 +627,7 @@ export class TransitLayer {
     marks.setLook(stands.tone, stands.view);
     // Lines brought out name their stations before the rest, as an open project does.
     const lines = this.index && stands.lines?.length ? stands.lines : null;
-    const look = [zoom, stands.view, stands.tone, stands.hidden.join(), lines?.join(), lines && stands.codes?.join(), !lines && stands.opened?.id, stands.year, stands.titles?.of, this.around.version].join(" ");
+    const look = [zoom, stands.view, stands.tone, stands.hidden.join(), lines?.join(), lines && stands.codes?.join(), !lines && stands.opened?.id, stands.year, stands.titles?.of, stands.open, this.around.version].join(" ");
     // The view and half of one around it, as they're written out (marks.ts).
     const { left, top, scale } = cornerOf(camera);
     const [w, h] = [camera.width, camera.height];
@@ -744,7 +749,8 @@ export class TransitLayer {
       .filter(({ id, mode, from, opened = 0 }) => (lit ? lit.has(id) && zoom >= from - 2.5 : shown(mode) && zoom >= from + namesLater && opened <= (stands.year ?? opened)))
       .map((station) => ({ station, first: Boolean(lit), calls: calls.get(station.id) ?? 0, ...this.marks!.measure(station, zoom) }));
     // The projects', but while a line is brought out.
-    for (const station of (view === "rest" && !brought && stands.titles?.names) || []) if (zoom >= station.from) toPlace.push({ station, first: false, calls: station.title!.first, ...this.marks!.measure(station, zoom) });
+    for (const station of (view === "rest" && !brought && stands.titles?.names) || [])
+      if (zoom >= station.from && (stands.open === null || station.project === stands.open)) toPlace.push({ station, first: false, calls: station.title!.first, ...this.marks!.measure(station, zoom) });
     return {
       zoom,
       stations: stations.filter(({ from, mode }) => zoom >= from + later && shown(mode)).map(asDrawn),

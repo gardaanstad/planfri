@@ -1,29 +1,22 @@
 /**
  * The transit network as the page keeps it beside the renderer's own copy
  * (gl-map/transit/layer.ts draws it): for the pointer, to find what's drawn
- * under it, and (transit-snapped.ts) for the live vehicles and the projects,
- * to put them on their lines. Read once a visit, when the page has a moment,
- * from files the browser already has.
+ * under it, and (transit-snapped.ts) for the live vehicles, to put them on
+ * their lines. Read once a visit, in a worker (transit-worker.ts), from
+ * files the browser already has.
  */
 import type { TransitMode } from "../lib/transit";
-import { type Corridor, readConstruction, readCorridors, readHistory, readRailways, readSpeeds, readStations, type StationPoint, type Stretch } from "../lib/transit-network";
+import type { StationPoint } from "../lib/transit-network";
+import { askedOnce, askTransit } from "./transit-ask";
+import type { PageStretch } from "./transit-worker";
 import { laterIn, modesIn, pillScale, pillThicknessAt, restCloseIn, showsFrom, strandSpacing, strandWidth, type TransitView } from "./gl-map/transit/look";
 import { pointOf, type View, worldAt, type XY } from "./map-view";
 
-/** What a read gives, kept for the visit. */
-const once = <T>(read: () => Promise<T>) => {
-  let kept: Promise<T> | null = null;
-  return () => (kept ??= read());
-};
-export const transitCorridors = once(readCorridors);
-export const transitStations = once(readStations);
-export const transitSpeeds = once(readSpeeds);
-export const transitConstruction = once(readConstruction);
-export const transitHistory = once(readHistory);
-export const transitRailways = once(readRailways);
+export const transitNetwork = askedOnce(() => askTransit("network", null));
+export const transitSpeeds = askedOnce(() => askTransit("speeds", null));
 
 /** How far a line passes from a place, on the world, if it's nearer than `within`; else `within`. */
-function passes(points: readonly number[], x: number, y: number, within: number) {
+function passes(points: ArrayLike<number>, x: number, y: number, within: number) {
   let nearest = within * within;
   for (let i = 2; i < points.length; i += 2) {
     const [ax, ay] = [points[i - 2] - x, points[i - 1] - y];
@@ -49,7 +42,7 @@ function modesAt(zoom: number, { view, hidden }: Showing) {
 }
 
 /** The line under a point of the view: of those drawn, the nearest within `reach` pixels of its strands. */
-export function lineUnder<Line extends { mode: TransitMode; points: readonly number[]; box: readonly number[]; strands?: unknown[] }>(
+export function lineUnder<Line extends { mode: TransitMode; points: ArrayLike<number>; box: readonly number[]; strands?: unknown[] }>(
   lines: readonly Line[],
   at: XY,
   view: View,
@@ -121,7 +114,7 @@ export function stationUnder({ stations, names }: { stations: StationPoint[]; na
 }
 
 /** A railway being built, as `matchConstruction` compares it with the projects. */
-export const constructionFeature = ({ line, points }: Stretch) => ({
+export const constructionFeature = ({ line, points }: PageStretch) => ({
   properties: { c: line ?? -1 },
   geometry: {
     coordinates: Array.from({ length: points.length / 2 }, (_, i): [number, number] => {
@@ -130,5 +123,3 @@ export const constructionFeature = ({ line, points }: Stretch) => ({
     }),
   },
 });
-
-export type { Corridor, StationPoint, Stretch };

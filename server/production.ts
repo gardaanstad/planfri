@@ -45,13 +45,16 @@ const projectPost = "app/components/project-post.tsx";
 const entryParts = "app/components/entry-parts.ts";
 /** Phones' drawers, likewise, on a phone. */
 const phoneDrawers = "app/components/phone-drawers.tsx";
+/** A desktop's bars and menus, and a member's. */
+const explorerBars = "app/components/explorer-bars.ts";
 
 const urls = (files: Iterable<string>) => [...new Set(files)].map((file) => `/${file}`);
-function keysOf(page: PageName, { project, entries, phone }: PageContext) {
+function keysOf(page: PageName, { project, entries, phone, bars }: PageContext) {
   const keys = new Set([...closure(entry), ...closure(`web/pages/${page}.tsx`)]);
   if (page === "explore" && project) closure(projectPost, keys);
   if (page === "explore" && entries) closure(entryParts, keys);
   if (page === "explore" && phone) closure(phoneDrawers, keys);
+  if (page === "explore" && bars) closure(explorerBars, keys);
   return keys;
 }
 function laterKeys(page: PageName) {

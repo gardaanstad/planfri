@@ -7,7 +7,7 @@ import { rowWash, statusTone, wrapTitle } from "../lib/ui";
 import { barTimeline, doneWhen, PhaseBar, TimeAxis, timeScale } from "./phase-bars";
 import { ProjectLink } from "./project-relations";
 import { useNow } from "./relative-time";
-import { useRevealed } from "./use-project-list";
+import { useRevealed } from "./revealed";
 
 /** A list longer than this, its axis not kept in sight, has its years under the bars too. */
 const axisBelow = 8;
@@ -70,8 +70,7 @@ export default memo(function ProjectTimelines({
     return { timelines, scale: timeScale(timelines, now, { before: 20, after: 15 }) };
   }, [projects, now]);
   const axis = scale.charted && <TimeAxis scale={scale} now={now} data-entry-axis="" />;
-  // The first screenful as the page hydrates, the rest after.
-  const shown = useRevealed(projects);
+  const { shown, rest } = useRevealed(projects, 92);
   return (
     <div data-project-timelines="">
       {(head || axis) && (
@@ -145,6 +144,7 @@ export default memo(function ProjectTimelines({
           );
         })}
       </ol>
+      {rest}
       {/* A long list that doesn't keep its axis in sight has it under it too. */}
       {axis && !sticky && projects.length > axisBelow && <div className="mb-1">{axis}</div>}
     </div>

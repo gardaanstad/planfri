@@ -14,6 +14,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
+import { afterPaint } from "../lib/after-paint";
 import { cx } from "../lib/cn";
 import type { ListProject } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
@@ -347,9 +348,8 @@ export default function PlanfriMap(props: Props) {
     if (before !== picked) candidates.current?.layer.select(before, picked);
   }, [picked, drawing]);
 
-  useEffect(() => {
-    sink.current?.setSelecting(selecting);
-  }, [selecting]);
+  // With the project itself (map-overlays.ts).
+  useEffect(() => afterPaint(() => sink.current?.setSelecting(selecting)), [selecting]);
   useEffect(() => {
     map?.setTone(baseTone);
     const ink = inkOf(baseTone, container.current);

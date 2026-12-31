@@ -16,6 +16,7 @@ import {
   signIn,
   test,
   uniqueName,
+  wholeList,
 } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
@@ -72,6 +73,7 @@ test("open consultations: the list's chip and the page's notice", async ({
   const list = page.getByRole("region", { name: "Prosjektliste" });
   const openRow = list.locator(`[data-card-id="${open.id}"]`);
   const closedRow = list.locator(`[data-card-id="${closed.id}"]`);
+  await wholeList(page);
   await expect(closedRow).toHaveCount(1);
   // A quiet chip while it's open, how long is left, tinted in its last week.
   const chip = openRow.locator("[data-consultation-chip]");

@@ -28,6 +28,7 @@ import {
   transitModeLabels,
 } from "../lib/transit";
 import { finishYear, type ListProject, projectHref } from "../lib/data";
+import { once } from "../lib/once";
 import { standingLabel } from "../lib/timeline";
 import type { ProjectTracks } from "../lib/transit-projects";
 import { projectsAlong, type Routes, tripsInWords } from "../lib/transit-routes";
@@ -63,16 +64,16 @@ const modeNames: Record<DepartureMode, string> = {
 };
 // Lines listed by mode, then code.
 const modeOrder: DepartureMode[] = ["rail", "metro", "tram", "ferry", "cable", "bus", "coach", "air", "other"];
-const natural = new Intl.Collator("nb", { numeric: true });
+const natural = once(() => new Intl.Collator("nb", { numeric: true }));
 /** Norway's time, wherever it's read. */
-const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Oslo" });
+const clock = once(() => new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Oslo" }));
 
 /** "Nå", "4 min", or the time of day further out. */
 function when(at: Date, now: number) {
   const minutes = Math.round((at.getTime() - now) / 60_000);
   if (minutes <= 0) return "Nå";
   if (minutes < 15) return `${minutes} min`;
-  return clock.format(at);
+  return clock().format(at);
 }
 
 function lineColor(line: Departure["line"], lines: Map<string, TransitLine> | null) {
@@ -305,7 +306,7 @@ function DepartureTime({ departure, now }: { departure: Departure; now: number }
       {late && (
         <span className="block text-xs font-normal text-muted">
           <span className="sr-only">Rutetid </span>
-          <s>{clock.format(departure.aimed)}</s>
+          <s>{clock().format(departure.aimed)}</s>
         </span>
       )}
     </>
@@ -391,11 +392,11 @@ function StopTime({ aimed, expected, passed }: { aimed: Date; expected: Date; pa
   const off = Math.abs(minutesBetween(aimed, expected)) >= 1;
   return (
     <span className="block text-right tabular-nums">
-      <span className={cx("block", off && !passed && "text-warning")}>{clock.format(expected)}</span>
+      <span className={cx("block", off && !passed && "text-warning")}>{clock().format(expected)}</span>
       {off && (
         <span className="block text-xs text-muted">
           <span className="sr-only">Rutetid </span>
-          <s>{clock.format(aimed)}</s>
+          <s>{clock().format(aimed)}</s>
         </span>
       )}
     </span>
@@ -595,12 +596,12 @@ function TripView({
               {[
                 {
                   label: `Fra ${stationLabel(here.name)}`,
-                  value: clock.format(here.expectedDeparture),
+                  value: clock().format(here.expectedDeparture),
                   sub: status ? <span className={status.tone}>{status.text}</span> : null,
                 },
                 {
                   label: `Ankomst ${stationLabel(last.name)}`,
-                  value: clock.format(last.expectedArrival),
+                  value: clock().format(last.expectedArrival),
                   sub: null,
                 },
                 {
@@ -699,8 +700,8 @@ function TripView({
 /** Services by mode, then code, then destination. */
 const byLine = (a: LineService, b: LineService) =>
   modeOrder.indexOf(a.line.mode) - modeOrder.indexOf(b.line.mode) ||
-  natural.compare(a.line.code, b.line.code) ||
-  natural.compare(a.destination, b.destination);
+  natural().compare(a.line.code, b.line.code) ||
+  natural().compare(a.destination, b.destination);
 
 /**
  * A station picked on the map's transit layer, as a panel (a sidebar layer
@@ -985,7 +986,7 @@ function SectionPanel({ section, lines, tracks, onProject, onPointProject, onHig
   const running = new Set([...(services?.towards ?? []), ...(services?.back ?? [])].map((row) => row.line.id));
   const idle = section.lines
     .flatMap((line) => (running.has(line.id) ? [] : (lines?.get(line.id) ?? [])))
-    .sort((a, b) => natural.compare(a.code, b.code));
+    .sort((a, b) => natural().compare(a.code, b.code));
   const modes = [...new Set(section.lines.map((line) => lines?.get(line.id)?.mode ?? section.mode))];
   const id = `transit-${section.id.replace(/\W/g, "")}`;
   const hours = `hverdager kl. ${services?.from ?? 7}–${services?.to ?? 19}`;
@@ -1139,7 +1140,7 @@ function LinePanel({ id, lines, routes, projects, tracks, onProject, onPointProj
                 .flatMap((other) => (other === id ? [] : (lines?.get(other) ?? [])))
                 .filter((other) => other.code)
                 // Its own mode's first: across the platform.
-                .sort((a, b) => Number(b.mode === line.mode) - Number(a.mode === line.mode) || modeOrder.indexOf(a.mode) - modeOrder.indexOf(b.mode) || natural.compare(a.code, b.code));
+                .sort((a, b) => Number(b.mode === line.mode) - Number(a.mode === line.mode) || modeOrder.indexOf(a.mode) - modeOrder.indexOf(b.mode) || natural().compare(a.code, b.code));
               return (
                 <li key={`${stop.id}-${index}`} data-line-stop="">
                   <button

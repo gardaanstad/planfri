@@ -298,6 +298,7 @@ function earlyExplorer(c: Context, shared: boolean): EarlyPage | undefined {
     return !!entry && !!readEntry(entry, held.open());
   };
   if (!known()) return undefined;
+  const phone = pageIsPhone(c.req.raw.headers);
   const projectId = kind === "prosjekt" ? heldSnapshot()?.rows.find((row) => row.slug === decode(value))?.data.id : undefined;
   return {
     page: "explore",
@@ -305,6 +306,9 @@ function earlyExplorer(c: Context, shared: boolean): EarlyPage | undefined {
     context: {
       project: kind === "prosjekt",
       entries: !!entry || readingAsked(getCookie(c, readingCookie)),
+      phone,
+      // A member's page draws them on phones too; whose it is isn't known yet.
+      bars: !phone || !shared,
     },
   };
 }

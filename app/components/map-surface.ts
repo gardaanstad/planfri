@@ -65,6 +65,6 @@ export type MapSurface = {
   resize: () => void;
   /** Draws it before the page next paints: a canvas resized is blank until then. */
   redraw: () => void;
-  /** An element kept at a place on the map, once it's put at one; taken off, put at one again. */
-  marker: (element: HTMLElement) => SurfaceMarker;
+  /** An element kept at a place on the map, once it's put at one; taken off, put at one again. `sparing`: one of many, which need only be on the page while it's near the view. */
+  marker: (element: HTMLElement, sparing?: boolean) => SurfaceMarker;
 };

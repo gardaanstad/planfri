@@ -1,6 +1,7 @@
 "use client";
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -23,12 +24,21 @@ import {
 import type { CommunityMutation } from "../lib/community-rules";
 import type { Comment, ListProject, Project } from "../lib/data";
 import { listProject, recordUrl, withRecord } from "../lib/list-project";
+import { early } from "../lib/early";
+import { dataArrived } from "../lib/page-data";
 import { decodeList, listUrl, type WireList } from "../lib/project-wire";
+import type { ProjectsToCome } from "../lib/projects-to-come";
 import { withProgrammes } from "../lib/programmes";
+import { retrying } from "../lib/retrying";
 import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 
 type CommentLists = Partial<Record<CommentList, Comment[]>>;
 type CommunityContext = Omit<CommunityData, "votes"> & {
+  /**
+   * Until all the projects are in, what's said of them: `projects` are then
+   * those the page opened with alone (see lib/server/first-projects.ts).
+   */
+  toCome: ProjectsToCome | null;
   mutate: (mutation: CommunityMutation) => Promise<void>;
   /**
    * Saves a change to a project, made to it as it stands: `change` is given
@@ -135,11 +145,22 @@ function withoutVotes(data: CommunityData): Held {
   delete rest.votes;
   return rest as Held;
 }
+/** Lists on their way, by hash: a poll may name the one the page opened asking for. */
+const listsRead = new Map<string, Promise<ListProject[]>>();
 /** The projects a hash names, read back (see `lib/project-wire.ts`). */
-async function readList(hash: string) {
-  const response = await fetch(listUrl(hash));
-  if (!response.ok) throw new Error("Noe gikk galt. Prøv igjen.");
-  return decodeList((await response.json()) as WireList);
+function readList(hash: string) {
+  let reading = listsRead.get(hash);
+  if (!reading) {
+    reading = early(listUrl(hash))
+      .then((response) => {
+        if (!response.ok) throw new Error("Noe gikk galt. Prøv igjen.");
+        return response.json() as Promise<WireList>;
+      })
+      .then(decodeList)
+      .finally(() => listsRead.delete(hash));
+    listsRead.set(hash, reading);
+  }
+  return reading;
 }
 /** Reads `url`, or null if it's unchanged since the read tagged `etag`. */
 async function readTagged<T>(url: string, etag: string | null | undefined) {
@@ -176,6 +197,7 @@ export function CommunityProvider({
   children,
   initialData,
   initialList,
+  initialToCome,
   initialTag,
   initialUserId,
   initialComments,
@@ -196,8 +218,10 @@ export function CommunityProvider({
    * Cloudflare may have kept it a while.
    */
   shared?: boolean;
-  /** The hash that names `initialData`'s projects, which polls compare. */
+  /** The hash that names the projects as the page was rendered, which polls compare. */
   initialList?: string;
+  /** Given where `initialData` has only the projects the page opens on: the rest are read once it's live. */
+  initialToCome?: ProjectsToCome;
   /** Records the page was rendered with: its project's. */
   initialRecords?: Project[];
   /** The server's tag for `initialData`, so the first poll can come back empty. */
@@ -209,6 +233,7 @@ export function CommunityProvider({
   const [state, setState] = useState(() => ({
     data: withoutVotes(initialData),
     userId: initialUserId,
+    toCome: initialToCome ?? null,
   }));
   // The member's confirmed votes: held apart, so a vote changes only the
   // discussion's context.
@@ -263,8 +288,9 @@ export function CommunityProvider({
   const readNow = useRef(shared);
   // The tag of the read held, sent back so an unchanged read is empty.
   const etag = useRef<string | null>(initialTag ?? null);
-  // The hash of the projects held, as the server named them.
-  const list = useRef(initialList);
+  // The hash of the projects held, as the server named them; none until
+  // they're all in.
+  const list = useRef(initialToCome ? undefined : initialList);
   // The comment counts held, to tell which watched lists a read changed.
   const activity = useRef(initialData.activity);
   // When the last read or write went out, so returning to the tab reads
@@ -388,10 +414,33 @@ export function CommunityProvider({
       return {
         data: state.userId === current ? merge(state.data, next) : next,
         userId: current,
+        toCome: projects ? null : state.toCome,
       };
     });
     setConfirmedVotes((votes) => reuse(votes, read.data.votes));
   }, [user?.id, reloadWatched]);
+  // The page is live: the projects it didn't open with, which its head has
+  // asked for (server/render.tsx). A transition, so a press goes before it.
+  useEffect(() => {
+    if (!initialToCome || !initialList) return;
+    dataArrived();
+    const gone = new AbortController();
+    void retrying(() => readList(initialList), gone.signal).then((projects) => {
+      // A poll may have brought a newer list since.
+      if (list.current !== undefined) return;
+      list.current = initialList;
+      startTransition(() =>
+        setState((state) => ({
+          ...state,
+          data: { ...state.data, projects: reuseProjects(state.data.projects, projects) },
+          toCome: null,
+        })),
+      );
+    });
+    return () => gone.abort();
+    // For the page as it was rendered.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const update = () => {
       void refresh().catch(() => {
@@ -750,6 +799,7 @@ export function CommunityProvider({
     () => ({
       ...state.data,
       projects,
+      toCome: state.toCome,
       saved: personal ? saved : [],
       follows: personal ? follows : [],
       suggestions: personal ? state.data.suggestions : 0,
@@ -760,7 +810,7 @@ export function CommunityProvider({
       refresh,
       suggest,
     }),
-    [state.data, projects, personal, saved, follows, mutate, editProject, refresh, suggest],
+    [state.data, state.toCome, projects, personal, saved, follows, mutate, editProject, refresh, suggest],
   );
   const discussion = useMemo(
     () => ({

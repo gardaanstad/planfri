@@ -36,6 +36,7 @@
  *
  * Pure and dependency-free; scripts/transit.ts fetches and writes.
  */
+import { once } from "./once";
 import {
   maxStrands,
   oneLineModes,
@@ -1374,7 +1375,7 @@ function chainAngles(chain: Chain) {
 // ---------------------------------------------------------------------------
 
 const modeOrder: TransitMode[] = ["ferry", "rail", "metro", "tram", "cable"];
-const natural = new Intl.Collator("nb", { numeric: true });
+const natural = once(() => new Intl.Collator("nb", { numeric: true }));
 const round5 = (value: number) => Math.round(value * 1e5) / 1e5;
 const lonLat = (p: XY): [number, number] => {
   const [lat, lon] = toLatLon(p);
@@ -2142,7 +2143,7 @@ function badgeFor(chain: Chain, length: number, lines: Line[], minor: (index: nu
     .sort((a, b) => lines[b].weight - lines[a].weight);
   const unique = [...new Map(coded.map((index) => [lines[index].code, lines[index]])).values()];
   if (!unique.length) return null;
-  const shown = unique.slice(0, badgeCodes).sort((a, b) => natural.compare(a.code, b.code));
+  const shown = unique.slice(0, badgeCodes).sort((a, b) => natural().compare(a.code, b.code));
   const chips = shown.map((line) => `${line.code}~${line.color.slice(1)}`);
   if (unique.length > shown.length) chips.push(`+${unique.length - shown.length}~8a9096`);
   return chips.join(",");

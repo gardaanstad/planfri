@@ -56,6 +56,30 @@ function swallowClick() {
   setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 50);
 }
 
+/**
+ * A tap the map has acted on presses nothing else: what it opened may stand
+ * under the finger already as the browser sends the tap's click, and a
+ * project's sheet took it as a press on its photo. Until the next press, as
+ * the click waits for all that the tap set off.
+ */
+function keepTap(canvas: HTMLElement) {
+  const swallow = (event: MouseEvent) => {
+    stop();
+    // One of the keyboard's, or a script's, is another press.
+    if (event.target === canvas || !event.detail) return;
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  const stop = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("click", swallow, { capture: true });
+    window.removeEventListener("pointerdown", stop, { capture: true });
+  };
+  const timer = window.setTimeout(stop, 1000);
+  window.addEventListener("click", swallow, { capture: true });
+  window.addEventListener("pointerdown", stop, { capture: true });
+}
+
 export class Hand {
   /** The hand drags the map along. */
   dragging = false;
@@ -291,6 +315,7 @@ export class Hand {
     }
     this.lastTap = now;
     this.lastTapAt = at;
+    if (event.pointerType === "touch") keepTap(this.canvas);
     this.map.emit("click", { ...at, original: event } satisfies PointEvent);
   }
 
