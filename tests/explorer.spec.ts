@@ -980,7 +980,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom),
       )
       // The folded sheet floats 8px over the bottom, its header's room inside it.
-      .toBeLessThanOrEqual(24);
+      .toBe(16);
     await expect
       .poll(() =>
         drawer.evaluate(

@@ -35,6 +35,7 @@ import { useFoldedFace } from "./drawer-follow";
 import { OverflowMenu } from "./header-overflow";
 import { FoldedSurface, headerControl, markPhoto } from "./panel";
 import { useProjectEdit } from "./project-edit-context";
+import { useTitleFit } from "./use-title-fit";
 
 const EmbedCode = dynamic(() => import("./embed-code"));
 // Only in edit mode (see project-post.tsx's ProjectFields).
@@ -318,33 +319,11 @@ function MobileActions({
   );
 }
 
-/**
- * Fits a title that runs past its clamp: `data-long` sets it a size down,
- * with a line more, which holds the longest there are; past that too, it is
- * `data-clamped`, its whole name on hover. Its room below (`clampRoom`'s, for a g's or a j's tail) would show the
- * top of the line after the clamp, an Å's ring, so it gives that room up.
- */
-function useClamped(title: RefObject<HTMLElement | null>, text: string) {
-  useLayoutEffect(() => {
-    const element = title.current;
-    if (!element) return;
-    const cut = () => element.scrollHeight > element.clientHeight;
-    const measure = () => {
-      element.removeAttribute("data-clamped");
-      element.removeAttribute("data-long");
-      element.removeAttribute("data-tooltip");
-      if (!cut()) return;
-      element.setAttribute("data-long", "");
-      if (!cut()) return;
-      element.setAttribute("data-clamped", "");
-      element.setAttribute("data-tooltip", text);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [title, text]);
-}
+/** Phones: a title longer than this is edited small, as it was opened: at its own size it took half the screen. */
+const longField = 40;
+
+/** A title in the bar over a photo that two lines don't hold (`useTitleFit`): small, on up to four, the first centred on the buttons still. */
+const barTitleLong = "data-long:line-clamp-4 data-long:pt-2 data-long:text-heading!";
 
 /**
  * A project's header, as every panel's (`PanelHeader`): floating over the
@@ -405,7 +384,7 @@ export default function ProjectPostHeader({
   // Over the photo, the header is placed over the top of the scroll instead.
   useFloatingHeader(header, !below);
   const title = useRef<HTMLHeadingElement>(null);
-  useClamped(title, edit || below ? "" : project.title);
+  useTitleFit(title, edit || below ? null : project.title);
   // Floating over the photo: whether it has scrolled from under the bar.
   const [scrolled, setSolid] = useState(false);
   // The sheet folded down to the bar: its title over the photo, which is
@@ -418,6 +397,9 @@ export default function ProjectPostHeader({
   const overPhoto = below && !solid && !covered;
   useLayoutEffect(() => markPhoto(header.current, "data-over-photo", overPhoto), [overPhoto]);
   const barTitle = useRef<HTMLParagraphElement>(null);
+  const faceTitle = useRef<HTMLParagraphElement>(null);
+  // The folded one isn't laid out till the sheet folds: as the bar's.
+  useTitleFit(barTitle, below ? project.title : null, faceTitle);
   const backdrop = useRef<HTMLDivElement>(null);
 
   // Over the photo, the title under it scrolls up into the bar and docks
@@ -534,6 +516,7 @@ export default function ProjectPostHeader({
             panelTitleTop.mobile,
             panelTitleBottom.mobile,
             panelTitle,
+            barTitleLong,
             // Placed by the scroll (see above); hidden until then.
             "invisible",
           )}
@@ -555,12 +538,14 @@ export default function ProjectPostHeader({
         >
           <div className="absolute inset-x-0 top-0 -bottom-9 rounded-t-sheet border-t border-border bg-[linear-gradient(var(--color-surface)_calc(100%-24px),transparent)]" />
           <p
+            ref={faceTitle}
             className={cx(
               "relative m-0 min-w-0 flex-1 line-clamp-2 text-balance text-ink",
               wrapTitle,
               panelTitleTop.mobile,
               panelTitleBottom.mobile,
               panelTitle,
+              barTitleLong,
             )}
           >
             {project.title}
@@ -624,7 +609,7 @@ export default function ProjectPostHeader({
           )}
         >
           {edit ? (
-            <TitleField className="min-w-0 flex-1" titleClassName={panelTitle} />
+            <TitleField className="min-w-0 flex-1" titleClassName={mobile && project.title.length > longField ? "text-heading" : panelTitle} />
           ) : (
             <h1
               ref={title}

@@ -565,7 +565,7 @@ function TripView({
       data-transit-trip=""
     >
       <PanelHeader
-        title={departure.destination || current?.destination}
+        title={departure.destination || current?.destination || ""}
         icon={<Badge line={departure.line} lines={lines} />}
         headingRef={heading}
         onBack={onBack}
@@ -1183,7 +1183,7 @@ function VehiclePanel() {
   const { mode, code, color, destination, line, origin, status, late, occupancy, about } = facts;
   return (
     <section aria-label={`${modeNames[mode]} ${code}`} className="flex min-h-0 flex-1 flex-col" data-transit-vehicle="">
-      <PanelHeader title={destination ?? modeNames[mode]} icon={<Badge line={{ id: "", mode, code, color }} lines={null} />} />
+      <PanelHeader title={destination ?? modeNames[mode]} icon={<Badge line={{ id: "", mode, code, color }} lines={null} />} oneLine />
       <div className={cx(panelScroll, underHeader)} data-drawer-scroll>
         {/* Below the sheet's edge while it's folded. */}
         <p className="mt-1.5 truncate text-sm leading-5 text-ink-soft">{[line, origin && `fra ${origin}`].filter(Boolean).join(" · ") || modeNames[mode]}</p>

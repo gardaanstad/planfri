@@ -20,8 +20,8 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
 
 - **Heights**: `full`, `middle` (58% of the screen, map above) and
   **folded**: the list to its dock (74px, see
-  [phones](phones.md)), still floating 8px clear of the bottom, a panel to its header (`headerPoint`, measured), its title and
-  buttons. A tap on a folded sheet unfolds it a step.
+  [phones](phones.md)), still floating 8px clear of the bottom, a panel to its header (`headerPoint`, measured) and 8px under it, its title and
+  buttons, floating as clear. A tap on a folded sheet unfolds it a step.
 - **Every sheet folds**, whatever it holds and wherever it was opened from
   (`layerSnap` in `explorer.tsx`): swiped down, it goes a step at a time,
   full, middle, folded, and from there closes. Flung from the middle
@@ -81,6 +81,11 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   header is but a strip of it then, has its title on the sheet's own surface
   instead, as one without photos has (`useFoldedFace`), fading in over the
   last of the way down, by where the sheet is.
+- **A title its room doesn't hold** is set a size down rather than cut
+  (`useTitleFit`): a panel's past one line, and a photo-led project's in the
+  bar past two, are `text-heading`, on up to three and four; a vehicle's stays on its
+  one. Fitted to the card's width, so it keeps its size at full height. A mark
+  before the title is centred on its line, as the buttons are.
 - Floating at `middle`, a sheet stands 8px clear of the screen edges and
   grows into them on its way to `full`; its text doesn't reflow as it does.
   Between folded and `middle` it stays the card it is.

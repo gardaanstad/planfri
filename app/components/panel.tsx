@@ -4,6 +4,7 @@ import {
   createContext,
   use,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type ComponentProps,
@@ -14,7 +15,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { cx } from "../lib/cn";
 import { mapFlying, useMapFlight } from "../lib/map-flight";
 import { useReading } from "./reading-mode";
-import { iconFrame, iconHover, panelTitle, panelTitleTop } from "../lib/ui";
+import { iconFrame, iconHover, panelTitle, panelTitleTop, wrapTitle } from "../lib/ui";
 import { SheetGrip } from "./sheet-grip";
 import { useFoldedFace } from "./drawer-follow";
 import {
@@ -25,6 +26,7 @@ import {
   useFloatingHeader,
 } from "./edge-blur";
 import { usePanelEscape } from "./sidebar-panel";
+import { useTitleFit } from "./use-title-fit";
 
 /**
  * Panels are pages over the explorer: a project, a profile, Lagret, Forslag.
@@ -220,8 +222,9 @@ export function PanelHeader({
   actions,
   onBack,
   headingRef,
+  oneLine = false,
 }: {
-  title: ReactNode;
+  title: string;
   /** Before the title, such as a profile's avatar. */
   icon?: ReactNode;
   /** The heading's id, for `aria-labelledby`. */
@@ -232,6 +235,8 @@ export function PanelHeader({
   onBack?: () => void;
   /** The heading, focusable, for focus to land on when a view opens. */
   headingRef?: Ref<HTMLHeadingElement>;
+  /** Never on more lines, for a sheet whose height is given. */
+  oneLine?: boolean;
 }) {
   const frame = use(PanelFrameContext);
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
@@ -243,6 +248,10 @@ export function PanelHeader({
   const control = mobile ? mobileHeaderControl : desktopHeaderControl;
   const header = useRef<HTMLElement>(null);
   useFloatingHeader(header);
+  // Phones: one its line doesn't hold is set small, on up to three.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useTitleFit(heading, mobile ? title : null);
+  useImperativeHandle(headingRef, () => heading.current!);
   return (
     <header
       ref={header}
@@ -267,6 +276,8 @@ export function PanelHeader({
       <div
         className={cx(
           "flex min-w-0 flex-1 items-center gap-2.5",
+          // No lower than a title's line, a small one too.
+          mobile && "min-h-8.5",
           mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
         )}
       >
@@ -285,12 +296,18 @@ export function PanelHeader({
             <ArrowLeft size={20} />
           </button>
         )}
-        {icon}
+        {/* Centred on the title's line, as the buttons are, and no taller than it. */}
+        {icon && <span className="-my-1 flex shrink-0">{icon}</span>}
         <h1
           id={id}
-          ref={headingRef}
+          ref={heading}
           tabIndex={headingRef ? -1 : undefined}
-          className={cx("m-0 min-w-0 truncate text-ink outline-none", panelTitle)}
+          className={cx(
+            "m-0 min-w-0 truncate text-ink outline-none",
+            panelTitle,
+            mobile && "data-long:text-heading!",
+            mobile && !oneLine && cx("data-long:line-clamp-3 data-long:pt-0.5 data-long:text-balance data-long:whitespace-normal", wrapTitle),
+          )}
         >
           {title}
         </h1>

@@ -10,6 +10,7 @@ import {
   drawerMotion,
   DrawerPlacesContext,
   followDrawer,
+  floatingGap,
   headerPoint,
   slideOf,
   startSlide,
@@ -366,13 +367,6 @@ function useFoldAway(
     };
   }, [content, gone, whole, meet]);
 }
-
-/**
- * How far a floating drawer stands clear of the screen's sides and bottom,
- * at its middle height: it floats as a card, its corners rounded all round.
- * The same as `--sheet-gap` in globals.css.
- */
-const floatingGap: number = 8;
 
 /**
  * How long a floating drawer has rested, nothing in it changing, before its
@@ -797,10 +791,10 @@ function afterAnimations(element: HTMLElement, aborted: () => boolean, run: () =
   return () => cancelAnimationFrame(frame);
 }
 
-/** Under a header a drawer is folded to: the room a flick down needs to close it. */
+/** Under a header a drawer is folded to, within its card: clear of the card's corners, and the room a flick down needs to close it. */
 const headerRoom = 8;
-/** However low its header, a folded drawer shows this much, as the list's does. */
-const headerLeast = 66;
+/** A folded drawer's card with no header to go by: one of one line's. */
+const headerless = 60;
 
 /** The header a drawer folds down to: the one drawn in it, of those it holds. */
 const headerOf = (popup: HTMLElement) =>
@@ -809,11 +803,12 @@ const headerOf = (popup: HTMLElement) =>
   );
 
 /**
- * How much of a drawer shows folded to `header`. As laid out: a sheet on its
+ * How far up the screen a drawer reaches folded to `header`: its card, and
+ * the gap that floats over the screen's foot by. As laid out: a sheet on its
  * way draws what it holds elsewhere.
  */
 function headerHeight(popup: HTMLElement, header: HTMLElement | undefined, viewportHeight: number) {
-  if (!header) return headerLeast;
+  if (!header) return headerless + floatingGap;
   let bottom = header.offsetHeight;
   for (
     let element: Element | null = header;
@@ -822,7 +817,7 @@ function headerHeight(popup: HTMLElement, header: HTMLElement | undefined, viewp
   )
     bottom += element.offsetTop;
   // Never so tall that it isn't out of the way.
-  return Math.min(Math.max(headerLeast, bottom + headerRoom), viewportHeight / 2);
+  return Math.min(bottom + headerRoom + floatingGap, viewportHeight / 2);
 }
 
 const compositeKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]);

@@ -16,6 +16,13 @@ import { createContext, use, useEffectEvent, useLayoutEffect, type RefObject } f
  */
 export const headerPoint = "header";
 
+/**
+ * How far a floating drawer stands clear of the screen's sides and bottom,
+ * at its middle height: it floats as a card, its corners rounded all round.
+ * The same as `--sheet-gap` in globals.css.
+ */
+export const floatingGap: number = 8;
+
 /** The popup's slide to a point, a CSS transition of its transform, under way or about to set off. */
 export function slideOf(popup: HTMLElement) {
   return popup
