@@ -3,7 +3,7 @@ import { memo, type ReactNode, useMemo } from "react";
 import { formatBudget, type ListProject, projectPlace } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
-import { rowWash, statusTone, wrapTitle } from "../lib/ui";
+import { rowReach, rowWash, statusTone, wrapTitle } from "../lib/ui";
 import { barTimeline, doneWhen, PhaseBar, TimeAxis, timeScale } from "./phase-bars";
 import { ProjectLink } from "./project-relations";
 import { useNow } from "./relative-time";
@@ -14,16 +14,9 @@ const axisBelow = 8;
 
 /**
  * A project's card: the whole of it a link, washed as rows are (its row
- * holds the wash's reach, see below).
+ * holds the wash's reach, `rowReach`).
  */
 const card = cx(rowWash, "block py-3");
-
-/**
- * As far past the cards' text as their wash reaches (`rowWash`), so what
- * holds them doesn't cut it: a card's row (its paint contained, below) and
- * the sticky head the cards pass under.
- */
-const washReach = "-mx-3 px-3 max-md:-mx-2 max-md:px-2";
 
 /**
  * An entry's projects (see `EntryPanel`), and Lesemodus's list, as compact
@@ -76,7 +69,7 @@ export default memo(function ProjectTimelines({
       {(head || axis) && (
         <div
           className={cx(
-            washReach,
+            rowReach,
             "bg-surface",
             // Sticky offsets count from inside the scroller's padding,
             // which already clears a floating header (`underHeaderGap`,
@@ -105,7 +98,7 @@ export default memo(function ProjectTimelines({
             <li
               key={project.id}
               className={cx(
-                washReach,
+                rowReach,
                 "group/card [contain-intrinsic-size:auto_5.75rem] [content-visibility:auto]",
               )}
             >

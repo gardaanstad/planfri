@@ -2503,6 +2503,33 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     ).toBeChecked();
   });
 
+  // Skipped out of sight, a row clips what it draws to its own box, and Safari
+  // has no `overflow-clip-margin` to let any of it past.
+  test("a card holds its wash, rule and focus ring within its row", async ({ page }) => {
+    await page.goto(oslo);
+    await settled(page);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const row = page.locator(`[data-card-id="${project.id}"]`);
+      await expect(row).toBeVisible();
+      const room = await row.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const rule = element.querySelector("[data-sheet-rule]")!.getBoundingClientRect();
+        // The insets of the wash and the link's reach, which carries the ring.
+        const insets = [
+          getComputedStyle(element, "::before"),
+          getComputedStyle(element.querySelector("[data-card-link]")!, "::after"),
+        ].flatMap(({ left, right, top, bottom }) => [left, right, top, bottom].map(Number.parseFloat));
+        return {
+          rule: Math.min(rule.left - box.left, box.right - rule.right, box.bottom - rule.bottom),
+          reach: Math.min(...insets),
+        };
+      });
+      expect(room.rule).toBeGreaterThanOrEqual(0);
+      expect(room.reach).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   test("the strip between two cards opens the card it hovers", async ({
     page,
   }) => {

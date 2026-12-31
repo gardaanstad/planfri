@@ -685,6 +685,13 @@ const rowWashTone = cx(
 );
 export const rowWash = cx(rowWashTone, "before:inset-y-1 before:-inset-x-3 before:rounded-xl max-md:before:-inset-x-2");
 export const rowWashTight = cx(rowWashTone, "before:inset-y-0 before:-inset-x-2 before:rounded-lg");
+/**
+ * For what holds such rows and clips them (a row skipped out of sight, its
+ * paint contained; a head they pass under): out past their text as far as
+ * `rowWash` and its focus ring's 2px. Not `overflow-clip-margin`, which
+ * Safari lacks.
+ */
+export const rowReach = "-mx-3.5 px-3.5 max-md:-mx-2.5 max-md:px-2.5";
 
 /**
  * A value in a field of several (a project's plans): a quiet pill, its

@@ -14,7 +14,7 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cx } from "../lib/cn";
 import { budgetDrift, budgetDriftText } from "../lib/drift";
 import { latestPost, standingNews } from "../lib/project-news";
-import { clampRoom, keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
+import { clampRoom, keyboardFocused, rowReach, statusTone, wrapTitle } from "../lib/ui";
 import { lazyPart } from "./lazy-part";
 import { storedDensity } from "../lib/explore-state";
 import { nowIndex, standingLabel, stepLabels } from "../lib/timeline";
@@ -67,9 +67,12 @@ const action = cx(
   "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus",
 );
 // The hover wash and the card link reach 12px past the text sideways (8px
-// on phones) and 8px past the padding's content vertically (6px on phones).
-const wash = "before:inset-y-2 max-md:before:inset-y-1.5";
-const reach = "after:inset-y-2 max-md:after:inset-y-1.5";
+// on phones), 2px short of the row's edge (`rowReach`), and stop 8px short
+// of the rules above and below it (6px on phones), its own being 1px of it.
+const wash =
+  "before:inset-x-0.5 before:top-2 before:bottom-2.25 max-md:before:top-1.5 max-md:before:bottom-1.75";
+const reach =
+  "after:inset-x-0.5 after:top-2 after:bottom-2.25 max-md:after:top-1.5 max-md:after:bottom-1.75";
 // A programme's section in its card: a row of its own, washed as the card
 // is on hover, over the card's (in dark mode a light veil, as the card's
 // `surface-muted` would hardly show on itself), 8px past the text (6px on
@@ -366,7 +369,7 @@ export default memo(function ProjectCard({
           // sit on the heading's baseline and add the descent below it,
           // pushing the stats 6px down.
           "text-left align-top text-inherit no-underline outline-none",
-          "after:absolute after:inset-x-[-12px] after:rounded-xl max-md:after:inset-x-[-8px]",
+          "after:absolute after:rounded-xl",
           reach,
           "focus-visible:after:outline-2 focus-visible:after:outline-focus",
         )}
@@ -518,18 +521,20 @@ export default memo(function ProjectCard({
   return (
     <li
       className={cx(
+        // All it draws lies within it, its wash and its rule too: out of
+        // sight it skips its layout (see globals.css), which clips it.
+        "relative isolate",
+        rowReach,
         // The same padding in both densities, so the place and title stay
-        // put when switching.
-        "relative isolate py-4 max-md:py-3.5",
-        // Room for its rule, drawn on its own (below).
-        "border-b border-transparent",
+        // put when switching; 1px more at the foot, for its rule (below).
+        "pt-4 max-md:pt-3.5",
         !expanded && "flex items-center gap-4 max-md:gap-3",
         // A compact row ending on its sections sits as close to the card's
         // wash at the foot as at the sides: 4px (2px on phones).
-        !expanded && stops && "pb-3 max-md:pb-2",
+        !expanded && stops ? "pb-3.25 max-md:pb-2.25" : "pb-4.25 max-md:pb-3.75",
         // Hover wash bleeds slightly past the text edge, like a list row.
         // Instant, so moving down the list reads as a pointer, not a fade.
-        "before:absolute before:inset-x-[-12px] before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
+        "before:absolute before:-z-1 before:rounded-xl",
         wash,
         // As dark as the other hovers in light mode; a touch shows it too.
         "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
@@ -537,9 +542,6 @@ export default memo(function ProjectCard({
         // Its height remembered as laid out (until then the mean of its
         // kind, with photos and without), for whenever it skips its layout,
         // out of sight (see globals.css).
-        // The margin keeps the hover wash, which bleeds past the row, and
-        // focus rings from being clipped then.
-        "[overflow-clip-margin:12px]",
         expanded
           ? "[contain-intrinsic-size:auto_300px]"
           : "[contain-intrinsic-size:auto_99px]",
@@ -581,7 +583,7 @@ export default memo(function ProjectCard({
           catches presses on the strip between cards, which hovers them. */}
       <span
         aria-hidden="true"
-        className="absolute inset-x-[-12px] inset-y-0 cursor-pointer max-md:inset-x-[-8px]"
+        className="absolute inset-x-0.5 top-0 bottom-px cursor-pointer"
         data-card-gap=""
         data-press=""
         onClick={() => onOpen(project.id)}
@@ -591,7 +593,7 @@ export default memo(function ProjectCard({
           drawing their own had each part of them moved (sheet-shape.ts). */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -bottom-px h-px bg-border"
+        className="pointer-events-none absolute inset-x-3.5 bottom-0 h-px bg-border max-md:inset-x-2.5"
         data-sheet-rule=""
       />
       {/* Compact rows have no photos. The expanded view's mount the first
