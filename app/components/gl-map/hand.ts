@@ -12,6 +12,25 @@ import { worldAt } from "./camera";
 import { inertiaEase, type Spot } from "./flight";
 import type { GlMap, GlMapOptions, PointEvent } from "./gl-map";
 
+/** How many lines a mouse's notch is, as Firefox tells of it: the fewest seen, as it adds up quick turns' lines in one event, but not their `wheelDeltaY`. */
+let notchLines = Infinity;
+/**
+ * How far the wheel turned, in pixels, a mouse's notch being 100. Firefox
+ * tells of a mouse in lines, but only if `deltaMode` is read before the
+ * deltas: after, it's in pixels, as many as the lines are tall on the page
+ * (some 50 or 115 a notch), which was taken for a trackpad, or zoomed past
+ * the step and back. A notch is 3 lines or 6, by system and page, and 120
+ * of `wheelDeltaY`.
+ */
+function turnOf(event: WheelEvent, height: number) {
+  const mode = event.deltaMode;
+  if (mode === 2) return event.deltaY * height;
+  if (mode === 0) return event.deltaY;
+  const { wheelDeltaY } = event as { wheelDeltaY?: number };
+  if (wheelDeltaY && event.deltaY) notchLines = Math.min(notchLines, Math.abs((event.deltaY * 120) / wheelDeltaY));
+  return (event.deltaY / (notchLines === Infinity ? 3 : notchLines)) * 100;
+}
+
 /** How far a press may wander and still be a press, not a drag: a finger's more than a mouse's. */
 const slopOf = (event: PointerEvent) => (event.pointerType === "touch" ? 10 : 3);
 /** A wheel's turn this far at once is a mouse's notch, eased into; less, a trackpad's, followed as it comes. */
@@ -445,8 +464,9 @@ export class Hand {
     map.emit("usermove");
     // A mouse's notch (about 100) is half a zoom step; a trackpad's
     // small steps and pinches (ctrl) zoom freely, settling on a step.
-    const pixels = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? map.getCamera().height : 1);
-    const small = Math.abs(pixels) < notch;
+    const pixels = turnOf(event, map.getCamera().height);
+    // Lines are a mouse's however few: a wheel that turns without notches tells of parts of one.
+    const small = event.deltaMode === 0 && Math.abs(pixels) < notch;
     const delta = -pixels / (!event.ctrlKey ? 200 : small ? pinchStep : 100);
     const target = map.clampZoom((this.wheel?.target ?? map.getZoom()) + delta);
     map.stop();

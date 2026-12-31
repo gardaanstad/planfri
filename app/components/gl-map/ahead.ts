@@ -106,11 +106,18 @@ export const askFiles = (base: string) => (filesIn ??= Promise.allSettled(["mani
  * the worker is only made, once the manifest and the letters are in.
  */
 export function askAhead() {
-  if (maplibreChosen() || !glWorkerChosen() || !basemapEnabled() || !("transferControlToOffscreen" in HTMLCanvasElement.prototype)) return;
+  if (maplibreChosen() || !basemapEnabled()) return;
   const camera = likelyCamera();
   // Opened close in, the map waits longest for its streets: they're begun on with the worker.
   const streets = () => pastBaked(camera) && void import("../gl-streets").then(({ openStreets }) => openStreets(camera), () => {});
-  if (navigator.vendor.startsWith("Apple")) {
+  const apple = navigator.vendor.startsWith("Apple");
+  if (!glWorkerChosen() || !("transferControlToOffscreen" in HTMLCanvasElement.prototype)) {
+    // Drawn on the page's thread (Firefox): no worker to make, but the same files.
+    if (apple) return;
+    for (const file of openingFiles(camera)) void read(file).catch(() => {});
+    return streets();
+  }
+  if (apple) {
     void askFiles(bakedBase).then(makeWorker).then(streets);
     return;
   }

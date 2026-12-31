@@ -1,8 +1,8 @@
 /**
  * Which engine draws the explorer's map. By default its shell
- * (map-shell.tsx): the map's own renderer, drawing in a worker, wherever
- * it can, MapLibre where it can't yet. Chosen otherwise for a build by
- * NEXT_PUBLIC_RENDERER, or in one browser by
+ * (map-shell.tsx): the map's own renderer, drawing in a worker (in Firefox
+ * on the page's thread), wherever it can, MapLibre where it can't yet.
+ * Chosen otherwise for a build by NEXT_PUBLIC_RENDERER, or in one browser by
  * `localStorage["planfri:renderer"]`: "maplibre" for MapLibre alone (the
  * map as it was, to compare with), "gl" for the own renderer drawing on the
  * page's thread.
@@ -46,7 +46,15 @@ export function forgoWorker(kept: boolean) {
     /* Found out anew next time. */
   }
 }
-export const glWorkerChosen = () => chosen() !== "gl" && !knownWorkerless();
+export const glWorkerChosen = () => chosen() !== "gl" && !drawsApart && !knownWorkerless();
+
+/**
+ * Firefox, and those made of it (Zen), show what a worker draws on its own
+ * time, not with the page's frame: the map came up to several frames after
+ * the groups and markers over it, which slid off their places as it zoomed.
+ * Drawn on the page's thread, they're shown together.
+ */
+const drawsApart = typeof navigator !== "undefined" && / Gecko\/.* Firefox\//.test(navigator.userAgent);
 
 /** Whether the browser has any WebGL to draw a map with, now: MapLibre makes do with the first version. */
 export function hasWebGL() {

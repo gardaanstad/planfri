@@ -76,6 +76,33 @@ test("a mouse wheel's notch zooms half a step, and a second goes on from where t
   await expect.poll(() => kart(page)[2]).toBe(9.5);
 });
 
+test("a mouse's notch in Firefox, told of in lines, zooms half a step, never past it and back", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/?kart=62.0000,3.0000,8");
+  await expect(page.locator("[data-map-view]")).toBeVisible();
+  await settled(page);
+  const { zooms } = await watchZoom(page);
+  const turn = (notches: number) =>
+    page.locator("[data-map-canvas]").evaluate((canvas, notches) => {
+      // As Firefox has it: pixels, a line 19 of them, once a delta is read before the mode; and quick notches' lines added up in one event.
+      const event = new WheelEvent("wheel", { clientX: 1000, clientY: 450, bubbles: true, cancelable: true });
+      let mode: number | null = null;
+      const lines = -6 * notches;
+      Object.defineProperties(event, {
+        deltaMode: { get: () => (mode ??= 1) },
+        deltaY: { get: () => ((mode ??= 0) ? lines : lines * 19) },
+        wheelDeltaY: { value: 120 },
+      });
+      canvas.dispatchEvent(event);
+    }, notches);
+  await turn(1);
+  await expect.poll(() => kart(page)[2]).toBe(8.5);
+  await turn(2);
+  await expect.poll(() => kart(page)[2]).toBe(9.5);
+  const all = await zooms();
+  expect(all.filter((zoom, i) => i && zoom < all[i - 1] - 1e-9)).toEqual([]);
+});
+
 test("two quick presses of Zoom inn are two steps", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/?kart=62.0000,3.0000,8");
