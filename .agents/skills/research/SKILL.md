@@ -210,7 +210,8 @@ municipalities), a **grade** and what keeps it from `sure`:
 
 - `sure`: wholly from OSM, a trusted developer's layer, NVDB (or a
   building, plot or dot on its address), carrying the project's name or
-  number (or routed between the ends its title names), of its category's
+  number (by any word for its kind: «Nore I kraftstasjon» is «Nore I
+  kraftverk»; or routed between the ends its title names), of its category's
   kind, as built as its phase, in its `city`, and over no project Planfri
   has.
 - `likely`: a moderator approves it. Often fixable: name it (`name`,

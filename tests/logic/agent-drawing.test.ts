@@ -649,3 +649,17 @@ test("follows a drawn line and fills a drawn area", () => {
   expect(Math.max(...both.map((p) => p[0])) - Math.min(...both.map((p) => p[0]))).toBeGreaterThan(75);
   expect(thin([[0, 0], [1, 0.1], [2, 0], [3, 0]], 0.5)).toEqual([[0, 0], [3, 0]]);
 });
+
+test("a name that says the kind another way is the same, another station's isn't", () => {
+  const named = (name: string, title: string) => namedIn({ name }, title);
+  expect(named("Nore I kraftstasjon", "Nore I kraftverk")).toBe(true);
+  expect(named("Saurdal pumpekraftverk", "Saurdal kraftverk")).toBe(true);
+  expect(named("Sogndal lufthamn", "Sogndal lufthavn, Haukåsen")).toBe(true);
+  expect(named("Nea & Tya kraftverk", "Nea kraftverk")).toBe(true);
+  expect(named("Solbergfoss I kraftverk", "Solbergfoss kraftverk")).toBe(true);
+  expect(named("Solbergfoss II kraftverk", "Solbergfoss kraftverk")).toBe(false);
+  expect(named("Nore II kraftverk", "Nore I kraftverk")).toBe(false);
+  expect(named("Tya kraftverk", "Nea kraftverk")).toBe(false);
+  expect(named("Flyplassen", "Sogndal lufthavn")).toBe(false);
+  expect(named("Kraftstasjon", "Nea kraftverk")).toBe(false);
+});

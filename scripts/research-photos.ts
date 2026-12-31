@@ -564,9 +564,13 @@ async function wikimediaApi(host: string, params: Record<string, string>) {
   api.search = new URLSearchParams({ action: "query", format: "json", formatversion: "2", ...params }).toString();
   const response = await askWikimedia(api, { headers: { "user-agent": agent } });
   if (!response.ok) throw new Error(`Wikimedia: HTTP ${response.status}`);
-  return (await response.json()) as {
+  const data = (await response.json()) as {
+    error?: { code?: string; info?: string };
     query?: { pages?: { title?: string; missing?: boolean; pageimage?: string; imageinfo?: ImageInfo[] }[] };
   };
+  // An overloaded search answers 200 with an error in it, which isn't "no photos".
+  if (data.error) throw new Error(`Wikimedia: ${data.error.info ?? data.error.code}; ask again in a moment`);
+  return data;
 }
 
 const imageInfo = {

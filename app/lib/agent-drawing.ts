@@ -558,14 +558,44 @@ export function wayMatches(tags: OsmTags, { name, ref }: { name?: string; ref?: 
   return false;
 }
 
+/** Words for the same kind of thing, each as one of them. */
+const kindWords = new Map(
+  Object.entries({
+    kraftverk: ["kraftverk", "kraftverket", "kraftstasjon", "kraftstasjonen", "pumpekraftverk", "pumpekraftstasjon", "vannkraftverk"],
+    lufthavn: ["lufthavn", "lufthamn", "flyplass", "flyplassen"],
+    bru: ["bru", "brua", "bro", "broen", "bron"],
+  }).flatMap(([one, words]) => words.map((word) => [word, one] as const)),
+);
+const sameKinds = (folded: string) => folded.split(" ").map((word) => kindWords.get(word) ?? word);
+
+/**
+ * A thing's name as titles may write it: its kind by any word for it
+ * («Nore I kraftstasjon», «Nore I kraftverk»), each of two that share it
+ * («Nea & Tya kraftverk»), and the first of several by the name it had
+ * alone («Solbergfoss I kraftverk»). None when its name is only its kind.
+ */
+function alsoCalled(folded: string) {
+  const words = sameKinds(folded);
+  const kind = words.at(-1)!;
+  if (words.length < 2 || ![...kindWords.values()].includes(kind)) return [];
+  return words
+    .slice(0, -1)
+    .join(" ")
+    .split(/ (?:&|\+|og) /)
+    .flatMap((name) => [name, name.replace(/ i$/, "")])
+    .filter((name) => name.length >= 3)
+    .map((name) => `${name} ${kind}`);
+}
+
 /** Whether `text` (a title, a programme) names this way: one of its names or numbers stands in it. */
 export function namedIn(tags: OsmTags, text: string) {
   // Road numbers written apart ("E 18") read as one word.
   const words = ` ${foldName(text).replace(/\b([a-zæøå]{1,2}) (\d)/g, "$1$2")} `;
+  const kinds = ` ${sameKinds(words.trim()).join(" ")} `;
   return (
     namesOf(tags).some((name) => {
       const folded = foldName(name);
-      return folded.length >= 3 && words.includes(` ${folded} `);
+      return (folded.length >= 3 && words.includes(` ${folded} `)) || alsoCalled(folded).some((other) => kinds.includes(` ${other} `));
     }) || refsOf(tags).some((ref) => ref.length >= 2 && words.includes(` ${ref} `))
   );
 }
