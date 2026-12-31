@@ -59,8 +59,10 @@ function written({ at, count }: Places, paints: ArrayLike<number>, stride: numbe
   const bytes = new Uint8Array(count * stride);
   const shorts = new Int16Array(bytes.buffer);
   for (let i = 0; i < count; i++) {
-    const [x, y] = [(at[i * 2] - x0) * scale, (at[i * 2 + 1] - y0) * scale];
-    const [left, top] = [Math.floor(x), Math.floor(y)];
+    const x = (at[i * 2] - x0) * scale;
+    const y = (at[i * 2 + 1] - y0) * scale;
+    const left = Math.floor(x);
+    const top = Math.floor(y);
     const byte = i * stride;
     shorts[byte / 2] = left;
     shorts[byte / 2 + 1] = top;

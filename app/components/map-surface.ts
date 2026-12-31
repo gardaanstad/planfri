@@ -32,6 +32,8 @@ export type MapSurface = {
   canvas: HTMLElement;
   /** The view as it stands. */
   view: () => View;
+  /** The one it's on its way to (a flight's or a throw's end, the step a zoom goes to); none where it isn't, or can't tell. */
+  heading: () => View | null;
   /** What of it is in sight, clear of what lies over the map (the list, a sheet), in its pixels. */
   sight: () => Box;
   /** The middle of the view. */

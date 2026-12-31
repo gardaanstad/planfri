@@ -479,6 +479,11 @@ export class TileStore {
     return (this.maker = maker);
   }
 
+  /** Others get the street map's tiles as its worker reads them, down a port (shared-tile.ts). */
+  serve(port: MessagePort) {
+    if (this.manifest.streets && !this.gone) this.startMaker().worker.postMessage({ type: "serve", port } satisfies ToTiles, [port]);
+  }
+
   /** Letters the tile worker packed, into its atlas at their places. */
   private addLetters(uploads: AtlasUpload[]) {
     if (!uploads.length) return;

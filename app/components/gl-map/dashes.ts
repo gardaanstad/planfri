@@ -47,6 +47,11 @@ export class GroundDashes {
     this.weight = Number.isNaN(this.previous) ? 0 : 1 - (now - this.since) / this.fade;
   }
 
+  /** Whether an old pattern is fading out: what `values` says changes with time, not the zoom alone. */
+  get changing() {
+    return this.weight > 0;
+  }
+
   /** Whether the frame drew a dash still fading, so another should follow; none in view, none needed. */
   get fading() {
     return this.drewFading;

@@ -50,6 +50,9 @@ export function likelyCamera(): Camera {
 /** The columns and rows of tiles there are at each zoom, first and last, as the build says of its bake (scripts/bake/build.ts); none in development. */
 const baked = JSON.parse(process.env.NEXT_PUBLIC_BAKED_SPANS || "[]") as [x0: number, y0: number, x1: number, y1: number][];
 
+/** Whether a view is past the overview's deepest tiles, where the street map's and, closer yet, the streets are drawn. */
+const pastBaked = (camera: Camera) => Math.floor(camera.zoom - 1) >= baked.length;
+
 /**
  * What a view opens with, by address: its baked tiles (tiles.ts's
  * `tilesOf`); past the deepest of those, what makes the street map's too:
@@ -63,7 +66,7 @@ function openingFiles(camera: Camera) {
   const tiles = tilesFor(camera, Math.min(baked.length - 1, z), 32).filter(({ x, y }) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
   return [
     ...tiles.map((tile) => `${bakedBase}tiles/${keyOf(tile)}.pft`),
-    ...(z < baked.length ? [] : [tileWorkerUrl, ...[streetsFile, ...streetFonts.map(lettersFile)].map((file) => `${bakedBase}${file}`)]),
+    ...(!pastBaked(camera) ? [] : [tileWorkerUrl, ...[streetsFile, ...streetFonts.map(lettersFile)].map((file) => `${bakedBase}${file}`)]),
   ];
 }
 
@@ -104,11 +107,15 @@ export const askFiles = (base: string) => (filesIn ??= Promise.allSettled(["mani
  */
 export function askAhead() {
   if (maplibreChosen() || !glWorkerChosen() || !basemapEnabled() || !("transferControlToOffscreen" in HTMLCanvasElement.prototype)) return;
+  const camera = likelyCamera();
+  // Opened close in, the map waits longest for its streets: they're begun on with the worker.
+  const streets = () => pastBaked(camera) && void import("../gl-streets").then(({ openStreets }) => openStreets(camera), () => {});
   if (navigator.vendor.startsWith("Apple")) {
-    void askFiles(bakedBase).then(makeWorker);
+    void askFiles(bakedBase).then(makeWorker).then(streets);
     return;
   }
   // The worker's code first, by name: a worker's own asking comes after everything else's.
-  for (const file of [workerUrl, ...openingFiles(likelyCamera())]) void read(file).catch(() => {});
+  for (const file of [workerUrl, ...openingFiles(camera)]) void read(file).catch(() => {});
   makeWorker();
+  streets();
 }

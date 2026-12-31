@@ -59,15 +59,16 @@ export function spineOf(line: GroundLine, beyond: Beyond, asked: (at: number) =>
   /** Finds where the line as it is lies (`x`, `y`); past its last end, the same turned round, so that end stays where it is. */
   const find = (s: number) => {
     if (s < from || s > to) {
-      const [end, turn] = s < from ? [points[0], 2 * from - s] : [points[last], 2 * to - s];
-      find(turn);
+      const end = points[s < from ? 0 : last];
+      find(2 * (s < from ? from : to) - s);
       x = 2 * (end[0] - ox) - x;
       y = 2 * (end[1] - oy) - y;
       return;
     }
     while (near > 0 && at[near] > s) near--;
     while (near < last - 1 && at[near + 1] < s) near++;
-    const [a, b] = [points[near], points[near + 1]];
+    const a = points[near];
+    const b = points[near + 1];
     const t = (s - at[near]) / (at[near + 1] - at[near] || 1);
     x = a[0] + (b[0] - a[0]) * t - ox;
     y = a[1] + (b[1] - a[1]) * t - oy;
@@ -102,7 +103,8 @@ export function spineOf(line: GroundLine, beyond: Beyond, asked: (at: number) =>
       find(s);
       return [x + ox, y + oy];
     }
-    let [sumX, sumY] = [0, 0];
+    let sumX = 0;
+    let sumY = 0;
     for (let k = 0; k < looks.length; k++) {
       find(s + looks[k] * wide);
       sumX += x * weights[k];
@@ -163,17 +165,25 @@ function thinned(places: { s: number; p: W }[], most: number): { s: number; p: W
   const open: [number, number][] = [[0, places.length - 1]];
   while (open.length) {
     const [a, b] = open.pop()!;
-    const [p, q] = [places[a].p, places[b].p];
-    const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+    const p = places[a].p;
+    const q = places[b].p;
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
     const span = dx * dx + dy * dy;
-    let [worst, index] = [most, -1];
+    let worst = most;
+    let index = -1;
     for (let i = a + 1; i < b; i++) {
-      const [x, y] = places[i].p;
+      const place = places[i].p;
+      const x = place[0] - p[0];
+      const y = place[1] - p[1];
       // From the stretch between the two, not the line through them: it may come back to where it began.
-      const t = span ? Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / span)) : 0;
-      const [ex, ey] = [x - p[0] - dx * t, y - p[1] - dy * t];
+      const t = span ? Math.max(0, Math.min(1, (x * dx + y * dy) / span)) : 0;
+      const ex = x - dx * t;
+      const ey = y - dy * t;
       const off = Math.sqrt(ex * ex + ey * ey);
-      if (off > worst) [worst, index] = [off, i];
+      if (off <= worst) continue;
+      worst = off;
+      index = i;
     }
     if (index < 0) continue;
     keep[index] = 1;

@@ -13,6 +13,7 @@
 import { type BatchDef, type DecodedTile, lettersFile, tileBuffers, type Tone } from "../../lib/baked-tiles";
 import { fontInstead } from "../../lib/map-fonts";
 import { type AtlasUpload, type Glyph, GlyphAtlas, parseGlyphPbf } from "./glyphs";
+import { answerFirst, serveTiles, sharedTile } from "./shared-tile";
 import { fetchSoon, NoTile, openFreeMap, readAt, sourceTile } from "./source-tile";
 import { fetchBakedTile, isNone, streetAtlasSize, streetMaxZoom } from "./sources";
 import { BatchTable } from "./vector/batches";
@@ -33,6 +34,8 @@ export type StreetStyle = Record<Tone, WrittenStyle> & { norway: Norway };
 export type ToTiles =
   | { type: "init"; base: string; style: string; version: string }
   | { type: "make"; id: number; z: number; x: number; y: number; relabel?: boolean }
+  /** Someone else who needs its source's tiles, at the port's other end (shared-tile.ts). */
+  | { type: "serve"; port: MessagePort }
   | { type: "cancel"; id: number };
 
 export type FromTiles = {
@@ -171,8 +174,9 @@ async function read(z: number, x: number, y: number, signal: AbortSignal) {
     asked = true;
     loadFirstLetters();
   }
-  const [bytes] = await Promise.all([sourceTile(z, x, y, signal), readStyle()]);
+  const [bytes] = await Promise.all([(z >= streetMaxZoom ? sharedTile : sourceTile)(z, x, y, signal), readStyle()]);
   if (!bytes.length) throw new NoTile();
+  await answerFirst();
   signal.throwIfAborted();
   const table = batches!;
   const candidates: Candidate[] = [];
@@ -204,6 +208,7 @@ async function read(z: number, x: number, y: number, signal: AbortSignal) {
 
 async function make(z: number, x: number, y: number, signal: AbortSignal): Promise<DecodedTile> {
   const { geometry, shaped } = await read(z, x, y, signal);
+  await answerFirst();
   return buildTile(geometry, stepsOf(z).map((zoom) => ({ zoom, placed: stepLabels(shaped, zoom) })), batches!, orderOf);
 }
 
@@ -228,6 +233,7 @@ scope.onmessage = (event) => {
     void readStyle().catch(() => {});
     return;
   }
+  if (message.type === "serve") return serveTiles(message.port);
   if (message.type === "cancel") {
     making.get(message.id)?.abort();
     return;

@@ -37,6 +37,8 @@ export type Command =
   | { type: "streets"; group: StreetGroup; keys: string[]; meshes: StreetMesh[] }
   /** How the base map shows under them. */
   | { type: "streetLook"; look: StreetLook }
+  /** Whoever makes the streets, at the port's other end, asks for the base map's tiles there (shared-tile.ts). */
+  | { type: "serveTiles"; port: MessagePort }
   /** Road plates' images, drawn by the page as the renderer asked for them. */
   | { type: "plates"; images: PageImage[] }
   /** Nothing new, but drawn again. */

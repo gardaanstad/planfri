@@ -222,11 +222,14 @@ export function edgesAlong(run: Run, perMetre: number, edges: (index: number) =>
   }
   const left: W[] = [];
   const right: W[] = [];
-  for (const [i, [x, y]] of run.points.entries()) {
+  for (let i = 0; i < run.points.length; i++) {
+    const point = run.points[i];
     const { n, scale } = turns[i];
-    const [a, b] = edges(i).map((edge) => edge * perMetre * scale);
-    left.push([x + n[0] * a, y + n[1] * a]);
-    right.push([x + n[0] * b, y + n[1] * b]);
+    const edge = edges(i);
+    const a = edge[0] * perMetre * scale;
+    const b = edge[1] * perMetre * scale;
+    left.push([point[0] + n[0] * a, point[1] + n[1] * a]);
+    right.push([point[0] + n[0] * b, point[1] + n[1] * b]);
   }
   return [left, right];
 }

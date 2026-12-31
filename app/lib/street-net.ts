@@ -89,7 +89,9 @@ const halfRoad = 0.4 / cells;
 /** The same in metres. */
 const farKerb = 16;
 const cellKey = (x: number, y: number) => x * 2 ** 20 + y;
-const keyOf = ([lat, lng]: readonly [number, number]) => `${lat},${lng}`;
+/** A point as one number, by its whole millionths of a degree, as OpenStreetMap's come: no two within 60 degrees of each other have the same. */
+type Key = number;
+const keyOf = (point: readonly [number, number]): Key => Math.round(point[0] * 1e6) * 2 ** 26 + Math.round(point[1] * 1e6);
 
 /** How far apart two ways of a street lie, at most, with nothing but a line between them, in metres. */
 const hairline = 0.9;
@@ -140,19 +142,19 @@ const isMarkedCrossing = ({ tags }: StreetLine) =>
 export class StreetNet {
   private roads = new Map<number, StreetLine>();
   private known = new Set<number>();
-  private spots = new Map<string, Spot[]>();
+  private spots = new Map<Key, Spot[]>();
   private grid = new Map<number, Spot[]>();
   /** Points of marked crossings. */
-  private zebras = new Set<string>();
+  private zebras = new Set<Key>();
   /** Points of cycleways of their own, with the ways each leaves there. */
-  private rides = new Map<string, W[]>();
+  private rides = new Map<Key, W[]>();
   /** Ends of ways with no carriageway, by point. */
-  private feet = new Map<string, Foot[]>();
+  private feet = new Map<Key, Foot[]>();
   /** Points of pedestrian streets, with how each lies there. */
-  private walks = new Map<string, { dir: W; half: number }>();
+  private walks = new Map<Key, { dir: W; half: number }>();
   private hidden = new Map<number, readonly Stretch[]>();
   /** Worked out from the ways as they are; gone as any come. */
-  private meetings = new Map<string, Meeting>();
+  private meetings = new Map<Key, Meeting>();
   private courses = new Map<StreetLine, { run: Run; course?: Course }>();
   private sidewalks = new Map<StreetLine, { run: Run; course: Course }>();
   /** Roads a sidewalk drawn beside them has been led to the kerb of. */
@@ -160,7 +162,7 @@ export class StreetNet {
   private kerbs = new Map<StreetLine, { left: Run; right: Run }>();
   private kept = new Map<StreetLine, { drawn?: object; beds?: object; island?: object }>();
   /** The corners at a point. */
-  private made = new Map<string, Corner[]>();
+  private made = new Map<Key, Corner[]>();
   /** What each way of a road mapped as two has to its other, and how far it's moved for the median between. */
   private parted = new Map<StreetLine, { apart: Apart; moved?: Moved }>();
   private raw = new Map<StreetLine, { run: Run; course?: Course }>();
@@ -171,7 +173,7 @@ export class StreetNet {
   private laneSides = new Map<StreetLine, { left: Run; right: Run; shoulders: (at: number) => [number, number] }>();
   private stopped = new Map<StreetLine, Gaps>();
   /** The painted ground where roads part, by the point they do, and what it leaves of their edges. */
-  private painted?: { gores: Map<string, Gore[]>; cuts: Map<StreetLine, EdgeCuts> };
+  private painted?: { gores: Map<Key, Gore[]>; cuts: Map<StreetLine, EdgeCuts> };
 
   /** Every way read, and the open roads among them mapped as under the ground. */
   private all = new Set<StreetLine>();
@@ -269,7 +271,7 @@ export class StreetNet {
   // Streets that go on from way to way.
 
   /** The ways that meet at a point, where at least two do. */
-  private meeting(key: string): Meeting | undefined {
+  private meeting(key: Key): Meeting | undefined {
     const known = this.meetings.get(key);
     if (known) return known;
     const here = this.spots.get(key);
@@ -1078,7 +1080,7 @@ export class StreetNet {
   /** The painted ground between the roads that part, of all there are, and what of their edges it's instead of. */
   private paintedOff() {
     if (this.painted) return this.painted;
-    const [gores, cuts] = [new Map<string, Gore[]>(), new Map<StreetLine, EdgeCuts>()];
+    const [gores, cuts] = [new Map<Key, Gore[]>(), new Map<StreetLine, EdgeCuts>()];
     const cutsOf = (line: StreetLine) => {
       let known = cuts.get(line);
       if (!known) cuts.set(line, (known = noCuts()));
@@ -1095,7 +1097,7 @@ export class StreetNet {
         visit(arm.line, arm.ahead, arm.ahead === 1 ? [at(a), at(b)] : [at(b), at(a)]);
       }
     };
-    const seen = new Set<string>();
+    const seen = new Set<Key>();
     for (const line of this.roads.values()) {
       if (!line.fast) continue;
       for (const point of line.latlng) {
@@ -1142,7 +1144,7 @@ export class StreetNet {
   }
   /** The painted ground where roads of these part inside a box, each once. */
   *gores(roads: Iterable<StreetLine>, [west, north, east, south]: Box): Generator<Gore> {
-    const seen = new Set<string>();
+    const seen = new Set<Key>();
     for (const line of roads) {
       if (!line.fast) continue;
       for (const [index, point] of line.latlng.entries()) {
@@ -1262,7 +1264,7 @@ export class StreetNet {
 
   /** The corners where the given roads meet others inside a box, each once: with a driveway on the ground (`minor`), without, or all. */
   *corners(roads: Iterable<StreetLine>, [west, north, east, south]: Box, minor?: boolean): Generator<Corner> {
-    const seen = new Set<string>();
+    const seen = new Set<Key>();
     for (const line of roads)
       for (const [index, point] of line.latlng.entries()) {
         const [x, y] = line.points[index];
@@ -1744,11 +1746,13 @@ export class StreetNet {
     for (let i = 0; i < line.points.length - 1; i++) {
       const [p, q] = [line.points[i], line.points[i + 1]];
       const dir = heading(p, q);
-      const seen = new Set<string>();
+      const seen = new Set<number>();
       this.near(p, q, 0, (road, index) => {
         const share = crossingShare(p, q, road.points[index], road.points[index + 1]);
-        if (share === undefined || seen.has(`${road.id}/${index}`)) return;
-        seen.add(`${road.id}/${index}`);
+        // By its way's number and its place on it: a way has 2000 points at most.
+        const segment = road.id * 2048 + index;
+        if (share === undefined || seen.has(segment)) return;
+        seen.add(segment);
         const runs = heading(road.points[index], road.points[index + 1]);
         const slant = cross(dir, runs);
         // One that runs along it, more than across it, is the same street.

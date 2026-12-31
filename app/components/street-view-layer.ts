@@ -16,13 +16,15 @@ import type { StreetGroup, StreetLook } from "./gl-map/streets";
 import { lazyPart } from "./lazy-part";
 import type { StreetLayer, StreetStatus } from "./map-api";
 import type { MapSurface } from "./map-surface";
-import type { XY } from "./map-view";
-import { streetSource, type StreetView } from "./street-source";
+import type { View, XY } from "./map-view";
+import { nearFrom, streetSource, type StreetView } from "./street-source";
 
 /** What draws the streets: a group's meshes, and what the map is to know of them besides (`StreetLook`). */
 export type StreetSink = {
   set: (group: StreetGroup, meshes: StreetMesh[]) => void;
   look?: (look: StreetLook) => void;
+  /** Where the base map's own tiles are to be had, by whoever makes the streets at the port's other end. */
+  serveTiles?: (port: MessagePort) => void;
 };
 
 /** What the streets answer the pointer with, after projects, candidates and transit. */
@@ -60,14 +62,15 @@ export type StreetsOn = StreetLayerOptions & {
   streets: StreetLayer;
 };
 
+export const onWorld = (view: View): StreetView => ({
+  zoom: view.zoom,
+  box: [view.left / view.scale, view.top / view.scale, (view.left + view.width) / view.scale, (view.top + view.height) / view.scale],
+});
 /** The view a surface shows, on the world. */
-export function viewOn(surface: MapSurface): StreetView {
-  const view = surface.view();
-  return {
-    zoom: view.zoom,
-    box: [view.left / view.scale, view.top / view.scale, (view.left + view.width) / view.scale, (view.top + view.height) / view.scale],
-  };
-}
+export const viewOn = (surface: MapSurface): StreetView => onWorld(surface.view());
+
+/** How long the map has been still, in milliseconds, for it to be worth making streets it's not yet close enough to show. */
+const still = 400;
 
 const partsCode = lazyPart(() => import("./street-layer"));
 const Parts = partsCode.component((code) => code.StreetParts);
@@ -91,11 +94,13 @@ export function useStreetsOn(on: StreetsOn): ReactElement | null {
     const surface = sink ? getSurface.current() : null;
     if (!sink || !surface || !lanes) return;
     const id = Symbol("streets");
+    streetSource.tilesFrom(sink.serveTiles ?? null);
     let frame = 0;
     let version = -1;
     let status: StreetStatus | null = null;
     let gone: StreetLook["gone"];
     let whole = false;
+    let rested: ReturnType<typeof setTimeout> | undefined;
     const sync = () => {
       if (streetSource.version !== version) {
         version = streetSource.version;
@@ -107,27 +112,49 @@ export function useStreetsOn(on: StreetsOn): ReactElement | null {
       const nowWhole = now === "ready" && streetSource.drawsIn(view);
       if (nowGone !== gone || nowWhole !== whole) sink.look?.({ gone: (gone = nowGone), whole: (whole = nowWhole) });
       if (now === status) return;
-      if (now !== "far") near.current?.();
       if (now === "ready") setThere(true);
       // How they stand; for tests.
       surface.container.dataset.streets = status = now;
     };
+    // Where the map's on its way to, once it knows: the tiles it passes
+    // would be made when it's gone.
+    let before = Infinity;
+    let neared = false;
     const follow = () => {
       frame = 0;
-      streetSource.follow(id, viewOn(surface));
+      const view = viewOn(surface);
+      const heading = surface.heading();
+      const goal = heading ? onWorld(heading) : view;
+      // Whoever has more to lay over the streets hears a step before they show, for it to be there with them.
+      if (!neared && goal.zoom >= nearFrom.middle) {
+        neared = true;
+        near.current?.();
+      }
+      streetSource.follow(id, view, goal, goal.zoom > Math.min(before, view.zoom));
+      before = view.zoom;
       sync();
     };
     const moved = () => {
+      clearTimeout(rested);
       frame ||= requestAnimationFrame(follow);
     };
+    const rest = () => {
+      follow();
+      clearTimeout(rested);
+      rested = setTimeout(() => {
+        const view = viewOn(surface);
+        streetSource.follow(id, view, view, true);
+      }, still);
+    };
     surface.on("move", moved);
-    surface.on("moveend", follow);
+    surface.on("moveend", rest);
     const stop = streetSource.subscribe(sync);
-    follow();
+    rest();
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(rested);
       surface.off("move", moved);
-      surface.off("moveend", follow);
+      surface.off("moveend", rest);
       stop();
       streetSource.leave(id);
       delete surface.container.dataset.streets;

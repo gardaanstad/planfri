@@ -50,9 +50,11 @@ export class Lanes {
         const y = north + (row + 0.5) / fine;
         let [left, right] = [Infinity, -Infinity];
         for (let j = 0; j < 8; j += 2) {
-          const [ax, ay, bx, by] = [corners[k + j], corners[k + j + 1], corners[k + ((j + 2) & 7)], corners[k + ((j + 3) & 7)]];
+          const ay = corners[k + j + 1];
+          const by = corners[k + ((j + 3) & 7)];
           if (ay > y === by > y) continue;
-          const x = ax + ((y - ay) * (bx - ax)) / (by - ay);
+          const ax = corners[k + j];
+          const x = ax + ((y - ay) * (corners[k + ((j + 2) & 7)] - ax)) / (by - ay);
           if (x < left) left = x;
           if (x > right) right = x;
         }
@@ -352,14 +354,19 @@ function thinned(ring: readonly Place[], most: number): number[] {
   while (open.length) {
     const [a, b] = open.pop()!;
     const [[px, py], [qx, qy]] = [ring[a], ring[b % count]];
-    const [dx, dy] = [qx - px, qy - py];
+    const dx = qx - px;
+    const dy = qy - py;
     const span = dx * dx + dy * dy;
-    let [worst, index] = [most, -1];
+    let worst = most;
+    let index = -1;
     for (let i = a + 1; i < b; i++) {
-      const [x, y] = ring[i];
-      const t = span ? Math.max(0, Math.min(1, ((x - px) * dx + (y - py) * dy) / span)) : 0;
-      const off = Math.hypot(x - px - dx * t, y - py - dy * t);
-      if (off > worst) [worst, index] = [off, i];
+      const x = ring[i][0] - px;
+      const y = ring[i][1] - py;
+      const t = span ? Math.max(0, Math.min(1, (x * dx + y * dy) / span)) : 0;
+      const off = Math.hypot(x - dx * t, y - dy * t);
+      if (off <= worst) continue;
+      worst = off;
+      index = i;
     }
     if (index < 0) continue;
     keep[index] = 1;

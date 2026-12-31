@@ -8,7 +8,7 @@
 import type { Tone } from "../../lib/baked-tiles";
 import { laidOut } from "../../lib/laid-out";
 import type { MapSurface, SurfaceMarker } from "../map-surface";
-import { type Covered, pointOf, sightOf, worldOf } from "../map-view";
+import { type Covered, pointOf, sightOf, type View, worldOf } from "../map-view";
 import { type Camera, cornerOf, screenOf, worldAt } from "./camera";
 import type { Command } from "./commands";
 import { Engine, takeWarmed } from "./engine";
@@ -94,6 +94,9 @@ export type GlMapOptions = {
   /** What lies over it: what's in sight past it is what zooming by a button or a key keeps the middle of, and tooltips keep to. */
   covered?: () => Covered;
 };
+
+/** What a camera sees, as the app has it (map-view.ts). */
+const viewFrom = (camera: Camera): View => ({ ...cornerOf(camera), width: camera.width, height: camera.height, zoom: camera.zoom });
 
 /** Longer since the last frame than this, in milliseconds, the map was still or the page stalled: a move goes on by an ordinary frame's worth, not in one leap. */
 const longestFrame = 34;
@@ -547,6 +550,10 @@ export class GlMap {
     if (!fresh.length && given.size === before.size) return;
     this.show({ type: "streets", group, keys: [...given.keys()], meshes: fresh });
   }
+  /** Whoever makes them, at a port's other end, asks for the base map's tiles there. */
+  serveTiles(port: MessagePort) {
+    this.engine.tell({ type: "serveTiles", port }, [port]);
+  }
   setStreetLook(look: StreetLook) {
     this.show({ type: "streetLook", look });
   }
@@ -660,9 +667,10 @@ export class GlMap {
     return {
       container: this.container,
       canvas: this.canvas,
-      view: () => {
-        const { width, height, zoom } = this.camera;
-        return { ...cornerOf(this.camera), width, height, zoom };
+      view: () => viewFrom(this.camera),
+      heading: () => {
+        const camera = this.heading();
+        return camera && viewFrom(camera);
       },
       sight: () => sightOf(this.camera, this.options.covered?.() ?? { left: 0, bottom: 0 }),
       center: () => this.getCenter(),

@@ -10,11 +10,11 @@
  * label-layer.ts and plates.ts, raster.ts, transit/layer.ts (its code read
  * once it's asked for) and shapes.ts. This puts them together, frame by frame.
  */
-import { colorAt, type Manifest, sampleAt, type Tone } from "../../lib/baked-tiles";
+import { colorAt, inColumns, type Manifest, sampleAt, tileColumns, type Tone } from "../../lib/baked-tiles";
 import { streetStrength } from "../../lib/street-look";
 import { streetTileZoom } from "../../lib/street-tiles";
 import { goesAway, stepsBack } from "../../lib/transit-look";
-import { type Camera, cornerOf, type TileKey, tileTransform } from "./camera";
+import { type Camera, cornerOf, type TileKey, tilesFor, tileTransform } from "./camera";
 import { GroundDashes } from "./dashes";
 import { Fades } from "./fades";
 import { compile, drawRange, newTexture, premultiply, type Program, type Px } from "./gl";
@@ -27,7 +27,7 @@ import * as shaders from "./shaders";
 import { ShapeLayer } from "./shapes";
 import { streetAtlasSize } from "./sources";
 import type { BaseFiles, Heard } from "./start";
-import type { StreetFrame, StreetLook, StreetPainter, StreetSet } from "./streets";
+import type { StreetFrame, StreetLook, StreetPainter, StreetSet, StreetSheet } from "./streets";
 import { type GpuTile, type TileSource, TileStore, type TileView } from "./tiles";
 import { Still } from "./still";
 import type { TransitLayer, TransitShow } from "./transit/layer";
@@ -59,19 +59,14 @@ function keyFrom(key: string): TileKey {
   return { z, x, y };
 }
 
-/** A tile's place's quarters (or finer) at the streets' tiles' zoom that a condition holds for: the place itself where it holds for all. */
-function partsWhere(at: TileKey, holds: (x: number, y: number) => boolean): TileKey[] {
-  const deeper = streetTileZoom - at.z;
-  if (deeper <= 0) return holds(at.x >> -deeper, at.y >> -deeper) ? [at] : [];
-  const across = 2 ** deeper;
-  const parts: TileKey[] = [];
-  for (let dy = 0; dy < across; dy++)
-    for (let dx = 0; dx < across; dx++) {
-      const [x, y] = [at.x * across + dx, at.y * across + dy];
-      if (holds(x, y)) parts.push({ z: streetTileZoom, x, y });
-    }
-  return parts.length === across * across ? [at] : parts;
-}
+/** A box on the canvas, in device pixels from its bottom left. */
+type CanvasBox = [x0: number, y0: number, x1: number, y1: number];
+
+const boxRound = (parts: readonly { box: CanvasBox }[]) =>
+  parts.map(({ box }) => box).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+
+/** How far past its edge a line may be drawn, in CSS pixels: half the broadest there is. */
+const lineReach = 80;
 
 /** Whether the renderer runs on the page's thread, rather than in a worker. */
 const onPage = typeof document !== "undefined";
@@ -269,6 +264,8 @@ export class GlRenderer {
         // The page follows the streets: some are on their way.
         void this.paintStreets();
         return;
+      case "serveTiles":
+        return this.give(({ base }) => base?.tiles.serve(command.port));
       case "transit":
         return this.showTransit(command.show);
       case "vehicles":
@@ -386,37 +383,32 @@ export class GlRenderer {
   private streetLook: StreetLook = {};
   private reducedMotion = false;
 
+  /** What a frame's streets are drawn by. */
   private get streetFrame(): StreetFrame {
-    return { zoom: this.camera.zoom, ...this.streetsCode!.ownPlace(this.camera), target: null };
+    return { zoom: this.camera.zoom, ...this.streetsCode!.ownPlace(this.camera) };
   }
 
   /**
-   * Today's streets, where they're in, as one picture with the base map's:
-   * its land, what of the streets lies on that, its houses over it, then
-   * the carriageways. The base map's own roads, which stand in for them
-   * till then, aren't in it, so it fades in over the map with them. Returns
-   * whether some still are, and the share of the view they cover.
+   * Today's streets in some tiles, where they're in, as one picture with the
+   * base map's: its land, what of the streets lies on that, its houses over
+   * it, then the carriageways. The base map's own roads, which stand in for
+   * them till then, aren't in it, so it fades in over the map with them.
+   * Returns the share of the view they cover.
    */
-  private drawToday(streets: StreetPainter, sets: readonly StreetSet[], view: TileView, { bare }: Base, ground: readonly number[], px: Px) {
-    const frame = this.streetFrame;
+  private drawToday(streets: StreetPainter, frame: StreetFrame, { keys, strength }: StreetSet, view: TileView, { bare }: Base, ground: readonly number[], px: Px) {
+    const inThem = (x: number, y: number) => keys.has(`${streetTileZoom}/${x}/${y}`);
     const planned = streets.hasLand(frame);
-    let covered = 0;
-    for (const { keys, strength } of sets)
-      streets.through(strength, null, () => {
-        const inThem = (x: number, y: number) => keys.has(`${streetTileZoom}/${x}/${y}`);
-        const verges = planned || streets.hasLand(frame, keys);
-        const land = this.drawTiles(view, bare, px, { where: inThem, levels: [0, verges ? 0 : 1], ground: strength < 1 ? ground : undefined });
-        if (strength === 1) covered += land;
-        if (verges) {
-          streets.drawToday(frame, keys, "land");
-          if (planned) streets.drawPlannedLand(frame, [...keys].map((key) => this.boxOf(keyFrom(key))));
-          this.drawTiles(view, bare, px, { where: inThem, levels: [1, 1] });
-        }
-        streets.drawToday(frame, keys, "under");
-        this.drawTiles(view, bare, px, { where: inThem, levels: [2, 2] });
-        streets.drawToday(frame, keys, "over");
-      });
-    return covered;
+    const verges = planned || streets.hasLand(frame, keys);
+    const land = this.drawTiles(view, bare, px, { where: inThem, levels: [0, verges ? 0 : 1], ground: strength < 1 ? ground : undefined });
+    if (verges) {
+      streets.drawToday(frame, keys, "land");
+      if (planned) streets.drawPlannedLand(frame, [...keys].map((key) => this.boxOf(keyFrom(key))));
+      this.drawTiles(view, bare, px, { where: inThem, levels: [1, 1] });
+    }
+    streets.drawToday(frame, keys, "under");
+    this.drawTiles(view, bare, px, { where: inThem, levels: [2, 2] });
+    streets.drawToday(frame, keys, "over");
+    return land;
   }
 
   // -------------------------------------------------------------------------
@@ -444,20 +436,24 @@ export class GlRenderer {
     else {
       // OpenStreetMap's own map where chosen; without any base map (the
       // specs' builds), the ground in its tone.
+      const { streets } = this;
+      const frame = streets && this.streetFrame;
+      streets?.setTone(this.tone);
+      const today = streets?.sets(frame!) ?? { sets: [], fading: false };
+      const drawSet = ({ keys }: StreetSet) => {
+        for (const part of ["land", "under", "over"] as const) streets!.drawToday(frame!, keys, part);
+      };
+      const sheets = today.sets.map((set) => (set.strength < 1 ? streets!.aside(set.strength, () => drawSet(set)) : null));
+      const over = streets?.asideOver(frame!) ?? [];
       this.clear(raster.on ? rasterGround : plainGround[this.tone]);
       const { complete, drawn: tiles } = raster.draw(camera);
       drawn = { complete, tiles, covered: 1 };
-      const { streets } = this;
-      if (streets) {
-        streets.setTone(this.tone);
-        const today = streets.sets(this.streetFrame);
-        for (const { keys, strength } of today.sets)
-          streets.through(strength, null, () => {
-            for (const part of ["land", "under", "over"] as const) streets.drawToday(this.streetFrame, keys, part);
-          });
-        fading = today.fading;
-        streets.drawOver(this.streetFrame);
+      for (const [i, sheet] of sheets.entries()) {
+        if (sheet) streets!.lay(sheet);
+        else drawSet(today.sets[i]);
       }
+      fading = today.fading;
+      if (streets) streets.drawOver(frame!, over);
       this.transit?.drawLines(camera, px, this.dpr, this.dashes);
       shapes.drawStrokes(camera, px, this.dpr, this.dashes);
     }
@@ -496,8 +492,6 @@ export class GlRenderer {
     const zoom = camera.zoom - 1;
     const land = manifest.batches.find((batch) => batch.kind === "background")?.paint[tone];
     const ground: readonly number[] = land ? premultiply(colorAt(land["background-color"] as number[][], zoom), sampleAt(land["background-opacity"] as number[], zoom)) : [1, 1, 1, 1];
-    this.clear(ground);
-    this.clearBeyond(manifest, px);
     const view = tiles.view(camera, this.heading);
     // The base map's own railways and ferries step back while the transit
     // layer draws them, and its stations go. Its roads too, a little, and
@@ -517,26 +511,39 @@ export class GlRenderer {
       if (rest) return layer === "ferry" ? 1 : stepsBack(layer) ? railways : isRoad(layer) ? roads : 1;
       return stepsBack(layer) ? 0.35 : isRoad(layer) || /^place_(suburb|village|other)/.test(layer) ? quietRoads : 1;
     };
-    const look = { tone, zoom, dpr, dashes: this.dashes };
+    const look = { tone, zoom, dpr, dashes: this.dashes, strengths: transit ? `${rest} ${away} ${railways} ${roads}` : "" };
     streets?.setTone(tone);
-    const { sets, fading: arriving } = streets?.sets(this.streetFrame) ?? { sets: [], fading: false };
+    const frame = streets && this.streetFrame;
+    const { sets, fading: arriving } = streets?.sets(frame!) ?? { sets: [], fading: false };
     for (const source of ["baked", "streets"] as const) {
       looks[source].update(tiles.batches[source], { ...look, strength });
       if (sets.length) bare[source].update(tiles.batches[source], { ...look, strength: (layer) => (isRoad(layer) ? 0 : strength(layer)) });
     }
+    if (sets.length) this.inSight = tilesFor(camera, streetTileZoom).flatMap(({ x, y, z }) => {
+      const box = this.boxOf({ x, y, z });
+      return box[2] > box[0] && box[3] > box[1] ? [{ x, y, box }] : [];
+    });
+    // What shows at part of its strength is drawn first of all, aside: once
+    // begun on the canvas, a phone's GPU does best to stay there.
+    const sheets = new Map<StreetSet, StreetSheet | null>();
+    for (const set of sets) if (set.strength < 1) sheets.set(set, streets!.aside(set.strength, () => void this.drawToday(streets!, frame!, set, view, base, ground, px)));
+    const over = streets?.asideOver(frame!, true) ?? [];
+    this.clear(ground);
+    this.clearBeyond(manifest, px);
     // Where streets are in whole, the map is theirs; everywhere else, the base map's own.
-    const whole = sets.find(({ strength }) => strength === 1)?.keys;
-    const where = whole && ((x: number, y: number) => !whole.has(`${streetTileZoom}/${x}/${y}`));
+    const whole = sets.find(({ strength }) => strength === 1);
+    const where = whole && ((x: number, y: number) => !whole.keys.has(`${streetTileZoom}/${x}/${y}`));
     // A plan's verges lie on the land there too, under the water and the rest.
-    const verges = Boolean(streets && streetStrength(camera.zoom) > 0 && streets.hasLand(this.streetFrame));
+    const verges = Boolean(streets && streetStrength(camera.zoom) > 0 && streets.hasLand(frame!));
     let covered = this.drawTiles(view, looks, px, { where, ...(verges && { levels: [0, 0] }) });
     if (verges) {
-      streets!.drawPlannedLand(this.streetFrame);
+      streets!.drawPlannedLand(frame!);
       this.drawTiles(view, looks, px, { where, levels: [1, 2] });
     }
     if (streets) {
-      covered += this.drawToday(streets, sets, view, base, ground, px);
-      streets.drawOver(this.streetFrame, true);
+      if (whole) covered += this.drawToday(streets, frame!, whole, view, base, ground, px);
+      for (const sheet of sheets.values()) if (sheet) streets.lay(sheet);
+      streets.drawOver(frame!, over, true);
     }
     transit?.drawLines(camera, px, dpr, this.dashes);
     // The projects are in the map: over what they're of, under its names, signs and stations.
@@ -581,8 +588,8 @@ export class GlRenderer {
     gl.disable(gl.SCISSOR_TEST);
   }
 
-  /** Where a tile's place lies on the canvas, in device pixels from its bottom left: its left, bottom, right and top. */
-  private boxOf(at: TileKey): [x0: number, y0: number, x1: number, y1: number] {
+  /** Where a tile's place lies on the canvas. */
+  private boxOf(at: TileKey): CanvasBox {
     const { camera, dpr } = this;
     const { x, y, size } = tileTransform(camera, at, 1);
     return [
@@ -591,6 +598,34 @@ export class GlRenderer {
       Math.min(this.canvas.width, Math.ceil((x + size) * dpr)),
       Math.min(this.canvas.height, Math.ceil((camera.height - y) * dpr)),
     ];
+  }
+
+  /** The streets' tiles in sight this frame, and where each lies. */
+  private inSight: { x: number; y: number; box: CanvasBox }[] = [];
+  /**
+   * The part of a tile's place in sight that a condition holds for, by the
+   * streets' tiles there: in as few boxes as hold it, for the tile is drawn
+   * anew for each.
+   */
+  private boxesWhere(at: TileKey, holds?: (x: number, y: number) => boolean): CanvasBox[] {
+    if (!holds) return [this.boxOf(at)];
+    const deeper = streetTileZoom - at.z;
+    if (deeper <= 0) return holds(at.x >> -deeper, at.y >> -deeper) ? [this.boxOf(at)] : [];
+    const parts = this.inSight.filter(({ x, y }) => x >> deeper === at.x && y >> deeper === at.y);
+    const held = parts.filter(({ x, y }) => holds(x, y));
+    if (held.length === parts.length) return held.length ? [boxRound(held)] : [];
+    // Row by row, those side by side as one.
+    const boxes: CanvasBox[] = [];
+    let run: typeof held = [];
+    for (const part of held.sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const last = run[run.length - 1];
+      if (last && (last.y !== part.y || last.x !== part.x - 1)) {
+        boxes.push(boxRound(run));
+        run = [];
+      }
+      run.push(part);
+    }
+    return run.length ? [...boxes, boxRound(run)] : boxes;
   }
 
   /**
@@ -602,7 +637,7 @@ export class GlRenderer {
    * cleared to first. Returns the share of the view covered.
    */
   private drawTiles({ visits }: TileView, looks: Record<TileSource, BatchLooks>, px: Px, { where, levels, ground }: { where?: (x: number, y: number) => boolean; levels?: readonly [from: number, to: number]; ground?: readonly number[] } = {}) {
-    const { gl, camera } = this;
+    const { gl, camera, dpr } = this;
     const { fill, line } = this.layers!.programs;
     const { width, height } = this.canvas;
     let covered = 0;
@@ -614,8 +649,7 @@ export class GlRenderer {
     ]);
     gl.enable(gl.SCISSOR_TEST);
     for (const { tile, at } of visits)
-      for (const part of where ? partsWhere(at, where) : [at]) {
-      const [x0, y0, x1, y1] = this.boxOf(part);
+      for (const [x0, y0, x1, y1] of this.boxesWhere(at, where)) {
       if (x1 <= x0 || y1 <= y0) continue;
       covered += (x1 - x0) * (y1 - y0);
       gl.scissor(x0, y0, x1 - x0, y1 - y0);
@@ -631,16 +665,15 @@ export class GlRenderer {
       const flush = onPage && tile.fresh;
       tile.fresh = false;
       if (flush) gl.flush();
-      const { draws } = tile;
-      for (let i = 0; i < draws.length; ) {
-        const { kind, first } = draws[i];
-        let count = 0;
-        let j = i;
-        while (j < draws.length && draws[j].kind === kind && draws[j].first === first + count && shows(draws[j].batch)) count += draws[j++].count;
-        i = Math.max(j, i + 1);
-        const mesh = tile[kind];
-        if (!count || !mesh) continue;
-        const program = kind === "fill" ? fill : line;
+      // The tile's columns in the box, for what lies in them.
+      const columnAt = (x: number) => Math.max(0, Math.min(tileColumns - 1, Math.floor((((x - t.x) / t.perUnit) * tileColumns) / tile.header.extent)));
+      const [west, east] = [columnAt(x0 / dpr - lineReach), columnAt(x1 / dpr + lineReach)];
+      /** What's drawn next: the draws that follow on each other, as one. */
+      const run = { kind: "fill" as GpuTile["draws"][number]["kind"], first: 0, count: 0 };
+      const put = () => {
+        const mesh = tile[run.kind];
+        if (!run.count || !mesh) return;
+        const program = run.kind === "fill" ? fill : line;
         const { uniforms } = program;
         if (current !== program) gl.useProgram((current = program).program);
         const state = set.get(program)!;
@@ -658,8 +691,19 @@ export class GlRenderer {
           gl.uniform1f(uniforms.u_per_unit, t.perUnit);
         }
         gl.bindVertexArray(mesh.vao);
-        drawRange(gl, mesh, first, count);
+        drawRange(gl, mesh, run.first, run.count);
+      };
+      for (const draw of tile.draws) {
+        if (!shows(draw.batch)) continue;
+        const [first, count] = inColumns(draw, west, east);
+        if (!count) continue;
+        if (run.kind !== draw.kind || first !== run.first + run.count) {
+          put();
+          Object.assign(run, { kind: draw.kind, first, count: 0 });
+        }
+        run.count += count;
       }
+      put();
       if (flush) gl.flush();
     }
     gl.disable(gl.SCISSOR_TEST);

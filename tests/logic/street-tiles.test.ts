@@ -96,8 +96,10 @@ function making() {
     waiting.get(place(dx).key)!(status === 200 ? new Response(packStreets({ ways: [way(dx)], trees: [] }) as Uint8Array<ArrayBuffer>) : new Response(null, { status }));
     await Bun.sleep(30);
   };
-  const want = (tiles: number[], ahead: number[] = []) => maker.tell({ type: "want", tiles: tiles.map(place), ahead: ahead.map(place), ground: false });
   const made = () => heard.flatMap((message) => (message.type === "mesh" ? [message.key] : []));
+  /** Wanted by a page that has heard of all that's made, or of so many. */
+  const want = (tiles: (number | StreetTilePlace)[], ahead: number[] = [], known = made().length) =>
+    maker.tell({ type: "want", tiles: tiles.map((tile) => (typeof tile === "number" ? place(tile) : tile)), ahead: ahead.map(place), ground: false, heard: known });
   return { maker, heard, asked, place, come, want, made };
 }
 
@@ -118,6 +120,24 @@ test("tiles in view are made before those ahead of it, each once, and what's no 
   expect(asked).toHaveLength(4);
   expect(made()).toEqual([1, 0, 2, 2].map((dx) => place(dx).key));
   expect(heard.filter(({ type, key }) => type === "read" && key === place(2).key)).toHaveLength(2);
+});
+
+test("a tile asked for again before the page heard it was made isn't made twice, and only the last ask counts", async () => {
+  const { place, come, want, made } = making();
+  want([0, 1, 2]);
+  await come(0);
+  expect(made()).toEqual([place(0).key]);
+  // As the map moves while tiles are made, the page asks before it has heard.
+  want([0, 1, 2], [], 0);
+  want([2, 0, 1], [], 0);
+  await come(1);
+  await come(2);
+  expect(made()).toEqual([0, 1, 2].map((dx) => place(dx).key));
+  // One it has let go of since is made anew; told of two views at once, only what the last shows.
+  want([1]);
+  want([0]);
+  await Bun.sleep(30);
+  expect(made()).toEqual([0, 1, 2, 0].map((dx) => place(dx).key));
 });
 
 test("a tile that can't be had is said to be, and one outside Norway is empty", async () => {
@@ -154,15 +174,15 @@ test("a plan's round goes with the tiles made without what it takes the place of
   want([0]);
   await Bun.sleep(30);
   maker.tell({ type: "replace", plans: [{ line: aside, reach: [-8, 8], paths: false }], round: 5 });
-  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], ground: false });
+  want([{ ...place(0), again: true }]);
   await Bun.sleep(30);
   const last = heard.at(-1)!;
   expect(last.type === "mesh" && [last.round, last.same, last.mesh]).toEqual([5, undefined, expect.anything()]);
   maker.tell({ type: "replace", plans: [{ line: aside.map(([lat, lng]) => [lat + 1, lng]), reach: [-8, 8], paths: false }], round: 6 });
-  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], ground: false });
+  want([{ ...place(0), again: true }]);
   maker.tell({ type: "replace", plans: [], round: 7 });
   await Bun.sleep(30);
-  maker.tell({ type: "want", tiles: [{ ...place(0), again: true }], ahead: [], ground: false });
+  want([{ ...place(0), again: true }]);
   await Bun.sleep(30);
   const same = heard.at(-1)!;
   expect(same.type === "mesh" && [same.round, same.same, same.mesh]).toEqual([7, true, undefined]);

@@ -75,7 +75,6 @@ export function MapStreets({
         zoom: view.zoom,
         box: [view.left / view.scale, view.top / view.scale, (view.left + view.width) / view.scale, (view.top + view.height) / view.scale],
         place: (mesh, out) => mercatorPlace(defaultProjectionData.mainMatrix, mesh, out),
-        target: null,
       };
     };
     const layer: maplibregl.CustomLayerInterface = {
@@ -100,8 +99,9 @@ export function MapStreets({
         const frame = frameOf(options);
         painter.setTone(toneRef.current());
         const { sets, fading } = painter.sets(frame);
-        for (const { keys, strength } of sets) painter.through(strength, null, () => painter!.drawToday(frame, keys, "over"));
-        painter.drawOver(frame, Boolean(map.getLayer("street-land")));
+        for (const { keys, strength } of sets) painter.through(strength, () => painter!.drawToday(frame, keys, "over"));
+        const landDrawn = Boolean(map.getLayer("street-land"));
+        painter.drawOver(frame, painter.asideOver(frame, landDrawn), landDrawn);
         if (fading) map.triggerRepaint();
       },
       onRemove() {
@@ -119,8 +119,8 @@ export function MapStreets({
           if (!painter) return;
           const frame = frameOf(options);
           painter.setTone(toneRef.current());
-          for (const { keys, strength } of painter.sets(frame).sets) if (part !== "land" || painter.hasLand(frame, keys)) painter.through(strength, null, () => painter!.drawToday(frame, keys, part));
-          if (part === "land" && painter.hasLand(frame)) painter.through(1, null, () => painter!.drawPlannedLand(frame));
+          for (const { keys, strength } of painter.sets(frame).sets) if (part !== "land" || painter.hasLand(frame, keys)) painter.through(strength, () => painter!.drawToday(frame, keys, part));
+          if (part === "land" && painter.hasLand(frame)) painter.through(1, () => painter!.drawPlannedLand(frame));
         },
       } satisfies maplibregl.CustomLayerInterface as maplibregl.CustomLayerInterface,
     }));

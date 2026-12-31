@@ -12,14 +12,18 @@
  * outer, meshes inner), so one tile's markings never lie under the next
  * one's asphalt. Finer marks fade in as the map zooms in to them
  * (`phaseMinZoom`), and the streets fade in as the map comes in to them
- * (`streetZoom`) and as a tile of them comes (`sets`): drawn whole into a
- * layer of its own, then laid over the map at a strength (`through`), so
- * what overlaps doesn't show through.
+ * (`streetZoom`) and as a tile of them comes (`sets`): drawn whole on a
+ * sheet of its own (`aside`), then laid over the map at a strength
+ * (`lay`), so what overlaps doesn't show through. The map's own renderer
+ * draws a frame's sheets before anything on the canvas: a phone's GPU holds
+ * what it draws in memory of its own, and writes it all out, several
+ * samples a pixel, and reads it back, each time it's sent elsewhere and
+ * returns.
  *
  * No DOM: it draws in the map's own renderer, in its worker too
  * (renderer.ts), and in MapLibre's context as custom layers
- * (map-streets.ts), which always draw through the layer, multisampled,
- * MapLibre's own canvas having none.
+ * (map-streets.ts), which always draw on sheets, multisampled, MapLibre's
+ * own canvas having none.
  */
 import { metresPerWorld, pointOf } from "../../lib/street-line";
 import { type Box, cornerBytes, roundBytes, spreadBytes, type StreetMesh } from "../../lib/street-mesh";
@@ -53,8 +57,6 @@ export type StreetFrame = {
   box: [west: number, north: number, east: number, south: number];
   /** Writes the mesh's matrix (its units to clip space), column by column. */
   place: (mesh: Pick<StreetMesh, "origin" | "unit">, out: Float32Array) => void;
-  /** The framebuffer drawn into: the canvas's (null) for both maps. */
-  target?: WebGLFramebuffer | null;
 };
 
 /** How far an outline spreads to each side of what it is on the ground, in CSS pixels: about as broad as the two lines a road project is drawn with further out, which it goes on from. */
@@ -109,8 +111,8 @@ void main() {
   color = u_palette[v_paint] * u_opacity;
 }`;
 
-/** A layer drawn whole, laid over the map at a strength: a full-screen triangle. */
-const layerVertex = `#version 300 es
+/** A sheet laid over the map at a strength: a full-screen triangle. */
+const sheetVertex = `#version 300 es
 out vec2 v_uv;
 void main() {
   vec2 at = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -118,14 +120,14 @@ void main() {
   gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-const layerFragment = `#version 300 es
+const sheetFragment = `#version 300 es
 precision mediump float;
-uniform sampler2D u_layer;
+uniform sampler2D u_sheet;
 uniform float u_opacity;
 in vec2 v_uv;
 out vec4 color;
 void main() {
-  color = texture(u_layer, v_uv) * u_opacity;
+  color = texture(u_sheet, v_uv) * u_opacity;
 }`;
 
 /** What's kept of a mesh once it's on the GPU: where it lies, not what it's made of. */
@@ -136,6 +138,8 @@ type Uploaded = {
   given?: StreetMesh;
   /** What its outline is drawn in, where it isn't the palette's. */
   outline?: Float32Array;
+  /** It has an outline, broadened as it's drawn. */
+  spreads: boolean;
   vao: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
   /** What its indices are: 16 or 32 bits. */
@@ -146,19 +150,17 @@ type Uploaded = {
   rounds: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
 };
 
-/** A layer to draw a group into: multisampled, resolved into a texture. */
-type Layer = {
-  width: number;
-  height: number;
-  samples: number;
-  msaa: WebGLFramebuffer;
-  color: WebGLRenderbuffer;
-  resolve: WebGLFramebuffer;
-  texture: WebGLTexture;
-};
+/** What sheets are drawn on, one after another: multisampled, each then resolved into its own. */
+type Board = { width: number; height: number; framebuffer: WebGLFramebuffer; color: WebGLRenderbuffer };
+/** A sheet as it's kept from frame to frame: a texture, and what resolves into it. */
+type Paper = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
+/** Something drawn aside, to be laid over the map at a strength. */
+export type StreetSheet = { texture: WebGLTexture; strength: number };
 
-/** The texture unit the layer is read from: one the maps leave alone. */
-const layerUnit = 5;
+/** The texture unit a sheet is read from: one the maps leave alone. */
+const sheetUnit = 5;
+/** How long sheets are kept for the next fade, in milliseconds: some megabytes each. */
+const sheetsKept = 3000;
 
 export class StreetPainter {
   private meshes = new Map<StreetGroup, Map<string, Uploaded>>();
@@ -168,8 +170,8 @@ export class StreetPainter {
   private ru: Uniforms & { sides: WebGLUniformLocation | null };
   /** The rounds' indices, by how many sides, and where each starts in it. */
   private fans: WebGLBuffer;
-  private layerProgram: WebGLProgram;
-  private lu: { layer: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
+  private sheetProgram: WebGLProgram;
+  private lu: { sheet: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
   private emptyVao: WebGLVertexArrayObject;
   private tone: StreetTone = "light";
   /** The colours, by the zoom they were worked out for. */
@@ -180,13 +182,16 @@ export class StreetPainter {
   reducedMotion = false;
   /** Each mesh in view's matrix this frame, kept from frame to frame. */
   private matrices: Float32Array[] = [];
-  private layer: Layer | null = null;
-  private layerUsed = -Infinity;
+  private board: Board | null = null;
+  private papers: Paper[] = [];
+  /** How many are drawn on, since the last frame's were laid; and when one last was. */
+  private drawnOn = 0;
+  private drawnAt = -Infinity;
 
   constructor(
     private gl: WebGL2RenderingContext,
-    /** Always draw through the multisampled layer (MapLibre's canvas isn't). */
-    private alwaysLayer = false,
+    /** Always draw on a sheet, multisampled (MapLibre's canvas isn't). */
+    private alwaysAside = false,
   ) {
     this.program = link(gl, vertex, fragment);
     this.u = { ...uniformsOf(gl, this.program), spread: gl.getUniformLocation(this.program, "u_spread"), outline: gl.getUniformLocation(this.program, `u_palette[${outlineAt / 4}]`) };
@@ -197,8 +202,8 @@ export class StreetPainter {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.fans);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(roundSides.flatMap((sides) => Array.from({ length: sides - 2 }, (_, i) => [0, i + 1, i + 2]).flat())), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    this.layerProgram = link(gl, layerVertex, layerFragment);
-    this.lu = { layer: gl.getUniformLocation(this.layerProgram, "u_layer"), opacity: gl.getUniformLocation(this.layerProgram, "u_opacity") };
+    this.sheetProgram = link(gl, sheetVertex, sheetFragment);
+    this.lu = { sheet: gl.getUniformLocation(this.sheetProgram, "u_sheet"), opacity: gl.getUniformLocation(this.sheetProgram, "u_opacity") };
     this.emptyVao = gl.createVertexArray()!;
   }
 
@@ -293,6 +298,7 @@ export class StreetPainter {
     const short = mesh.indices.BYTES_PER_ELEMENT === 2;
     return {
       mesh: { key, origin, unit, box, zebras },
+      spreads: Boolean(mesh.spread),
       ...(mesh.outline && { outline: new Float32Array([...[1, 3, 5].map((i) => Number.parseInt(mesh.outline!.slice(i, i + 2), 16) / 255), 1]) }),
       vao,
       buffers,
@@ -401,43 +407,64 @@ export class StreetPainter {
     );
   }
 
-  /** The plans and what's picked, over all that's drawn before; their verges too, but where those were drawn on the land (`drawPlannedLand`). */
-  drawOver(frame: StreetFrame, landDrawn = false) {
+  /** The plans and what's picked as they lie over all that's drawn before; `landDrawn`: their verges are already (`drawPlannedLand`). */
+  private drawLaidOver(group: StreetGroup, frame: StreetFrame, landDrawn: boolean) {
+    this.ready();
+    this.drawGroup(this.inView(group, frame), frame, this.colours(frame), (order) => !landDrawn || order >= 0);
+  }
+  /** Those drawn aside for a frame that shows them at part of their strength; none at their whole. */
+  asideOver(frame: StreetFrame, landDrawn = false): StreetSheet[] {
     const strength = streetStrength(frame.zoom);
-    if (strength <= 0 || this.empty) return this.dropLayer();
-    for (const group of laidOver) {
-      const shown = this.inView(group, frame);
-      if (!shown.length) continue;
-      this.through(strength, frame.target ?? null, () => {
-        this.ready();
-        this.drawGroup(shown, frame, this.colours(frame), (order) => !landDrawn || order >= 0);
-      });
-    }
-    // A layer no longer drawn through for a while goes.
-    if (this.layer && !this.alwaysLayer && performance.now() - this.layerUsed > 3000) this.dropLayer();
+    if (strength <= 0 || (strength === 1 && !this.alwaysAside)) return [];
+    return laidOver.flatMap((group) => (this.inView(group, frame).length ? (this.aside(strength, () => this.drawLaidOver(group, frame, landDrawn)) ?? []) : []));
+  }
+  /** Draws them over all that's drawn before: laid as they were drawn aside (`sheets`), or at their whole strength. */
+  drawOver(frame: StreetFrame, sheets: readonly StreetSheet[] = [], landDrawn = false) {
+    for (const sheet of sheets) this.lay(sheet);
+    if (!sheets.length && streetStrength(frame.zoom) === 1) for (const group of laidOver) this.drawLaidOver(group, frame, landDrawn);
+    this.drawnOn = 0;
+    if (this.board && performance.now() - this.drawnAt > sheetsKept) this.dropSheets();
     this.gl.bindVertexArray(null);
   }
 
   /**
-   * Draws at a strength: straight to the target at its whole (but where a
-   * map always goes through the layer), else into the layer, transparent
-   * where nothing's drawn, which is then laid over the target. Leaves
-   * blending on (premultiplied), and no vertex array or framebuffer bound.
+   * Something drawn on a sheet, transparent where nothing is, for `lay` to
+   * put over the map at a strength. Leaves the canvas's own framebuffer to
+   * be drawn on, blending on (premultiplied) and no vertex array bound; none
+   * where a sheet can't be had.
    */
-  through(strength: number, target: WebGLFramebuffer | null, draw: () => void) {
-    if (strength <= 0) return;
+  aside(strength: number, draw: () => void): StreetSheet | null {
+    if (strength <= 0) return null;
     const { gl } = this;
-    const layer = this.alwaysLayer || strength < 1 ? this.layerFor(gl.drawingBufferWidth, gl.drawingBufferHeight) : null;
-    if (!layer) return draw();
-    this.layerUsed = performance.now();
+    const board = this.boardFor(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    const paper = board && (this.papers[this.drawnOn] ??= this.newPaper(board));
+    if (!board || !paper) return null;
+    this.drawnOn++;
+    this.drawnAt = performance.now();
+    const { width, height } = board;
     gl.disable(gl.SCISSOR_TEST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
-    gl.viewport(0, 0, layer.width, layer.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, board.framebuffer);
+    gl.viewport(0, 0, width, height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     draw();
     gl.disable(gl.SCISSOR_TEST);
-    this.lay(layer, target, strength);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, board.framebuffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, paper.framebuffer);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    // Its samples aren't needed again: a phone's GPU needn't write them out.
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindVertexArray(null);
+    return { texture: paper.texture, strength };
+  }
+
+  /** Draws at a strength over a map drawn already, as MapLibre's is. */
+  through(strength: number, draw: () => void) {
+    if (strength <= 0) return;
+    const sheet = this.aside(strength, draw);
+    if (sheet) this.lay(sheet);
+    this.drawnOn = 0;
   }
 
   /** The context as the streets are drawn with it. */
@@ -451,9 +478,18 @@ export class StreetPainter {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
-  private inView(group: StreetGroup, { box: view }: StreetFrame) {
-    return [...(this.meshes.get(group)?.values() ?? [])].filter(({ mesh: { box } }) => box[2] >= view[0] && box[0] <= view[2] && box[3] >= view[1] && box[1] <= view[3]);
+  /** A group's meshes in a frame's view, asked for many times over as it's drawn. */
+  private inView(group: StreetGroup, frame: StreetFrame) {
+    if (this.seen.frame !== frame) this.seen = { frame, by: new Map() };
+    let shown = this.seen.by.get(group);
+    if (!shown) {
+      const [west, north, east, south] = frame.box;
+      shown = [...(this.meshes.get(group)?.values() ?? [])].filter(({ mesh: { box } }) => box[2] >= west && box[0] <= east && box[3] >= north && box[1] <= south);
+      this.seen.by.set(group, shown);
+    }
+    return shown;
   }
+  private seen: { frame: StreetFrame | null; by: Map<StreetGroup, Uploaded[]> } = { frame: null, by: new Map() };
 
   /** Meshes' draws in a palette, those of the orders asked for. */
   private drawGroup(shown: Uploaded[], frame: StreetFrame, palette: Float32Array, drawn: (order: number) => boolean, strength = 1) {
@@ -492,7 +528,7 @@ export class StreetPainter {
           gl.bindVertexArray(uploaded.vao);
           if (uploaded.outline !== outline) gl.uniform4fv(this.u.outline, (outline = uploaded.outline) ?? palette.subarray(outlineAt, outlineAt + 4));
           gl.uniformMatrix4fv(this.u.matrix, false, matrices[index]);
-          gl.uniform1f(this.u.spread, spread * uploaded.mesh.unit);
+          if (uploaded.spreads) gl.uniform1f(this.u.spread, spread * uploaded.mesh.unit);
           bound = index;
         }
         gl.drawElements(gl.TRIANGLES, range.count, uploaded.type, range.from);
@@ -519,18 +555,15 @@ export class StreetPainter {
     return { sides, from: roundSides.slice(0, roundSides.indexOf(sides)).reduce((sum, sides) => sum + (sides - 2) * 3, 0) };
   }
 
-  /** The layer resolved and laid over the target at its strength. */
-  private lay(layer: Layer, target: WebGLFramebuffer | null, strength: number) {
-    const gl = this.gl;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layer.msaa);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.resolve);
-    gl.blitFramebuffer(0, 0, layer.width, layer.height, 0, 0, layer.width, layer.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, layer.width, layer.height);
-    gl.useProgram(this.layerProgram);
-    gl.activeTexture(gl.TEXTURE0 + layerUnit);
-    gl.bindTexture(gl.TEXTURE_2D, layer.texture);
-    gl.uniform1i(this.lu.layer, layerUnit);
+  /** A sheet laid over what's on the canvas. */
+  lay({ texture, strength }: StreetSheet) {
+    const { gl } = this;
+    this.ready();
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.useProgram(this.sheetProgram);
+    gl.activeTexture(gl.TEXTURE0 + sheetUnit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(this.lu.sheet, sheetUnit);
     gl.uniform1f(this.lu.opacity, strength);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -539,22 +572,31 @@ export class StreetPainter {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  private layerFor(width: number, height: number): Layer | null {
-    const gl = this.gl;
-    const now = this.layer;
-    if (now && now.width === width && now.height === height) return now;
-    this.dropLayer();
+  private boardFor(width: number, height: number): Board | null {
+    const { gl, board } = this;
+    if (board && board.width === width && board.height === height) return board;
+    this.dropSheets();
     const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
     const color = gl.createRenderbuffer();
-    const msaa = gl.createFramebuffer();
-    const texture = gl.createTexture();
-    const resolve = gl.createFramebuffer();
-    if (!color || !msaa || !texture || !resolve) return null;
+    const framebuffer = gl.createFramebuffer();
+    if (!color || !framebuffer) return null;
     gl.bindRenderbuffer(gl.RENDERBUFFER, color);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, msaa);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-    gl.activeTexture(gl.TEXTURE0 + layerUnit);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.board = { width, height, framebuffer, color };
+    if (ok) return this.board;
+    this.dropSheets();
+    return null;
+  }
+  private newPaper({ width, height }: Board): Paper {
+    const { gl } = this;
+    const texture = gl.createTexture()!;
+    const framebuffer = gl.createFramebuffer()!;
+    gl.activeTexture(gl.TEXTURE0 + sheetUnit);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -563,37 +605,36 @@ export class StreetPainter {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, resolve);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.layer = { width, height, samples, msaa, color, resolve, texture };
-    if (ok) return this.layer;
-    this.dropLayer();
-    return null;
+    return { framebuffer, texture };
   }
 
-  private dropLayer() {
-    const layer = this.layer;
-    if (!layer) return;
-    const gl = this.gl;
-    gl.deleteFramebuffer(layer.msaa);
-    gl.deleteFramebuffer(layer.resolve);
-    gl.deleteRenderbuffer(layer.color);
-    gl.deleteTexture(layer.texture);
-    this.layer = null;
+  private dropSheets() {
+    const { gl, board, papers } = this;
+    if (board) {
+      gl.deleteFramebuffer(board.framebuffer);
+      gl.deleteRenderbuffer(board.color);
+    }
+    for (const { framebuffer, texture } of papers) {
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteTexture(texture);
+    }
+    this.board = null;
+    this.papers = [];
+    this.drawnOn = 0;
   }
 
   destroy() {
     for (const group of this.meshes.values()) for (const uploaded of group.values()) this.drop(uploaded);
     this.meshes.clear();
-    this.dropLayer();
+    this.dropSheets();
     this.gl.deleteVertexArray(this.emptyVao);
     this.gl.deleteProgram(this.program);
     this.gl.deleteProgram(this.roundProgram);
     this.gl.deleteBuffer(this.fans);
-    this.gl.deleteProgram(this.layerProgram);
+    this.gl.deleteProgram(this.sheetProgram);
   }
 }
 

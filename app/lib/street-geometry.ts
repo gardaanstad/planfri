@@ -256,18 +256,15 @@ function clip(line: Run, [west, north, east, south]: Box): Run[] {
       current = undefined;
       continue;
     }
-    // Liang–Barsky: the share of the segment inside the box.
+    // Liang–Barsky: the share of the segment inside the box, side by side of it.
     let t0 = 0;
     let t1 = 1;
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     let out = false;
-    for (const [p, q] of [
-      [-dx, a[0] - west],
-      [dx, east - a[0]],
-      [-dy, a[1] - north],
-      [dy, south - a[1]],
-    ]) {
+    for (let side = 0; side < 4; side++) {
+      const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
+      const q = side === 0 ? a[0] - west : side === 1 ? east - a[0] : side === 2 ? a[1] - north : south - a[1];
       if (p === 0) {
         if (q < 0) out = true;
         continue;
@@ -583,12 +580,16 @@ function clipBy(ring: readonly W[], shape: readonly W[]): W[] {
   let out = [...ring];
   for (let i = 0; i < shape.length && out.length; i++) {
     const [[ax, ay], [bx, by]] = [shape[i], shape[(i + 1) % shape.length]];
-    const inside = ([x, y]: W) => ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) * Math.sign(area);
+    const inside = (at: W) => ((bx - ax) * (at[1] - ay) - (by - ay) * (at[0] - ax)) * Math.sign(area);
     const from = out;
     out = [];
-    for (let k = 0; k < from.length; k++) {
-      const [a, b] = [from[k], from[(k + 1) % from.length]];
-      const [p, q] = [inside(a), inside(b)];
+    let b = from[0];
+    let q = inside(b);
+    for (let k = 1; k <= from.length; k++) {
+      const a = b;
+      const p = q;
+      b = from[k % from.length];
+      q = inside(b);
       if (p >= 0) out.push(a);
       if (p >= 0 === q >= 0) continue;
       const t = p / (p - q);

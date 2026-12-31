@@ -42,7 +42,10 @@ export function crossingShare(p: W, q: W, a: W, b: W) {
 /** A line moved to its right, in the units it's in. */
 const beside = (line: KerbLine, by: number): W[] => {
   const turns = normals(line);
-  return line.map(([x, y], i) => [x + turns[i].n[0] * by * turns[i].scale, y + turns[i].n[1] * by * turns[i].scale]);
+  return line.map((point, i) => {
+    const { n, scale } = turns[i];
+    return [point[0] + n[0] * by * scale, point[1] + n[1] * by * scale];
+  });
 };
 /** A kerb with its start drawn back the way it comes from, past the point it's cut off at. */
 const further = (line: KerbLine, perMetre: number): W[] => {
@@ -63,17 +66,26 @@ function meetingPlace(a: KerbLine, b: KerbLine): W | undefined {
 }
 /** The place on a line nearest another, and after which of its points it lies. */
 function footOn(line: KerbLine, [x, y]: W): { at: W; after: number; distance: number } {
-  let best = { at: line[0], after: 0, distance: Infinity };
+  let at = line[0];
+  let after = 0;
+  let distance = Infinity;
   for (let i = 1; i < line.length; i++) {
-    const [[ax, ay], [bx, by]] = [line[i - 1], line[i]];
-    const [dx, dy] = [bx - ax, by - ay];
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-    const at: W = [ax + dx * t, ay + dy * t];
-    const [ex, ey] = [x - at[0], y - at[1]];
-    const distance = Math.sqrt(ex * ex + ey * ey);
-    if (distance < best.distance) best = { at, after: i - 1, distance };
+    const a = line[i - 1];
+    const b = line[i];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const footX = a[0] + dx * t;
+    const footY = a[1] + dy * t;
+    const ex = x - footX;
+    const ey = y - footY;
+    const far = Math.sqrt(ex * ex + ey * ey);
+    if (far >= distance) continue;
+    at = [footX, footY];
+    after = i - 1;
+    distance = far;
   }
-  return best;
+  return { at, after, distance };
 }
 
 /** Points round a middle from one angle to another, the reach going from one to the other too. */

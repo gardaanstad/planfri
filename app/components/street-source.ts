@@ -20,21 +20,39 @@ import type { Laying } from "../lib/street-replaced";
 import type { StreetTileMesh } from "../lib/street-store";
 import { streetTilesIn, tileKey, tileWorld } from "../lib/street-tiles";
 import type { StreetStatus } from "./map-api";
+import { fetchesTwice } from "./gl-map/shared-tile";
 import type { FromStreets, StreetTilePlace, ToStreets } from "./street-maker";
 
 /** Tiles kept past those a view shows; those furthest from every view go first. */
 const spareTiles = 16;
 /** How far ahead of a view tiles are made, in CSS pixels and in tiles, whichever is less, and how many at most: each takes a phone some tenths of a second. */
 const aheadBy = { pixels: 420, tiles: 0.5, most: 6 };
-/** How many tiles in view it takes for two to make them at once, twice as fast: a phone's zoomed out to where streets begin, a dozen. */
-const manyTiles = 3;
-/** Whether there are cores for it, beside the page's own, its renderer's and what else a phone does. */
-const manyCores = () => (navigator.hardwareConcurrency ?? 1) >= 6;
+/**
+ * How many make them at once, by how many tiles are in view (a phone's
+ * zoomed out to where streets begin, a dozen) and the cores there are for
+ * it, beside the page's own and its renderer's. An iPhone says 4, whatever
+ * it has.
+ */
+const makersFor = (tiles: number) => {
+  const cores = navigator.hardwareConcurrency ?? 1;
+  return tiles >= 8 && cores >= 8 ? 3 : tiles >= 3 && cores >= 4 ? 2 : tiles ? 1 : 0;
+};
+/**
+ * Short of where streets begin, from these zooms: one that makes them is
+ * started, and makes a tile in the middle of the view, if none has been, as
+ * the first few take it three times as long as those after; then as many as
+ * a view of some tiles takes, and those in the middle of what the map shows
+ * once it's come close enough.
+ */
+export const nearFrom = { first: 14, middle: 15 };
+const nearMost = 2;
 /** A visitor who has asked their browser to spare the line gets those in view alone. */
 const savesData = () => Boolean((navigator as { connection?: { saveData?: boolean } }).connection?.saveData);
 
 /** A view, in the maps' world pixels (the world 256 wide) and the app's zoom. */
 export type StreetView = { zoom: number; box: Box };
+/** One that's followed: as it stands, the one the map's on its way to (itself, where it's still or in the hand), and whether the map comes closer or has stood still a while. */
+type Followed = { view: StreetView; goal: StreetView; nearing: boolean };
 
 type Tile = StreetTilePlace & {
   /** As it came; none till then. */
@@ -51,11 +69,19 @@ type Tile = StreetTilePlace & {
 /** The tiles a box (world pixels) touches, and `margin` world pixels round it. */
 export const tilesOf = (box: StreetView["box"], margin = 0) => streetTilesIn({ west: (box[0] - margin) / 256, north: (box[1] - margin) / 256, east: (box[2] + margin) / 256, south: (box[3] + margin) / 256 });
 
+/** Who follows the view a page opens on, before there's a map. */
+const opening = Symbol("opening");
+
+/** How many of the plans' last changes are remembered, for the tiles being made as they came. */
+const roundsKept = 8;
+
 class StreetSource {
   private tiles = new Map<string, Tile>();
   /** What makes the meshes, each told of its own tiles: workers, or where none's to be had the page itself. */
   private makers: ((message: ToStreets) => void)[] = [];
   private workers: Worker[] = [];
+  /** How many meshes have come from each. */
+  private heardOf: number[] = [];
   /** No worker's to be had: the page makes them. */
   private here = false;
   /** Which of the makers each tile still to be made is asked of. */
@@ -64,7 +90,9 @@ class StreetSource {
   /** How many times they've changed. */
   private round = 0;
   private gone: readonly GoneRoad[] = [];
-  private views = new Map<symbol, StreetView | null>();
+  private views = new Map<symbol, Followed>();
+  /** Any has been. */
+  private made = false;
   /** What was last asked for. */
   private asked = "";
   private listeners = new Set<() => void>();
@@ -76,10 +104,18 @@ class StreetSource {
   // -------------------------------------------------------------------------
   // Who follows it.
 
-  /** A view to follow (null: none, the streets off); its tiles are made, and those just past it. */
-  follow(id: symbol, view: StreetView | null) {
-    this.views.set(id, view);
+  /** A view to follow: the tiles of the one it's on its way to are made, and those just past it. */
+  follow(id: symbol, view: StreetView, goal = view, nearing = false) {
+    this.views.delete(opening);
+    this.views.set(id, { view, goal, nearing });
     this.update();
+  }
+
+  /** The view a map will most likely open on, followed till there's a map; or none comes. */
+  open(view: StreetView) {
+    if (this.views.size || view.zoom < streetZoom.from) return;
+    this.follow(opening, view);
+    setTimeout(() => this.views.has(opening) && this.leave(opening), 20_000);
   }
 
   /** The view goes, and with it what only it needed. */
@@ -127,14 +163,21 @@ class StreetSource {
     this.plans = plans;
     this.gone = gone;
     this.round++;
+    this.replaced = [...this.replaced, { round: this.round, boxes }].slice(-roundsKept);
     for (const tell of this.makers) tell({ type: "replace", plans, round: this.round });
-    for (const tile of this.tiles.values()) {
-      const [west, north] = [tile.x * tileWorld, tile.y * tileWorld];
-      if (boxes.some((box) => box[0] < west + tileWorld && box[2] > west && box[1] < north + tileWorld && box[3] > north)) tile.made = false;
-    }
+    for (const tile of this.tiles.values()) if (this.changedSince(tile, this.round - 1)) tile.made = false;
     this.asked = "";
     this.read++;
     this.update();
+  }
+
+  /** Where the plans changed, the last few times they did. */
+  private replaced: { round: number; boxes: readonly Box[] }[] = [];
+  /** Whether they've changed in a tile since a round. */
+  private changedSince({ x, y }: Tile, round: number) {
+    if (this.round - round > this.replaced.length) return true;
+    const [west, north] = [x * tileWorld, y * tileWorld];
+    return this.replaced.some((change) => change.round > round && change.boxes.some((box) => box[0] < west + tileWorld && box[2] > west && box[1] < north + tileWorld && box[3] > north));
   }
 
   /** How many times the plans that show have changed. */
@@ -153,9 +196,13 @@ class StreetSource {
     const { version, read } = this;
     const inView = new Map<string, StreetTilePlace & { distance: number }>();
     const ahead = new Map<string, StreetTilePlace & { distance: number }>();
-    for (const view of this.views.values()) {
-      if (!view || view.zoom < streetZoom.from) continue;
-      const { box, zoom } = view;
+    /** Those that show now, as the map goes elsewhere. */
+    const shown = new Set<string>();
+    let near = 0;
+    for (const { view, goal, nearing } of this.views.values()) {
+      if (view !== goal && view.zoom >= streetZoom.from) for (const { x, y } of tilesOf(view.box)) shown.add(tileKey(x, y));
+      if (goal.zoom < nearFrom.first) continue;
+      const { box, zoom } = goal;
       const [mx, my] = [(box[0] + box[2]) / 2 / tileWorld, (box[1] + box[3]) / 2 / tileWorld];
       const put = (into: typeof inView, places: { x: number; y: number }[]) => {
         for (const { x, y } of places) {
@@ -164,15 +211,28 @@ class StreetSource {
           if (distance < (into.get(key)?.distance ?? Infinity)) into.set(key, { key, x, y, distance });
         }
       };
+      if (zoom < streetZoom.from) {
+        const close = zoom >= nearFrom.middle;
+        if (!savesData()) near = Math.max(near, close ? 3 : 1);
+        const most = !near || !nearing ? 0 : close ? nearMost : this.made ? 0 : 1;
+        // Of what's in the middle, those it would see where the streets are whole.
+        const share = 2 ** (zoom - streetZoom.whole) / 2;
+        const [x, y, w, h] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2, (box[2] - box[0]) * share, (box[3] - box[1]) * share];
+        const middle = tilesOf([x - w, y - h, x + w, y + h]).sort((a, b) => Math.hypot(a.x + 0.5 - mx, a.y + 0.5 - my) - Math.hypot(b.x + 0.5 - mx, b.y + 0.5 - my));
+        put(ahead, middle.slice(0, most));
+        continue;
+      }
       put(inView, tilesOf(box));
       put(ahead, tilesOf(box, Math.min(aheadBy.pixels / 2 ** zoom, aheadBy.tiles * tileWorld)));
     }
     for (const [i, [key]] of [...ahead].filter(([key]) => !inView.has(key)).sort(([, a], [, b]) => a.distance - b.distance).entries()) if (i >= aheadBy.most || savesData()) ahead.delete(key);
     for (const key of inView.keys()) ahead.delete(key);
-    this.evict(inView, ahead);
+    this.start(near);
+    this.evict(inView, ahead, shown);
+    // Those that show already, but are to be made again for a plan come or gone, after those that don't.
     const nearestFirst = (places: typeof inView) =>
       [...places.values()]
-        .sort((a, b) => a.distance - b.distance)
+        .sort((a, b) => Number(this.tiles.get(a.key)?.shown ?? false) - Number(this.tiles.get(b.key)?.shown ?? false) || a.distance - b.distance)
         .flatMap(({ key, x, y }): StreetTilePlace[] => {
           let tile = this.tiles.get(key);
           if (!tile) {
@@ -190,7 +250,7 @@ class StreetSource {
     const asked = [tiles.map(({ key }) => key), ahead.map(({ key }) => key)].join("|");
     if (asked === this.asked) return false;
     this.asked = asked;
-    this.start(tiles.length);
+    this.start(tiles.length || Math.min(1, ahead.length));
     // Each to the maker with least to do, and still to that one as the map moves.
     const before = this.askedOf;
     this.askedOf = new Map();
@@ -206,16 +266,14 @@ class StreetSource {
         this.askedOf.set(place.key, maker);
         shares[maker][kind].push(place);
       }
-    for (const [i, share] of shares.entries()) this.makers[i]({ type: "want", ...share, ground: basemapEnabled() });
+    for (const [i, share] of shares.entries()) this.makers[i]({ type: "want", ...share, ground: basemapEnabled(), heard: this.heardOf[i] });
     return true;
   }
 
   /** Past those a view shows and the spare ones kept, tiles go, furthest first. Those not made yet go as no view needs them. */
-  private evict(inView: ReadonlyMap<string, unknown>, ahead: ReadonlyMap<string, unknown>) {
-    const spare = [...this.tiles.values()].filter(({ key }) => !inView.has(key) && !ahead.has(key));
-    const centres = [...this.views.values()].flatMap((view) =>
-      view ? [[(view.box[0] + view.box[2]) / 2 / tileWorld, (view.box[1] + view.box[3]) / 2 / tileWorld]] : [],
-    );
+  private evict(inView: ReadonlyMap<string, unknown>, ahead: ReadonlyMap<string, unknown>, showing: ReadonlySet<string>) {
+    const spare = [...this.tiles.values()].filter(({ key, shown }) => !inView.has(key) && !ahead.has(key) && !(shown && showing.has(key)));
+    const centres = [...this.views.values()].map(({ goal: { box } }) => [(box[0] + box[2]) / 2 / tileWorld, (box[1] + box[3]) / 2 / tileWorld]);
     const away = (tile: Tile) => Math.min(Infinity, ...centres.map(([x, y]) => Math.hypot(tile.x + 0.5 - x, tile.y + 0.5 - y)));
     const kept = new Set(
       spare
@@ -232,39 +290,69 @@ class StreetSource {
     this.read++;
   }
 
-  /** Starts what makes them, with the first wanted: a worker, and one more where there's much to make and the cores for it. */
+  /** Starts what makes them, with the first wanted: a worker, and more where there's much to make and the cores for it. */
   private start(tiles: number) {
-    const most = this.here ? 0 : tiles >= manyTiles && manyCores() ? 2 : tiles ? 1 : 0;
+    const most = this.here ? 0 : makersFor(tiles);
     try {
       while (this.makers.length < most) {
         const worker = new Worker(new URL("./street-worker.ts", import.meta.url), { type: "module" });
-        worker.onmessage = ({ data }: MessageEvent<FromStreets>) => this.heard(data);
+        const maker = this.heardOf.push(0) - 1;
+        worker.onmessage = ({ data }: MessageEvent<FromStreets>) => this.heard(data, maker);
         // Its code gone (a deploy since the page was loaded), or failing.
         worker.onerror = () => this.makeHere();
         this.workers.push(worker);
-        this.makers.push((message) => worker.postMessage(message));
+        this.makers.push((message) => worker.postMessage(message, message.type === "tiles" && message.port ? [message.port] : []));
+        this.string(this.makers.at(-1)!);
         this.makers.at(-1)!({ type: "replace", plans: this.plans, round: this.round });
       }
     } catch {
       this.makeHere();
     }
   }
+  /**
+   * Strings a port between one that makes them and whoever reads the base
+   * map's tiles (`tilesFrom`). Where that's not known yet, as the page
+   * opens, it's kept for them: what's asked meanwhile waits in it. Only
+   * where each reading them for itself would fetch them anew.
+   */
+  private string(tell: (message: ToStreets) => void) {
+    if (this.serve === null || !fetchesTwice()) return;
+    const { port1, port2 } = new MessageChannel();
+    if (this.serve) this.serve(port1);
+    else this.unserved.push(port1);
+    tell({ type: "tiles", port: port2 });
+  }
+  private serve: ((port: MessagePort) => void) | null | undefined;
+  private unserved: MessagePort[] = [];
+  /** Who reads the base map's tiles now, given a port to be asked for them at; no one, and those who make streets read them for themselves. */
+  tilesFrom(serve: ((port: MessagePort) => void) | null) {
+    const waiting = this.unserved.splice(0);
+    const first = this.serve === undefined;
+    this.serve = serve;
+    if (serve && first) for (const port of waiting) serve(port);
+    else if (serve) for (const tell of this.makers) this.string(tell);
+    else for (const tell of this.makers) tell({ type: "tiles", port: null });
+  }
+
   private makeHere() {
     if (this.here) return;
     this.here = true;
     for (const worker of this.workers.splice(0)) worker.terminate();
     this.makers = [];
+    this.heardOf = [0];
     this.askedOf.clear();
     void import("./street-maker").then(({ StreetMaker }) => {
-      const maker = new StreetMaker((message) => this.heard(message));
+      const maker = new StreetMaker((message) => this.heard(message, 0));
       this.makers = [(message) => maker.tell(message)];
+      this.string(this.makers[0]);
       maker.tell({ type: "replace", plans: this.plans, round: this.round });
       this.asked = "";
       this.update();
     });
   }
 
-  private heard(message: FromStreets) {
+  private heard(message: FromStreets, maker: number) {
+    if (message.type === "mesh") this.heardOf[maker]++;
     const tile = this.tiles.get(message.key);
     if (!tile) return;
     if (message.type === "read") {
@@ -274,10 +362,11 @@ class StreetSource {
         this.read++;
       }
     } else {
-      tile.made = !message.bare && message.round === this.round;
+      tile.made = !message.bare && !this.changedSince(tile, message.round);
       if (message.same) return;
       tile.mesh = message.mesh ?? null;
       tile.shown = true;
+      this.made = true;
       this.version++;
     }
     this.changed();

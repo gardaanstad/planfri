@@ -10,11 +10,12 @@
  * stays as it was, and while a tile loads the names of the one it replaces
  * stay up, so the map isn't emptied of names at each zoom step it passes.
  */
-import { type BatchDef, textStride, type TileHeader, type Tone } from "../../lib/baked-tiles";
+import { type BatchDef, type DrawRange, textStride, type TileHeader, type Tone } from "../../lib/baked-tiles";
 import { type Box, BoxGrid } from "./boxes";
 import { type Camera, cornerOf, tileTransform } from "./camera";
 import type { Fades } from "./fades";
 import { drawRange, dropMesh, type Layout, makeMesh, type Mesh, newTexture, type Program, type Px, bindTexture } from "./gl";
+import type { MeshData } from "../../lib/line-strip";
 import type { BatchLooks } from "./looks";
 import { type Plate, type PlateLayer, platePadding } from "./plates";
 import type { StreetPainter } from "./streets";
@@ -50,6 +51,11 @@ type LabelSet = {
   tile: GpuTile;
   step: number;
   mesh: Mesh | null;
+  /** Its letters, label by label as they lie: whose, in which of the step's draws, the first and how many. */
+  runs: { label: number; draw: number; first: number; count: number }[];
+  /** Those drawn, of the labels to be seen in and round the view (`area`, in the tile's units): a hundredth of a city's, close in. */
+  drawn: DrawRange[];
+  area: Box;
   /**
    * Four numbers a label, as the shader reads them: whether it shows (1) or
    * goes (0), its shift to another of its anchors (x and y, 24px units),
@@ -62,6 +68,21 @@ type LabelSet = {
   showing: number;
   until: number;
 };
+/** A step's letters, a quad each, by the labels they're of. */
+function runsOf({ vertices }: MeshData, draws: readonly DrawRange[]): LabelSet["runs"] {
+  const numbers = new Uint16Array(vertices);
+  const quad = (4 * textStride) / 2;
+  const runs: LabelSet["runs"] = [];
+  for (const [draw, { first, count }] of draws.entries())
+    for (let i = first / 6, end = (first + count) / 6; i < end; i++) {
+      const label = numbers[i * quad + 6];
+      const last = runs[runs.length - 1];
+      if (last?.label === label && last.draw === draw) last.count++;
+      else runs.push({ label, draw, first: i, count: 1 });
+    }
+  return runs;
+}
+
 /** Labels kept up in the places of tiles still loading: those places, by tile, and each label's on the world (zoom 0's pixels) with its box round it on screen. */
 type Held = { places: Set<string>; labels: { x: number; y: number; box: Box }[] };
 /** What a placing makes of a set's labels: shown or not, and shifted, three numbers a label. */
@@ -71,6 +92,10 @@ type Placing = Map<LabelSet, Float32Array>;
 const platesUnder = "place_town";
 /** The layers whose names the map's groups may carry themselves. */
 const cityLayers = new Set(["place_city", "place_city_large", "place_town"]);
+/** How far from its anchor a label reaches, at most, in CSS pixels; and how far round the view, in views, letters are gathered for it to move in. */
+const labelReach = 240;
+const gatherRound = 0.75;
+const nowhere: Box = [Infinity, Infinity, -Infinity, -Infinity];
 /** Labels of one layer with one name this near each other, in pixels, are the same place's: one takes over from the other, or is left out beside it. */
 const sameName = 40;
 /** A street is named again this far on. */
@@ -241,7 +266,11 @@ export class LabelLayer {
       set = {
         tile,
         step,
-        mesh: part.letters && makeMesh(this.gl, this.program, layout, part.letters),
+        // Its indices are written as its labels come and go (`gather`).
+        mesh: part.letters && makeMesh(this.gl, this.program, layout, { ...part.letters, indices: part.letters.indices.subarray(0, 6) }),
+        runs: part.letters ? runsOf(part.letters, part.draws) : [],
+        drawn: [],
+        area: nowhere,
         values: new Float32Array(4 * rows(tile.header.labels.length).reduce((width, height) => width * height)),
         texture: newTexture(this.gl, false),
         changed: true,
@@ -627,6 +656,40 @@ export class LabelLayer {
   // -------------------------------------------------------------------------
   // Drawing them.
 
+  /** The letters of a set's labels that show, or still fade, in and round the view (`left`, `top`: its corner, both in the tile's units, `perUnit` CSS pixels each) put on the GPU to be drawn alone, in their order. */
+  private gather(set: LabelSet, mesh: Mesh, now: number, { width, height }: Camera, left: number, top: number, perUnit: number) {
+    const { runs, values, tile, step } = set;
+    const { labels } = tile.header;
+    const [roundX, roundY] = [labelReach + width * gatherRound, labelReach + height * gatherRound];
+    const [x0, y0, x1, y1] = (set.area = [left - roundX / perUnit, top - roundY / perUnit, left + (width + roundX) / perUnit, top + (height + roundY) / perUnit]);
+    const seen = runs.filter(({ label }) => {
+      if (!values[label * 4] && values[label * 4 + 3] <= now) return false;
+      const { x, y } = labels[label];
+      return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    });
+    const letters = seen.reduce((sum, { count }) => sum + count, 0);
+    const indices = mesh.indexSize === 4 ? new Uint32Array(letters * 6) : new Uint16Array(letters * 6);
+    set.drawn = [];
+    let at = 0;
+    for (const { draw, first, count } of seen) {
+      const { batch } = tile.steps[step].draws[draw];
+      const last = set.drawn[set.drawn.length - 1];
+      if (last?.batch === batch) last.count += count * 6;
+      else set.drawn.push({ batch, first: at, count: count * 6 });
+      for (let corner = first * 4; corner < (first + count) * 4; corner += 4) {
+        indices[at++] = corner;
+        indices[at++] = corner + 1;
+        indices[at++] = corner + 2;
+        indices[at++] = corner + 1;
+        indices[at++] = corner + 3;
+        indices[at++] = corner + 2;
+      }
+    }
+    const { gl } = this;
+    gl.bindVertexArray(mesh.vao);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+  }
+
   /** Draws every label to be seen, halos under letters; says whether any is still fading. `keep` is told each tile with some. */
   draw(camera: Camera, px: Px, sources: Record<TileSource, { looks: BatchLooks; atlas: WebGLTexture | null; size: { width: number; height: number } }>, keep: (tile: GpuTile) => void) {
     const { gl } = this;
@@ -661,13 +724,18 @@ export class LabelLayer {
         set.changed = false;
         const [width, height] = rows(tile.header.labels.length);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, set.values);
+        set.area = nowhere;
       }
       const t = tileTransform(camera, tile.key, tile.header.extent);
+      const [left, top, reach] = [-t.x / t.perUnit, -t.y / t.perUnit, labelReach / t.perUnit];
+      const { area } = set;
+      if (left - reach < area[0] || top - reach < area[1] || left + camera.width / t.perUnit + reach > area[2] || top + camera.height / t.perUnit + reach > area[3]) this.gather(set, mesh, now, camera, left, top, t.perUnit);
+      if (!set.drawn.length) continue;
       gl.uniform2f(uniforms.u_scale, t.perUnit * px[0], t.perUnit * px[1]);
       gl.uniform2f(uniforms.u_offset, t.x * px[0] - 1, 1 + t.y * px[1]);
       gl.bindVertexArray(mesh.vao);
       // Its layers' letters lie one after another: drawn as one, those the zoom shows.
-      const { draws } = tile.steps[set.step];
+      const draws = set.drawn;
       for (const halo of [1, 0]) {
         gl.uniform1i(uniforms.u_halo, halo);
         for (let i = 0; i < draws.length; ) {

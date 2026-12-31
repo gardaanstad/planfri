@@ -16,6 +16,7 @@ export function maplibreSurface(map: maplibregl.Map, covered: () => Covered = ()
     container: map.getContainer(),
     canvas: map.getCanvas(),
     view: () => viewOf(map),
+    heading: () => null,
     sight: () => sightOf(viewOf(map), covered()),
     center: () => {
       const { lat, lng } = map.getCenter();

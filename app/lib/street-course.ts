@@ -32,8 +32,15 @@ const motor = new Set<Lane["kind"]>(["car", "bus"]);
 const cycles = new Set<Lane["kind"]>(["cycle", "cycleway"]);
 const moving = new Set<Lane["kind"]>(["car", "bus", "tram"]);
 
+/** Each road's, as it's drawn and seen the other way: asked for at every end of it. */
+const carriageways = new WeakMap<StreetLine, { own?: Carriageway; round?: Carriageway }>();
 /** A road's carriageway as it's drawn, or seen the other way along it. */
 export function carriagewayOf(line: StreetLine, round = false): Carriageway {
+  let known = carriageways.get(line);
+  if (!known) carriageways.set(line, (known = {}));
+  return (known[round ? "round" : "own"] ??= readCarriageway(line, round));
+}
+function readCarriageway(line: StreetLine, round: boolean): Carriageway {
   const lanes = round ? turned(line.lanes) : line.lanes;
   const [left, right] = round ? [-line.kerbs[1], -line.kerbs[0]] : line.kerbs;
   const within = laneOffsets(lanes, round ? totalWidth(line.lanes) - line.centre : line.centre).filter(({ from, to }) => from >= left - 1e-6 && to <= right + 1e-6);
@@ -419,10 +426,12 @@ export function easing(own: readonly number[], length: number, start?: Lead, end
   }
   for (const { ahead, over } of rests) zones.push(ahead === 1 ? [0, Math.min(length, over)] : [Math.max(0, length - over), length]);
   const shift = (at: number, offset: number) => {
-    const [first, second] = [ofStart(at), ofEnd(at)];
-    const more = rests.map((rest) => rest.left(rest.ahead === 1 ? at : length - at));
-    if (!first && !second && !more.some(Boolean)) return offset;
-    const edge = (i: number) => own[i] + (a.edges[i] - own[i]) * first + (b.edges[i] - own[i]) * second + rests.reduce((sum, rest, k) => sum + (rest.edges[i] - own[i]) * more[k], 0);
+    // Asked some thousand times for a tile: most have no `rests`.
+    const first = ofStart(at);
+    const second = ofEnd(at);
+    const more = rests.length ? rests.map((rest) => rest.left(rest.ahead === 1 ? at : length - at)) : undefined;
+    if (!first && !second && !more?.some(Boolean)) return offset;
+    const edge = (i: number) => own[i] + (a.edges[i] - own[i]) * first + (b.edges[i] - own[i]) * second + (more ? rests.reduce((sum, rest, k) => sum + (rest.edges[i] - own[i]) * more[k], 0) : 0);
     if (offset <= own[0]) return offset + edge(0) - own[0];
     if (offset >= own[last]) return offset + edge(last) - own[last];
     let i = 0;

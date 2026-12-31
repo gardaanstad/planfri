@@ -12,7 +12,7 @@
  * placed for each half zoom step, their letters by number
  * (`Manifest.letters`).
  */
-import { Indices, LineStrip, type MeshData, roundLimit, Vertices } from "./line-strip";
+import { Indices, LineStrip, lineStride, type MeshData, roundLimit, Vertices } from "./line-strip";
 import { readTriangles } from "./triangles";
 
 /** How many samples a zoom-dependent value has per zoom (see `BatchDef`). */
@@ -180,8 +180,71 @@ const thinWidth = 2;
 /** The zoom of the deepest tiles, OpenFreeMap's, drawn on to the map's deepest. */
 const deepestTiles = 14;
 
-/** A batch's draw: a range of indices. */
-export type DrawRange = { batch: number; first: number; count: number };
+/**
+ * How many columns the deepest tiles' largest batches lie in, one after
+ * another, and how many indices a batch has at least for it: such a tile is
+ * drawn up to thirty times as wide as a phone, all of its houses and their
+ * edges with it, and by its columns those in sight are still one draw. A
+ * lesser batch is drawn whole, in one with those before and after it.
+ */
+export const tileColumns = 16;
+const leastInColumns = 12_000;
+/**
+ * A batch's draw: a range of indices. `columns`, where it lies in columns:
+ * for each, the first index of what reaches it or past it, then where what
+ * begins in it or before it ends.
+ */
+export type DrawRange = { batch: number; first: number; count: number; columns?: Uint32Array };
+
+/** The part of a draw in some of its tile's columns, from one to another. */
+export function inColumns({ first, count, columns }: DrawRange, from: number, to: number): [first: number, count: number] {
+  if (!columns) return [first, count];
+  const start = columns[from * 2];
+  return [start, Math.max(0, columns[to * 2 + 1] - start)];
+}
+
+/** Lays draws' triangles in columns, from left to right by where each begins. Within a batch, all of one look, it makes no difference which is over which. */
+function layInColumns({ vertices, indices }: MeshData, stride: number, draws: DrawRange[], extent: number) {
+  const places = new Int16Array(vertices);
+  const step = stride / 2;
+  const columnOf = (x: number) => Math.max(0, Math.min(tileColumns - 1, Math.floor((x / extent) * tileColumns)));
+  for (const draw of draws) {
+    const { first, count } = draw;
+    if (count < leastInColumns) continue;
+    const triangles = count / 3;
+    const begins = new Uint8Array(triangles);
+    /** By column, how many triangles begin in it, and how far right any of them reaches. */
+    const [counts, reaches] = [new Uint32Array(tileColumns), new Uint8Array(tileColumns)];
+    for (let t = 0, i = first; t < triangles; t++, i += 3) {
+      const a = places[indices[i] * step];
+      const b = places[indices[i + 1] * step];
+      const c = places[indices[i + 2] * step];
+      const column = (begins[t] = columnOf(Math.min(a, b, c)));
+      counts[column]++;
+      reaches[column] = Math.max(reaches[column], columnOf(Math.max(a, b, c)));
+    }
+    const ends = new Uint32Array(tileColumns);
+    const next = new Uint32Array(tileColumns);
+    for (let column = 0, at = first; column < tileColumns; column++) {
+      next[column] = at;
+      ends[column] = at += counts[column] * 3;
+    }
+    const starts = next.slice();
+    const before = indices.slice(first, first + count);
+    for (let t = 0; t < triangles; t++) {
+      const at = next[begins[t]];
+      next[begins[t]] += 3;
+      for (let k = 0; k < 3; k++) indices[at + k] = before[t * 3 + k];
+    }
+    draw.columns = new Uint32Array(tileColumns * 2);
+    for (let column = 0; column < tileColumns; column++) {
+      let from = 0;
+      while (from < column && (!counts[from] || reaches[from] < column)) from++;
+      draw.columns[column * 2] = starts[from];
+      draw.columns[column * 2 + 1] = ends[column];
+    }
+  }
+}
 
 export type DecodedTile = {
   header: TileHeader;
@@ -297,12 +360,13 @@ export class TileBuilder {
 
   done(header: TileHeader): DecodedTile {
     const { fills, strip } = this;
-    return {
-      header,
-      fill: { vertices: fills.done(), indices: this.fillIndices.done(fills.length / fillStride), draws: this.fillDraws },
-      line: { ...strip.done(), draws: this.lineDraws },
-      steps: this.steps,
-    };
+    const fill = { vertices: fills.done(), indices: this.fillIndices.done(fills.length / fillStride), draws: this.fillDraws };
+    const line = { ...strip.done(), draws: this.lineDraws };
+    if (this.z >= deepestTiles) {
+      layInColumns(fill, fillStride, fill.draws, header.extent);
+      layInColumns(line, lineStride, line.draws, header.extent);
+    }
+    return { header, fill, line, steps: this.steps };
   }
 }
 

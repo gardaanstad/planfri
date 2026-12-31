@@ -84,6 +84,8 @@ export type BaseLook = {
   dashes: GroundDashes;
   /** How strong a layer's lines or names are, where others lie over them (1, its own strength); a layer at 0 doesn't show. */
   strength: (layer: string) => number;
+  /** What those are, for telling whether they've changed. */
+  strengths: string;
 };
 
 /**
@@ -107,15 +109,21 @@ export class BatchLooks {
 
   /** Its level among streets drawn to scale (`levelOf`). */
   private levels: number[] = [];
+  /** What it was last worked out for. */
+  private workedOut = "";
 
   shows = (batch: number) => this.shown[batch];
   /** Which show of those from a level to another; of all, not told. */
   showsIn = (levels?: readonly [from: number, to: number]) => (levels ? (batch: number) => this.shown[batch] && this.levels[batch] >= levels[0] && this.levels[batch] <= levels[1] : this.shows);
 
-  update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength }: BaseLook) {
+  /** Works them out for a frame; as they were where nothing they depend on has changed, as it hasn't while the map only moves. */
+  update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength, strengths }: BaseLook) {
+    const by = dashes.changing ? "" : `${batches.length} ${tone} ${zoom} ${dpr} ${strengths}`;
+    if (by && by === this.workedOut) return;
+    this.workedOut = by;
+    for (let row = this.levels.length; row < batches.length; row++) this.levels[row] = levelOf(batches[row].layer);
     for (const [row, batch] of batches.entries()) {
       const shown = (this.shown[row] = zoom >= batch.minzoom && zoom < batch.maxzoom && strength(batch.layer) > 0);
-      this.levels[row] = levelOf(batch.layer);
       if (!shown || batch.kind === "background") continue;
       const paint = batch.paint[tone];
       const number = (name: string, at = zoom) => sampleAt(paint[name] as number[], at);

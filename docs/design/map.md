@@ -457,6 +457,10 @@ turn on, and nothing changes colour, width or place on the way in:
   the base map's own roads stand, and nothing is said of it: it's the same
   map with less on it. A tile's streets fade in over it as they come (250ms,
   at once where motion is reduced).
+- **There as the map arrives** (`street-source.ts`): a tile takes a phone
+  some tenths of a second to make, so those where a flight, a throw or a
+  zoom step ends are begun on as it sets off, none that it passes, and from
+  zoom 15 the two in the middle of a map that stands still or comes closer.
 
 What's drawn, in order:
 

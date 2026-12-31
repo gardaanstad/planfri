@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import earcut from "earcut";
-import type { TileHeader } from "../../app/lib/baked-tiles";
+import { inColumns, TileBuilder, tileColumns, type TileHeader } from "../../app/lib/baked-tiles";
 import { extrusionScale, floatLineStride, LineStrip, type MeshData } from "../../app/lib/line-strip";
 import { ImageAtlas, pushQuad } from "../../app/components/gl-map/atlas";
 import { Fades } from "../../app/components/gl-map/fades";
@@ -236,4 +236,37 @@ test("an image on the map is drawn with a clear pixel round it, and no other ima
   expect(atlas.add([image("E 39", 60, 20), image("150", 40, 20), image("4", 30, 20)])).toBe(true);
   expect(["E 6", "E 39", "150"].map((id) => atlas.get(id))).toEqual([undefined, undefined, undefined]);
   expect(drawnOf("4").u[0]).toBeGreaterThanOrEqual(1);
+});
+
+test("a deepest tile's large batches are drawn by the columns in sight, with every triangle that reaches them", () => {
+  // Small ones all over, and a few long ones, as a city's houses are.
+  const [points, indices]: [number[], number[]] = [[], []];
+  const random = (seed: number) => ((Math.sin(seed) * 43758.5453) % 1 + 1) % 1;
+  for (let i = 0; i < 6000; i++) {
+    const [x, y, wide] = [random(i) * 4200 - 60, random(i + 0.5) * 4096, i % 900 ? 20 : 600].map(Math.round);
+    points.push(x, y, x + wide, y, x, y + 20);
+    indices.push(i * 3, i * 3 + 1, i * 3 + 2);
+  }
+  const tile = new TileBuilder([{ paint: {} } as never, { paint: {} } as never], 14);
+  tile.fill(0, points, points.length, indices, indices.length);
+  tile.fill(1, points, 12, indices, 6);
+  const { fill } = tile.done({ extent: 4096 } as TileHeader);
+  const [large, small] = fill.draws;
+  expect(small.columns).toBeUndefined();
+  expect(inColumns(small, 3, 4)).toEqual([small.first, small.count]);
+  const places = new Int16Array(fill.vertices);
+  const triangle = (at: number) => [0, 1, 2].map((k) => fill.indices[at + k]);
+  const column = (x: number) => Math.max(0, Math.min(tileColumns - 1, Math.floor((x / 4096) * tileColumns)));
+  // The same triangles, in another order.
+  const own = Array.from({ length: large.count / 3 }, (_, t) => triangle(large.first + t * 3).join());
+  expect(own.toSorted()).toEqual(Array.from({ length: 6000 }, (_, i) => [i * 3, i * 3 + 1, i * 3 + 2].join()).toSorted());
+  for (const [from, to] of [[0, 0], [5, 7], [15, 15], [0, 15]]) {
+    const [first, count] = inColumns(large, from, to);
+    const drawn = new Set(Array.from({ length: count / 3 }, (_, t) => first + t * 3));
+    for (let at = large.first; at < large.first + large.count; at += 3) {
+      const xs = triangle(at).map((corner) => places[corner * 4]);
+      if (column(Math.min(...xs)) <= to && column(Math.max(...xs)) >= from) expect(drawn.has(at)).toBe(true);
+    }
+    if (to - from < 3) expect(count).toBeLessThan(large.count / 2);
+  }
 });

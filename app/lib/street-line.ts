@@ -270,9 +270,11 @@ export function curved(line: GroundLine, before?: W, after?: W): Run {
  * short, as a drawn street's corner is.
  */
 export function normals(points: readonly W[]): { n: W; scale: number }[] {
+  /** To the right of the way to the next point: from the next one's, the way it comes from. */
+  let after: W | undefined;
   return points.map((point, i) => {
-    const before = i > 0 ? rightOf(heading(points[i - 1], point)) : undefined;
-    const after = i < points.length - 1 ? rightOf(heading(point, points[i + 1])) : undefined;
+    const before = after;
+    after = i < points.length - 1 ? rightOf(heading(point, points[i + 1])) : undefined;
     if (!before || !after) return { n: before ?? after ?? [0, 0], scale: 1 };
     const [x, y] = [before[0] + after[0], before[1] + after[1]];
     const sum = Math.sqrt(x * x + y * y);
