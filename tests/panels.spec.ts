@@ -1146,7 +1146,7 @@ test.describe("mobile project actions, signed in", () => {
     isMobile: true,
   });
 
-  test("nothing is locked, and saving has a button of its own beside the actions", async ({
+  test("nothing is locked, and saving works from the sheet", async ({
     page,
     context,
   }) => {
@@ -1158,14 +1158,16 @@ test.describe("mobile project actions, signed in", () => {
     await menu.click();
     const actions = page.getByRole("dialog", { name: "Handlinger" });
     await expect(actions.locator("[data-locked]")).toHaveCount(0);
-    await expect(actions.getByRole("button", { name: "Lagre", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await expect(drawer.locator("[data-project-save]")).toHaveCount(0);
+    await actions.getByRole("button", { name: "Lagre", exact: true }).click();
     await expect(actions).toHaveCount(0);
     await expect(menu).toBeFocused();
-    await drawer.getByRole("button", { name: "Lagre", exact: true }).click();
+    await menu.click();
     await expect(
-      drawer.getByRole("button", { name: "Fjern fra lagrede", exact: true }),
+      actions.getByRole("button", { name: "Fjern fra lagrede", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(actions).toHaveCount(0);
     await expect(drawer.locator("[data-project-post]")).toBeVisible();
   });
 

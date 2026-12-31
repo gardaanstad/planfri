@@ -268,31 +268,16 @@ function DesktopActions(props: ProjectActionsProps) {
   );
 }
 
-/** Phones: saving, then one button opening a sheet with every other action. */
+/** Phones: one button opening a sheet with every action, saving first. */
 function MobileActions({
   buttonClassName,
   ...props
 }: ProjectActionsProps & { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
-  const all = projectActions(props, 20);
-  const save = all.find((action) => action.id === "save");
-  const actions = all.filter((action) => action !== save);
+  const actions = projectActions(props, 20);
   if (!actions.length) return null;
   return (
     <>
-      {save && (
-        <button
-          type="button"
-          className={cx(headerControl(true), buttonClassName)}
-          aria-label={save.label}
-          aria-pressed={props.saved}
-          data-locked={save.locked || undefined}
-          data-project-save=""
-          onClick={props.onSave}
-        >
-          {save.icon}
-        </button>
-      )}
       <button
         type="button"
         className={cx(headerControl(true), buttonClassName)}

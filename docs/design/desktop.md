@@ -134,9 +134,9 @@
   `project-post-header.tsx`): floating over its scroll, the title wrapping
   to three lines (a longer one is set a size down, `text-title`, on four
   at most: `data-long`), then save by its name ("Lagre", "Lagret":
-  `keptButton`, its icon alone in a narrow sidebar; on phones a bookmark
-  beside ⋯), as it's what brings one back, ⋯ (Lesemodus in it) and ✕,
-  staying at the top as the title wraps.
+  `keptButton`, its icon alone in a narrow sidebar; on phones it's the
+  first row of the ⋯ sheet instead), as it's what brings one back, ⋯
+  (Lesemodus in it) and ✕, staying at the top as the title wraps.
 - One's own profile edits in place in its panel: a "Rediger profil" view
   with back, wherever the profile was opened from.
 - Every other panel's header floats over its scroll (`useFloatingHeader`);
