@@ -33,7 +33,8 @@ export type WireList = Table;
 const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const values = new Int8Array(128).fill(-1);
 for (let i = 0; i < digits.length; i++) values[digits.charCodeAt(i)] = i;
-const scale = 1e6;
+/** A rough shape's (lib/server/list-parts.ts) are to the ten thousandth of a degree, some 10 m. */
+export const roughScale = 1e4;
 
 function writeNumber(value: number) {
   let rest = value < 0 ? ~(value << 1) : value << 1;
@@ -46,7 +47,7 @@ function writeNumber(value: number) {
 }
 
 /** Points as a string; undefined if one isn't a coordinate. The first two (a project's center, and its shape's start) say nothing of where the next lies. */
-export function encodePoints(points: Point[]): string | undefined {
+export function encodePoints(points: Point[], scale = 1e6): string | undefined {
   let out = "";
   let lat = 0;
   let lng = 0;
@@ -67,7 +68,7 @@ export function encodePoints(points: Point[]): string | undefined {
   return out;
 }
 
-export function decodePoints(text: string): Point[] {
+export function decodePoints(text: string, scale = 1e6): Point[] {
   const points: Point[] = [];
   let at = 0;
   const read = () => {
@@ -133,7 +134,7 @@ function encodeTable(records: Row[]): Table {
   ];
 }
 
-/** A table's records; the values of `g` are laid in its place, each a record of its own, and those of `in`, `g`'s own, left out. */
+/** A table's records; the values of `g` (and of `rough`, a rough shape, after it) are laid in its place, each a record of its own, and those of `in`, `g`'s own, left out. */
 function decodeTable([keys, runs, rows, columns]: Table, list = false): Row[] {
   const read = columns.map((column) => {
     if (Array.isArray(column)) return column;
@@ -146,7 +147,7 @@ function decodeTable([keys, runs, rows, columns]: Table, list = false): Row[] {
     const record: Row = {};
     for (const at of runs[run]) {
       const value = read[at][next[at]++];
-      if (list && keys[at] === "g") Object.assign(record, value);
+      if (list && (keys[at] === "g" || keys[at] === "rough")) Object.assign(record, value);
       else if (!list || keys[at] !== "in") record[keys[at]] = value;
     }
     return record;
@@ -159,7 +160,8 @@ const read = new WeakMap<WireList, ListProject[]>();
 export function encodeList(list: ListProject[]): WireList {
   const wire = encodeTable(
     list.map((project): Row => {
-      const g = encodePoints([project.center, ...project.geometry]);
+      // The list's rest (lib/server/list-parts.ts) has only the shapes its first part had roughly.
+      const g = project.center && encodePoints([project.center, ...project.geometry]);
       if (g === undefined) return project;
       const { kommune, county } = locate(project.center);
       const sent: Row = {};
@@ -185,7 +187,9 @@ export function decodeList(wire: WireList): ListProject[] {
             const geometry = decodePoints(g);
             return { center: geometry.shift(), geometry };
           })
-        : column,
+        : keys[at] === "rough"
+          ? (column as string[]).map((text) => ({ geometry: decodePoints(text, roughScale) }))
+          : column,
     );
     list = decodeTable([keys, runs, rows, shapes], true) as unknown as ListProject[];
     // As many as there are shapes, in the same order.
@@ -207,3 +211,70 @@ export function decodeList(wire: WireList): ListProject[] {
  */
 export const listForm = ".2";
 export const listUrl = (hash: string) => `/api/projects?v=${encodeURIComponent(hash)}${listForm}`;
+
+/**
+ * The list in two parts, for a page that opens (lib/server/list-parts.ts):
+ * what it opens with, and the rest, by project.
+ */
+export const firstPartUrl = (hash: string) => `${listUrl(hash)}&part=first`;
+export const restUrl = (hash: string) => `${listUrl(hash)}&part=rest`;
+/** What the list a hash names has that another hadn't, for a page that holds that one. */
+export const changesUrl = (hash: string, since: string) => `${listUrl(hash)}&since=${encodeURIComponent(since)}`;
+/**
+ * `changesUrl`'s answer: the projects changed or new, whole, and where some
+ * came or went, all their ids in order. All of them, where the server no
+ * longer knows the list held.
+ */
+export type ListChanges = { projects: WireList; order?: string[]; all?: true };
+
+/** Whether two forms of a project are of the same record: `rev` names all of it but its developer's logo. */
+const sameRecord = (a: ListProject, b: ListProject) =>
+  a.rev !== undefined || b.rev !== undefined
+    ? a.rev === b.rev && a.developerLogo === b.developerLogo
+    : JSON.stringify(a) === JSON.stringify(b);
+
+/** `next`, with each project held as it is kept by reference, and `held` itself if all are. */
+export function keepHeld(held: ListProject[], next: ListProject[]): ListProject[] {
+  const byId = new Map(held.map((project) => [project.id, project]));
+  let changed = held.length !== next.length;
+  const kept = next.map((project, index) => {
+    const own = byId.get(project.id);
+    // One held in part gives way to it whole; one held whole, never to a part.
+    const keep = own && sameRecord(own, project) && (!own.partial || !!project.partial);
+    if (!keep || held[index] !== own) changed = true;
+    return keep ? own : project;
+  });
+  return changed ? kept : held;
+}
+
+/** The list's first part with its rest laid in. One changed since it came is whole already. */
+export function withRest(held: ListProject[], rest: ListProject[]): ListProject[] {
+  const byId = new Map(rest.map((project) => [project.id, project]));
+  return held.map((project) => {
+    if (!project.partial) return project;
+    const whole = { ...project, ...byId.get(project.id) };
+    delete whole.partial;
+    return whole;
+  });
+}
+
+/** The first part made whole from a list read whole, maybe a newer one: what's held of it that isn't in part stands. */
+export function wholeOf(held: ListProject[], list: ListProject[]): ListProject[] {
+  const byId = new Map(list.map((project) => [project.id, project]));
+  return held.map((project) => (project.partial ? (byId.get(project.id) ?? project) : project));
+}
+
+/** Whether changes name a project that neither they nor the list held have. */
+export function lacks(held: ListProject[], { projects, order }: ListChanges) {
+  if (!order) return false;
+  const known = new Set([...held, ...decodeList(projects)].map(({ id }) => id));
+  return order.some((id) => !known.has(id));
+}
+
+/** The list held with what's changed laid in. */
+export function withChanges(held: ListProject[], { projects, order, all }: ListChanges): ListProject[] {
+  const changed = decodeList(projects);
+  if (all) return keepHeld(held, changed);
+  const byId = new Map([...held, ...changed].map((project) => [project.id, project]));
+  return keepHeld(held, (order ?? held.map(({ id }) => id)).flatMap((id) => byId.get(id) ?? []));
+}

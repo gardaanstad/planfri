@@ -134,6 +134,8 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       order = [...list];
       const ids = new Set(order.map((drawn) => drawn.project.id));
       for (const id of entries.keys()) if (!ids.has(id)) entries.delete(id);
+      // There for the states that follow at once: one changed was forgotten, and its dot or line was gone until the next zoom.
+      order.forEach(entryOf);
       // One changed or gone lets its shape go.
       const kept = new Set(order.map(keyOf));
       for (const key of given.keys()) if (!kept.has(key)) given.delete(key);

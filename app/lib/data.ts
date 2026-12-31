@@ -283,6 +283,8 @@ export type ListProject = Omit<
   /** Its developer's logo, where Planfri has one: an upload's address. */
   developerLogo?: string;
   updates: ListUpdate[];
+  /** As a page's list first has it, its shape rough and more to come (`withRest` in `lib/project-wire.ts`). */
+  partial?: true;
 };
 export type Comment = {
   id: string;

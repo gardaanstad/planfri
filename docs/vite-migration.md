@@ -114,7 +114,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 - **The first projects, then all of them**: the map's page and a project's
   come with the projects they draw as they open
   (`app/lib/server/first-projects.ts`), a few kB in the HTML; the whole
-  list, 126 kB, is asked for once the page's code is in and drawn once it's
+  list, 285 kB in December 2026, a third of it first
+  (`app/lib/server/list-parts.ts`), is asked for once the page's code is in and drawn once it's
   live (`toCome` in community-provider.tsx says it's on its way). A page
   that filters or gathers them (a search, a place, an entry, Lesemodus)
   still waits for them all.

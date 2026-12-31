@@ -1,7 +1,8 @@
 import "server-only";
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { databaseConfig } from "../db/config";
 
@@ -18,9 +19,11 @@ export const exportedTables = ["__drizzle_migrations", "project", "developer_log
 /**
  * The export, made by the sqlite3 program in a process of its own, so the
  * server's own work goes on meanwhile (its database calls block while
- * they run). None where the database isn't a file.
+ * they run). Read from the disk as it's sent: the photos make it hundreds
+ * of megabytes, as much as the host has memory for. None where the
+ * database isn't a file.
  */
-export async function exportDatabase(): Promise<Uint8Array | undefined> {
+export async function exportDatabase(): Promise<{ size: number; body: ReadableStream<Uint8Array> } | undefined> {
   const { url } = databaseConfig();
   if (!url.startsWith("file:")) return undefined;
   const source = url.slice("file:".length);
@@ -45,8 +48,11 @@ export async function exportDatabase(): Promise<Uint8Array | undefined> {
       "VACUUM;",
     ].join("\n");
     await run("sqlite3", [file, script], { timeout: 60_000 });
-    return new Uint8Array(await readFile(file));
+    const made = await open(file);
+    const { size } = await made.stat();
+    return { size, body: Readable.toWeb(made.createReadStream()) as unknown as ReadableStream<Uint8Array> };
   } finally {
+    // Open, it's still there to be read, and gone once it has been.
     await rm(file, { force: true });
   }
 }

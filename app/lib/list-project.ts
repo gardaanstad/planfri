@@ -83,7 +83,10 @@ export function withRecord(list: ListProject, record: Project): Project {
       return source ? { ...step, source } : step;
     }),
     updates: record.updates,
+    // Never the list's, which may have it roughly: what's edited is saved.
+    geometry: record.geometry,
   };
+  delete full.partial;
   delete full.lede;
   delete full.rev;
   delete full.developerLogo;

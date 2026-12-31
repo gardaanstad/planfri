@@ -33,6 +33,8 @@ export type ExploreProps = {
    * (lib/server/first-projects.ts): what's said of them all until they come.
    */
   toCome?: ProjectsToCome;
+  /** The rest come whole, not in two parts (`initialWhole` in community-provider.tsx). */
+  whole?: boolean;
   /** The community read's tag, for the client's first poll. */
   communityTag?: string;
   userId?: string;
@@ -66,6 +68,7 @@ export default function ExplorePage(props: ExploreProps) {
       initialData={{ ...props.community, projects: decodeList(props.projects) }}
       initialList={props.list}
       initialToCome={props.toCome}
+      initialWhole={props.whole}
       initialTag={props.communityTag}
       initialUserId={props.userId}
       initialComments={props.comments}

@@ -19,6 +19,7 @@ import { cx } from "../lib/cn";
 import type { ListProject } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
 import { endStill } from "../lib/map-still";
+import { mapRested } from "../lib/page-data";
 import { bakedBase, basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
 import { forgoWorker, glWorkerChosen, maplibreChosen } from "../lib/renderer-choice";
 import type { BaseTone } from "./base-style";
@@ -204,6 +205,7 @@ export default function PlanfriMap(props: Props) {
     map.on("movestart", busy);
     map.on("idle", () => {
       states.current.set("data-basemap", "idle");
+      mapRested();
       under.drawn();
       latest.current.onIdle?.();
     });

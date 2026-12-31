@@ -6,12 +6,13 @@ import type { ProjectTracks } from "../lib/transit-projects";
 /**
  * Which project made each stretch of the transit network, while the layer's
  * on: found after the network is drawn, and again as the projects change,
- * those found before standing until then.
+ * those found before standing until then. Not from rough shapes: once the
+ * list is in whole (lib/server/list-parts.ts).
  */
 export function useProjectTracks(on: boolean, projects: readonly ListProject[]) {
   const [tracks, setTracks] = useState<ProjectTracks | null>(null);
   useEffect(() => {
-    if (!on) return;
+    if (!on || projects.some((project) => project.partial)) return;
     let gone = false;
     const soon = setTimeout(() => {
       import("./transit-tracks")

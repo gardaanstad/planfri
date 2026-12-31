@@ -31,13 +31,13 @@ import { readComments, readCommunity, readMember, unreadOf } from "../app/lib/se
 import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
 import { projectSnapshot } from "../app/lib/server/project-snapshot";
 import { embedded, embedList, embedListUrl } from "../app/lib/server/embed-list";
-import { encodeList, listUrl } from "../app/lib/project-wire";
+import { encodeList, firstPartUrl, listUrl } from "../app/lib/project-wire";
 import { withProgrammes } from "../app/lib/programmes";
 import { firstProjects, opensUnfiltered } from "../app/lib/server/first-projects";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
 import { parseOpenDataFilters } from "../app/lib/open-data";
 import { extentPoints, placeExtent } from "../app/lib/places";
-import { exploreSearch } from "../app/lib/explore-state";
+import { exploreSearch, parseExploreState } from "../app/lib/explore-state";
 import { searchOf } from "../app/embed/embed-theme";
 import type { RootProps } from "../web/document";
 import type { PageName } from "../web/pages";
@@ -240,6 +240,8 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     (kind === undefined || project) && !asReader && opensUnfiltered(search)
       ? firstProjects(read.data.projects, read.rest.activity, project?.id)
       : undefined;
+  // Close in, shapes are read whole at once, not roughly first.
+  const whole = (parseExploreState(search).view?.zoom ?? 0) > 10;
   const userId = session?.user.id;
   const member = session?.user.username ? userId : undefined;
   const list = !name ? null : kind === "prosjekt" ? (project ? projectComments(project.id) : null) : authorComments(name);
@@ -253,6 +255,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       projects: first ? encodeList(first.projects) : read.wire,
       list: read.list,
       toCome: first?.toCome,
+      whole: (first && whole) || undefined,
       // The poll's first read is empty if nothing changed since.
       communityTag: read.etag,
       userId,
@@ -276,7 +279,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     status: more.notFound ? 404 : undefined,
     // The projects from their own address, kept by the browser and the CDN
     // until one changes: a page seen again brings only what's the viewer's.
-    ...(first ? { next: [listUrl(read.list)] } : { external: { projects: listUrl(read.list) } }),
+    ...(first ? { next: [whole ? listUrl(read.list) : firstPartUrl(read.list)] } : { external: { projects: listUrl(read.list) } }),
     // The page everyone shares, kept by the CDN; not a page that isn't there.
     ...(shared && !more.notFound && sharedHeaders({ projectId: project?.id, profile: kind === "profil" })),
   });

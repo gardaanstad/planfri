@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   if (!allowed) return new Response("Finnes ikke.", { status: 404, headers });
   const file = await exportDatabase();
   if (!file) return new Response("Finnes ikke.", { status: 404, headers });
-  return new Response(file as Uint8Array<ArrayBuffer>, {
-    headers: { ...headers, "Content-Type": "application/vnd.sqlite3", "Content-Length": String(file.byteLength) },
+  return new Response(file.body, {
+    headers: { ...headers, "Content-Type": "application/vnd.sqlite3", "Content-Length": String(file.size) },
   });
 }

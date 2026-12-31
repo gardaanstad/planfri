@@ -9,8 +9,9 @@ import { projectDeveloperSlug } from "../developers";
 import { listProject } from "../list-project";
 import type { CheckId } from "../project-checks";
 import { isAsked } from "../project-question";
-import { encodeList, type WireList } from "../project-wire";
+import { decodeList, encodeList, type ListChanges, type WireList } from "../project-wire";
 import { withProgrammes } from "../programmes";
+import { listInParts } from "./list-parts";
 import { credit, creditRows, creditsFrom } from "./credits";
 import { withRecorded } from "./revisions";
 import { changed, listening } from "./changes";
@@ -76,6 +77,8 @@ export type ProjectSnapshot = {
 const maxAge = 5 * 60_000;
 /** How many lists from before are kept: some hundred kilobytes each. */
 const earlierKept = 8;
+/** And of how many what each project was, which tells what's changed since: some ten kilobytes each. */
+const signedKept = 100;
 
 /** Degrees to six decimals, about 10 cm: past what the map can show. */
 const degrees = (value: number) => Math.round(value * 1e6) / 1e6;
@@ -106,6 +109,8 @@ const store = globalThis as typeof globalThis & {
     writtenAt?: number;
     /** The lists held before (`wireJson`), by hash, the latest last. */
     earlier?: Map<string, string>;
+    /** Each project's form (`signatures`) in the lists before, by hash, the latest last. */
+    signed?: Map<string, Map<string, string>>;
   };
 };
 const state = (store.planfriProjects ??= {});
@@ -215,6 +220,10 @@ function readFrom(since: number) {
         earlier.delete(before.hash);
         earlier.set(before.hash, before.wireJson);
         if (earlier.size > earlierKept) earlier.delete(earlier.keys().next().value!);
+        const signed = (state.signed ??= new Map());
+        signed.delete(before.hash);
+        signed.set(before.hash, signatures(before.list));
+        if (signed.size > signedKept) signed.delete(signed.keys().next().value!);
         changed({
           kind: "projects",
           ids: next.projects.map((item) => item.id).filter((id) => before.record(id)?.rev !== next.record(id)?.rev),
@@ -250,6 +259,34 @@ export function heldSnapshot(): ProjectSnapshot | undefined {
  */
 export function earlierList(hash: string): string | undefined {
   return state.earlier?.get(hash);
+}
+
+/** What tells each project's list form from another of it, by id, in the list's order. */
+const signatures = (list: ListProject[]) => new Map(list.map(({ id, rev, developerLogo }) => [id, `${rev} ${developerLogo ?? ""}`]));
+
+const partsMade = new Map<string, { first: string; rest: string }>();
+/** The list a hash names in its two parts (lib/server/list-parts.ts), as JSON, if it's held or was a little while ago. */
+export function listParts(hash: string) {
+  let parts = partsMade.get(hash);
+  if (parts) return parts;
+  const earlier = state.held?.hash === hash ? undefined : earlierList(hash);
+  const list = state.held?.hash === hash ? state.held.list : earlier && decodeList(JSON.parse(earlier) as WireList);
+  if (!list) return undefined;
+  const { first, rest } = listInParts(list);
+  partsMade.set(hash, (parts = { first: JSON.stringify(first), rest: JSON.stringify(rest) }));
+  if (partsMade.size > 2) partsMade.delete(partsMade.keys().next().value!);
+  return parts;
+}
+
+/** What a snapshot's list has that the one `since` names hadn't; all of it, where that one isn't known. */
+export function listChanges({ list, wire }: ProjectSnapshot, since: string): ListChanges {
+  const before = state.signed?.get(since);
+  if (!before) return { projects: wire, all: true };
+  const now = signatures(list);
+  const ids = [...now.keys()];
+  const known = [...before.keys()];
+  const moved = ids.length !== known.length || ids.some((id, i) => id !== known[i]);
+  return { projects: encodeList(list.filter(({ id }) => before.get(id) !== now.get(id))), ...(moved && { order: ids }) };
 }
 
 /**

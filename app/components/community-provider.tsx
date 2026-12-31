@@ -25,8 +25,21 @@ import type { CommunityMutation } from "../lib/community-rules";
 import type { Comment, ListProject, Project } from "../lib/data";
 import { listProject, recordUrl, withRecord } from "../lib/list-project";
 import { early } from "../lib/early";
-import { dataArrived } from "../lib/page-data";
-import { decodeList, listUrl, type WireList } from "../lib/project-wire";
+import { afterMap, dataArrived } from "../lib/page-data";
+import {
+  changesUrl,
+  decodeList,
+  firstPartUrl,
+  keepHeld,
+  type ListChanges,
+  listUrl,
+  restUrl,
+  lacks,
+  withChanges,
+  wholeOf,
+  withRest,
+  type WireList,
+} from "../lib/project-wire";
 import type { ProjectsToCome } from "../lib/projects-to-come";
 import { withProgrammes } from "../lib/programmes";
 import { retrying } from "../lib/retrying";
@@ -101,21 +114,6 @@ function withOnes(list: string[], changes: Record<string, boolean>) {
     else next.delete(item);
   return [...next];
 }
-/** Keeps each unchanged project by reference, and the list if all are. */
-function reuseProjects(current: ListProject[], next: ListProject[]) {
-  const byId = new Map(current.map((project) => [project.id, project]));
-  let changed = current.length !== next.length;
-  const merged = next.map((project, index) => {
-    const held = byId.get(project.id);
-    if (held && same(held, project)) {
-      if (current[index] !== held) changed = true;
-      return held;
-    }
-    changed = true;
-    return project;
-  });
-  return changed ? merged : current;
-}
 type Held = Omit<CommunityData, "votes">;
 /**
  * The community as the explorer polls it: the projects named by their
@@ -125,7 +123,7 @@ type CommunityPoll = Omit<CommunityData, "projects"> & { list: string };
 /** The read laid over what's held, unchanged parts kept; `current` if all are. */
 function merge(current: Held, next: Held): Held {
   const merged: Held = {
-    projects: reuseProjects(current.projects, next.projects),
+    projects: keepHeld(current.projects, next.projects),
     activity: reuse(current.activity, next.activity),
     saved: reuse(current.saved, next.saved),
     suggestions: next.suggestions,
@@ -145,22 +143,33 @@ function withoutVotes(data: CommunityData): Held {
   delete rest.votes;
   return rest as Held;
 }
-/** Lists on their way, by hash: a poll may name the one the page opened asking for. */
+/** Lists on their way, by address: a poll may name the one the page opened asking for. */
 const listsRead = new Map<string, Promise<ListProject[]>>();
-/** The projects a hash names, read back (see `lib/project-wire.ts`). */
-function readList(hash: string) {
-  let reading = listsRead.get(hash);
+/** The projects at an address, read back (see `lib/project-wire.ts`). */
+function readProjects(url: string) {
+  let reading = listsRead.get(url);
   if (!reading) {
-    reading = early(listUrl(hash))
+    reading = early(url)
       .then((response) => {
         if (!response.ok) throw new Error("Noe gikk galt. Prøv igjen.");
         return response.json() as Promise<WireList>;
       })
       .then(decodeList)
-      .finally(() => listsRead.delete(hash));
-    listsRead.set(hash, reading);
+      .finally(() => listsRead.delete(url));
+    listsRead.set(url, reading);
   }
   return reading;
+}
+/** The projects a hash names, for a page that holds none, or few: their first part, or whole where that's gone. */
+const readFirst = (hash: string, whole: boolean) =>
+  whole ? readProjects(listUrl(hash)) : readProjects(firstPartUrl(hash)).catch(() => readProjects(listUrl(hash)));
+/** The hash of a list read, where it's its first part. */
+const partOf = (hash: string, projects: ListProject[]) => (projects.some((project) => project.partial) ? hash : undefined);
+/** What the list a hash names has that the one held hadn't. */
+async function readChanges(hash: string, since: string): Promise<ListChanges> {
+  const response = await fetch(changesUrl(hash, since));
+  if (!response.ok) throw new Error("Noe gikk galt. Prøv igjen.");
+  return response.json();
 }
 /** Reads `url`, or null if it's unchanged since the read tagged `etag`. */
 async function readTagged<T>(url: string, etag: string | null | undefined) {
@@ -198,6 +207,7 @@ export function CommunityProvider({
   initialData,
   initialList,
   initialToCome,
+  initialWhole = false,
   initialTag,
   initialUserId,
   initialComments,
@@ -222,6 +232,8 @@ export function CommunityProvider({
   initialList?: string;
   /** Given where `initialData` has only the projects the page opens on: the rest are read once it's live. */
   initialToCome?: ProjectsToCome;
+  /** The rest are read whole, not in two parts: the page opens close in, on shapes as they are. */
+  initialWhole?: boolean;
   /** Records the page was rendered with: its project's. */
   initialRecords?: Project[];
   /** The server's tag for `initialData`, so the first poll can come back empty. */
@@ -234,6 +246,8 @@ export function CommunityProvider({
     data: withoutVotes(initialData),
     userId: initialUserId,
     toCome: initialToCome ?? null,
+    /** The list held in its first part alone, by its hash, until the rest is in. */
+    partOf: undefined as string | undefined,
   }));
   // The member's confirmed votes: held apart, so a vote changes only the
   // discussion's context.
@@ -395,7 +409,15 @@ export function CommunityProvider({
     // The projects, if they've changed: from their own address, which the
     // browser and the CDN keep.
     const { list: hash, ...polled } = read.data;
-    const projects = hash === list.current ? undefined : await readList(hash);
+    const since = list.current;
+    let projects: ListProject[] | undefined;
+    let changes: ListChanges | undefined;
+    if (since === undefined) projects = await readFirst(hash, initialWhole);
+    else if (hash !== since) {
+      changes = await readChanges(hash, since);
+      // Not holding what the server took it to: whole, then.
+      if (lacks(projectsHeld.current, changes)) projects = await readProjects(listUrl(hash));
+    }
     if (identity.current !== current || revision.current !== version) return;
     list.current = hash;
     loadedFor.current = current;
@@ -410,30 +432,33 @@ export function CommunityProvider({
     activity.current = read.data.activity;
     reloadWatched((list) => changed.includes(list));
     setState((state) => {
-      const next = withoutVotes({ ...polled, projects: projects ?? state.data.projects });
+      const held = state.data.projects;
+      const next = withoutVotes({ ...polled, projects: projects ?? (changes ? withChanges(held, changes) : held) });
       return {
         data: state.userId === current ? merge(state.data, next) : next,
         userId: current,
         toCome: projects ? null : state.toCome,
+        partOf: projects ? partOf(hash, projects) : state.partOf,
       };
     });
     setConfirmedVotes((votes) => reuse(votes, read.data.votes));
-  }, [user?.id, reloadWatched]);
+  }, [user?.id, reloadWatched, initialWhole]);
   // The page is live: the projects it didn't open with, which its head has
   // asked for (server/render.tsx). A transition, so a press goes before it.
   useEffect(() => {
     if (!initialToCome || !initialList) return;
     dataArrived();
     const gone = new AbortController();
-    void retrying(() => readList(initialList), gone.signal).then((projects) => {
+    void retrying(() => readFirst(initialList, initialWhole), gone.signal).then((projects) => {
       // A poll may have brought a newer list since.
       if (list.current !== undefined) return;
       list.current = initialList;
       startTransition(() =>
         setState((state) => ({
           ...state,
-          data: { ...state.data, projects: reuseProjects(state.data.projects, projects) },
+          data: { ...state.data, projects: keepHeld(state.data.projects, projects) },
           toCome: null,
+          partOf: partOf(initialList, projects),
         })),
       );
     });
@@ -441,6 +466,35 @@ export function CommunityProvider({
     // For the page as it was rendered.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Their first part is in: the rest once the map no longer needs the line.
+  useEffect(() => {
+    const hash = state.partOf;
+    if (!hash) return;
+    const gone = new AbortController();
+    void afterMap()
+      .then(() => {
+        let missing = false;
+        return retrying(async () => {
+          // Whole, should the server not know the list any longer.
+          if (missing) return { whole: await readProjects(listUrl(hash)) };
+          missing = true;
+          return { rest: await readProjects(restUrl(hash)) };
+        }, gone.signal);
+      })
+      .then(({ whole, rest }) =>
+        startTransition(() =>
+          setState((state) => ({
+            ...state,
+            data: {
+              ...state.data,
+              projects: rest ? withRest(state.data.projects, rest) : wholeOf(state.data.projects, whole),
+            },
+            partOf: undefined,
+          })),
+        ),
+      );
+    return () => gone.abort();
+  }, [state.partOf]);
   useEffect(() => {
     const update = () => {
       void refresh().catch(() => {
