@@ -1432,7 +1432,8 @@ export function assessDrawing(
   const size = drawingSize(drawing);
 
   // Shape and size.
-  if (!points.every((point) => inNorway(point))) cap("rough", "Tegningen ligger utenfor Norge");
+  if (!points.some((point) => inNorway(point))) cap("rough", "Tegningen ligger utenfor Norge");
+  else if (!points.every((point) => inNorway(point))) cap("likely", "Tegningen går ut av Norge");
   if (shape === "line") {
     const length = pathLength(points);
     if (points.length < 2 || length < 20) cap("rough", "Linjen er for kort til å være en trasé");

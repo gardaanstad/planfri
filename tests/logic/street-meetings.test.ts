@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Point } from "../../app/lib/data";
-import { redrawn } from "../../app/lib/line-redrawn";
+import { movedTo, redrawn } from "../../app/lib/line-redrawn";
 import { groundLine } from "../../app/lib/street-line";
 import { cornersAlong } from "../../app/lib/street-meetings";
 import { type Way, e99, linesOf, roads, storgata, town } from "../street-fixtures";
@@ -45,4 +45,14 @@ test("what's placed along a line goes with it as it's drawn anew, and back with 
   near(c.at, 300, 100);
   // Undone, they're back to the letter.
   expect(redrawn(whole, line, redrawn(first, whole, redrawn(none, first, waiting)))).toEqual(parts);
+});
+
+test("a finished line taking another's place takes its sections to the spots nearest, not as far along", () => {
+  // It goes on ten times as far as the old one, some 100 m beside it.
+  const now: Point[] = [[60, 10.002], [60.1, 10.002]];
+  const [moved] = movedTo(now, [{ id: "a", at: [60.005, 10] as Point, bearing: 180 }]);
+  expect(moved.at![0]).toBeCloseTo(60.005, 4);
+  expect(moved.at![1]).toBeCloseTo(10.002, 5);
+  // Looking the way it did.
+  expect(moved.bearing).toBeCloseTo(180, 0);
 });

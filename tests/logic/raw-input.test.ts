@@ -720,3 +720,11 @@ test("research adds photos and orders them, the first the cover, keeping those i
   if ("error" in again) throw new Error(again.error);
   expect(again.filled).not.toContain("photos");
 });
+
+test("a drawing may go abroad, but begins in Norway", () => {
+  const cable = (geometry: unknown) =>
+    readRawInput(JSON.stringify({ planfri: 2, title: "NorNed", shape: "line", geometry }), blank);
+  expect(cable([[58.28, 6.86], [53.44, 6.86]])).toHaveProperty("patch.geometry", [[58.28, 6.86], [53.44, 6.86]]);
+  expect(cable([[53.5, 6.86], [53.44, 6.86]])).not.toHaveProperty("patch.geometry");
+  expect(cable([[58.28, 6.86], ["x", 6.86]])).not.toHaveProperty("patch.geometry");
+});

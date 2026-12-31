@@ -6,7 +6,7 @@
  * `server/agent-publish.ts`), so both read it the same way.
  */
 import { blankProject, type ListProject, type Project } from "./data";
-import { alongRedrawn } from "./line-redrawn";
+import { movedTo } from "./line-redrawn";
 import { withRecord } from "./list-project";
 import {
   changedFields,
@@ -60,16 +60,16 @@ export function readAgentChange(
 
 /**
  * The project with an agent's change applied, but for the fields left out.
- * A line drawn anew takes the sections cut across it along, as in the
- * editor, unless the change places them itself.
+ * A line drawn anew takes the sections cut across it along, unless the
+ * change places them itself.
  */
 export function appliedAgentChange(change: AgentChange, included: FieldId[]) {
   const changes = changesToSave(change.draft, included);
   const project = applyChanges(change.before, changes, { trusted: true });
   return {
     project:
-      "geometry" in changes && !("crossSections" in changes) && project.crossSections
-        ? { ...project, ...alongRedrawn({ ...project, geometry: change.before.geometry }, project.geometry) }
+      "geometry" in changes && !("crossSections" in changes) && project.crossSections && project.geometryType === "line"
+        ? { ...project, crossSections: movedTo(project.geometry, project.crossSections) }
         : project,
     changes,
     membership: "partOf" in changes || "sections" in changes,

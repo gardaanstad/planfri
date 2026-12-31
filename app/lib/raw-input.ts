@@ -237,6 +237,13 @@ const first = (entry: object, keys: string[], max: number) => {
   return undefined;
 };
 
+const onEarth = (point: unknown) =>
+  Array.isArray(point) &&
+  point.length === 2 &&
+  point.every((value) => typeof value === "number") &&
+  Math.abs(point[0]) <= 90 &&
+  Math.abs(point[1]) <= 180;
+
 /** The JSON object in what was pasted, wherever it sits in the text. */
 function objectIn(pasted: string): Record<string, unknown> | undefined {
   const start = pasted.indexOf("{");
@@ -957,7 +964,9 @@ export function readRawInput(
     else if (
       points.length < (type === "line" ? 2 : 3) ||
       points.length > 5000 ||
-      !points.every((point) => inNorway(point))
+      // A cable abroad or a bridge to Sweden only begins here.
+      !points.every(onEarth) ||
+      !points.some((point) => inNorway(point))
     )
       warnings.push("Tegningen er ikke gyldig; tegn prosjektet i kartet");
     else {

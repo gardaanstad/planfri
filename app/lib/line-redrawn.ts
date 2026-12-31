@@ -75,6 +75,28 @@ export function redrawn<P extends Placed>(was: readonly Point[], now: readonly P
   });
 }
 
+/**
+ * Sections along a line that a finished one takes the place of, rather
+ * than one being drawn: each to the spot on it nearest where it was, however
+ * far off. A share of the way along would be somewhere else entirely when
+ * the new line goes on past where the old one stopped.
+ */
+export function movedTo<P extends Placed>(now: readonly Point[], parts: readonly P[]): P[] {
+  const line = lineOf(now);
+  if (!line) return [...parts];
+  return parts.map((part) => {
+    if (!part.at || part.bearing === undefined) return part;
+    const { foot, dir } = nearest(line, worldOf(part.at));
+    const heads = bearingOf(dir);
+    return {
+      ...part,
+      at: stored(foot),
+      bearing: places((heads + (opposed(heads, part.bearing) ? 180 : 0)) % 360, 1),
+      ...(part.from && { from: stored(nearest(line, worldOf(part.from)).foot) }),
+    };
+  });
+}
+
 /** What of a project goes along as its geometry changes. */
 export function alongRedrawn({ geometry: was, geometryType, crossSections }: Project, now: Point[]): Partial<Project> {
   return crossSections ? { crossSections: redrawn(was, now, crossSections, geometryType === "line") } : {};
