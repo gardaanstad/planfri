@@ -7,7 +7,7 @@
  * set over either engine, so they stay put as one takes over from the other.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Info, Layers, Minus, Plus } from "lucide-react";
+import { Info, Layers, Minus, Navigation, Plus } from "lucide-react";
 import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { mapControlButton, mapControlDivider, mapControls, mapControlsRow } from "../lib/ui";
@@ -49,6 +49,15 @@ const layerThumb =
 // A part of an overlay: its icon unframed, its label under the overlay's.
 const nestedThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-muted";
 
+/** "Nær meg": the map to where the reader is. */
+export type LocateControl = {
+  /** Being found. */
+  busy: boolean;
+  /** The map stands round it: the arrow is filled. */
+  here: boolean;
+  onLocate: () => void;
+};
+
 type ControlsProps = {
   layer: MapLayer;
   onLayer: (layer: MapLayer) => void;
@@ -57,6 +66,8 @@ type ControlsProps = {
   modes: MapOverlay[];
   /** Over the modes, close in: the planned streets or today's. */
   view?: MapOverlay;
+  /** The arrow over the zoom buttons, on touch in their place. */
+  locate?: LocateControl;
   /** A preview's: tighter in the corner, zoom only. */
   compact?: boolean;
   /** A drawing map's: tighter in the corner. */
@@ -99,14 +110,14 @@ function ModeButton({ mode: { label, icon, on, onToggle }, last }: { mode: MapOv
   );
 }
 
-export function MapControls({ layer, onLayer, overlays, modes, view, compact = false, draw = false, onZoomIn, onZoomOut }: ControlsProps) {
+export function MapControls({ layer, onLayer, overlays, modes, view, locate, compact = false, draw = false, onZoomIn, onZoomOut }: ControlsProps) {
   const [layersOpen, setLayersOpen] = useState(false);
   const layerMenu = useRef<HTMLDivElement>(null);
   const layerButton = useRef<HTMLButtonElement>(null);
   // Phones choose a layer from a sheet; the sheet minds its own focus.
   const mobile = useMediaQuery(mobileQuery);
-  // Room for the planned streets' button, which comes and goes, or they'd turn as it does: it, the modes and Kartlag.
-  const crowded = useCrowded(mobile && modes.length > 0 && !compact && !draw, modes.length + 2, 3);
+  // Room for the planned streets' button, which comes and goes, or they'd turn as it does: it, the modes, Kartlag and "Nær meg".
+  const crowded = useCrowded(mobile && modes.length > 0 && !compact && !draw, modes.length + (locate ? 3 : 2), locate ? 4 : 3);
   // Desktop: a dropdown as the others are (see dropdown.tsx). A clear layer
   // takes the pointer from all but the menu and its button, and a press on
   // it only closes the menu.
@@ -319,11 +330,31 @@ export function MapControls({ layer, onLayer, overlays, modes, view, compact = f
           )}
         </button>
         {/* Touch zooms with two fingers: there, no zoom buttons show. */}
-        {!compact && <hr className={cx(mapControlDivider, "pointer-coarse:hidden")} />}
+        {!compact && <hr className={cx(mapControlDivider, !locate && "pointer-coarse:hidden")} />}
+        {locate && !compact && (
+          <button
+            type="button"
+            className={cx(mapControlButton, "after:-top-1.5 pointer-coarse:after:-bottom-[7px]")}
+            aria-label="Nær meg"
+            aria-busy={locate.busy || undefined}
+            data-here={locate.here || undefined}
+            data-tooltip={locate.busy ? "Finner deg …" : "Nær meg"}
+            data-tooltip-side="left"
+            onClick={locate.onLocate}
+          >
+            {/* It points up to the right: a hair back, to look centred. */}
+            <Navigation
+              size={20}
+              aria-hidden="true"
+              fill={locate.here ? "currentColor" : "none"}
+              className={cx("-translate-x-px translate-y-px", locate.here && "text-accent", locate.busy && "animate-pulse")}
+            />
+          </button>
+        )}
         <button
           type="button"
           // Under the hairline, its reach takes in the gap above.
-          className={cx(mapControlButton, !compact && "after:-top-1.5 pointer-coarse:hidden")}
+          className={cx(mapControlButton, !compact && "pointer-coarse:hidden", !compact && !locate && "after:-top-1.5")}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
           data-tooltip-side="left"

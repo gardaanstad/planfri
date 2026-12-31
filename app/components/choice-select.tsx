@@ -41,6 +41,17 @@ export type Option = {
   wide?: boolean;
   /** What choosing it does, as the row's tooltip and description. */
   hint?: string;
+  /** How many things it holds, quiet at the row's end. */
+  count?: number;
+};
+
+/** What a menu's picture of its options is given (`picture`). */
+export type ChoicePicture = {
+  /** The option under the pointer or the keyboard's focus, in the picture or the list. */
+  over: string | null;
+  onOver: (value: string | null) => void;
+  /** Chooses an option, as its row does. */
+  onChoose: (value: string) => void;
 };
 
 export const flatten = (options: Option[]): Option[] =>
@@ -85,6 +96,11 @@ type ChoiceSelectBase = {
    * shows whole at a glance rather than as a long column.
    */
   sheetColumns?: boolean;
+  /**
+   * The options as a picture (places on a map), beside the anchored menu's
+   * list or atop a sheet's. For pointers alone: the list says it all.
+   */
+  picture?: (props: ChoicePicture) => ReactNode;
 };
 
 export type ChoiceSelectProps =

@@ -76,8 +76,8 @@ them all under each, Tall below; "Sted" filters the list. Rows
 fold onto one line and figures sit three across where the column has
 room (container queries, `@2xl`). The choice holds in the browser (a
 cookie), so the server renders it so and the map isn't loaded until
-asked for. "Nær meg", with no map to go to, narrows the list to the place
-one is in, or from the search opens it; the settings leave out the list's
+asked for. The search's "Nær meg", with no map to go to, opens the place
+one is in; the settings leave out the list's
 views and the legend. On phones, the dock stays over everything, a bar along
 the screen's foot, with "Vis kartet" (`Map`) in it, and the panels are flat
 pages over it: no grip, no rounded top, no shadow, the photo that leads a

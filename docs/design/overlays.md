@@ -127,18 +127,27 @@ components built on it).
   is more (see [Edges](edges.md)).
 - **"Sted" leads with where the map is, zoomed in there**: zoomed in on the
   place the view names ("Norge" for none), past what framing it shows, that
-  place leads the menu, above "Nær meg", in ink and medium weight
-  (`aria-current`), and not again in its own spot. Its name follows a muted
-  back arrow (`Undo2`, 16px, lined up with "Nær meg"'s mark), its tooltip "Vis hele …";
+  place leads the menu, above "Norge" (beside it on phones), in ink and medium weight
+  (`aria-current`), and not again in its own spot. A muted back arrow
+  follows its name (`Undo2`, 16px), its tooltip "Vis hele …";
   choosing it frames all of the place again. With all of it in sight, the
-  menu opens on "Nær meg" and the place is marked in its own spot.
-- **"Sted" sorts its places under headings**: "Nær meg" and "Norge" first,
+  menu opens on "Norge" and the place is marked in its own spot.
+- **"Sted" draws Norway beside its list** (`PlacePicture`, `ChoiceSelect`'s
+  `picture`): left of it on desktop, atop the drawer on phones. Counties are
+  filled in the accent, the stronger the more projects they have; cities are
+  dots, the four main ones larger. The place pointed at, in the picture or
+  the list, is lit in full accent in the one and washed in the other, and
+  the sea says its name, how many projects it has and how they stand
+  (`StatusBar`, a line for each status); with none pointed at, the place the
+  map is in. A press goes there. For pointers alone (`aria-hidden`): the
+  rows, which end in the same counts, have it all. The counts follow the
+  filters. Shapes come from `scripts/norway-picture.ts`.
+- **"Sted" sorts its places under headings**: "Norge" first,
   under none; then "Byer" (the main cities, then the others with projects,
   A–Å) and "Fylker" (the counties with projects, A–Å), each heading muted in
   `text-xs` as the search's "Steder" is. On phones the drawer lays them two
   to a row (`ChoiceSelect`'s `sheetColumns`), the place leading it while
-  zoomed in a row of its own, and may stand up to 85% of the screen, so on
-  most phones every place shows at once, without scrolling.
+  zoomed in, and may stand up to 85% of the screen.
 - **A tip** for something only a gesture reveals sits atop the drawer's
   rows: one line in the list welcome's title style over
   `accent-soft`, its ✕ centred on it. It folds away once closed or once the gesture

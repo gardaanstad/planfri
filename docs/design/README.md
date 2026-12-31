@@ -197,6 +197,8 @@ pressing anywhere in the run is on one of them.
   outer ends, so the run doesn't swallow presses meant for what's beside it.
   For a 20px `gap-5`, `after:-right-2.5` on one, `after:-left-2.5` on the
   next; repeat any responsive gap (`narrow:gap-4` → `narrow:after:-right-2`).
+- A run ends at its group: a heading between two groups ("Byer" in "Sted")
+  is no target, and the pointer on it hovers nothing.
 - Don't widen the target with padding when that would move what's drawn on
   it: a tab's underline, a row's wash, a chip's border.
 - The reach is part of the element, so `hover:`, `active:` and the tooltip
@@ -395,6 +397,12 @@ variant); never use `@media (hover)` by hand.
   veier og baner): a button each at the top of the map's controls, one at a
   time, washed with its dot while on. Over them, close in,
   "Planlagte gater", the same but no mode: on or off beside any.
+- **"Nær meg"**: the location arrow (`Navigation`) over the map's zoom
+  buttons, on touch in their place; a phone's search offers it too. Pressed,
+  it frames the map round where one is, pulsing while that's being found.
+  While the map stands there the arrow is filled, in the accent, and a press
+  goes closer in, then out again; moved away, it's an outline. No dot or
+  wash: it's where the map is, not a mode.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
 ### Focus

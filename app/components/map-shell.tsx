@@ -24,7 +24,7 @@ import type { Point } from "../lib/data";
 import { type MapView, storedMapView } from "../lib/explore-state";
 import { enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
 import { cx } from "../lib/cn";
-import { MapControls, MapCredits } from "./map-controls";
+import { type LocateControl, MapControls, MapCredits } from "./map-controls";
 import MapBlocked from "./map-blocked";
 import MapLegend from "./map-legend";
 import type { EngineProps, MapEngine, MapOverlay, MapViewChange } from "./map-api";
@@ -56,6 +56,8 @@ type Props = Omit<EngineProps, "layer" | "docked" | "openAt" | "onIdle" | "onFai
   modes?: MapOverlay[];
   /** A button over those, close in: the planned streets or today's. */
   view?: MapOverlay;
+  /** "Nær meg", among the controls. */
+  locate?: LocateControl;
   /** What the statuses' colours and lines mean, in the top-left corner. */
   legend?: boolean;
   /** How far the legend steps in, past what lies over the map's corner. */
@@ -93,6 +95,7 @@ export default function MapShell({
   overlays = noOverlays,
   modes = noOverlays,
   view,
+  locate,
   legend = false,
   legendOffset,
   legendUncertain = false,
@@ -305,6 +308,7 @@ export default function MapShell({
       overlays={overlays}
       modes={modes}
       view={view}
+      locate={locate}
       compact={compact}
       draw={props.draw}
       onZoomIn={() => {

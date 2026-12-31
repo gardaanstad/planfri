@@ -1712,16 +1712,17 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // Past half its height.
     await drag(page, place.getByRole("option").first(), 220, { steps: 8 });
     await expect(place).toBeHidden();
-    // Scrolled down, a drag first scrolls the list back to its top.
+    // Scrolled down, a drag first scrolls the list back to its top
+    // (past the picture of Norway, so a row is under the finger).
     await filters.getByRole("button", { name: /^Sted/ }).click();
     await expect(place).toBeVisible();
-    await place.evaluate((element) => (element.scrollTop = 120));
+    await place.evaluate((element) => (element.scrollTop = 320));
     await drag(page, place.getByRole("option").nth(4), 60, {
       steps: 10,
       stepMs: 30,
     });
     await expect(place).toBeVisible();
-    await expect.poll(() => place.evaluate((element) => element.scrollTop)).toBeLessThan(120);
+    await expect.poll(() => place.evaluate((element) => element.scrollTop)).toBeLessThan(320);
     // Its handle drags it wherever the list is.
     await place.evaluate((element) => (element.scrollTop = 120));
     await drag(page, place.locator("[data-swipe-handle]"), 220, { steps: 8 });
@@ -2288,14 +2289,19 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(place).toBeVisible();
     const box = async (name: string) =>
       (await place.getByRole("option", { name, exact: true }).boundingBox())!;
-    // Side by side: "Nær meg" and Norway, then Oslo and Bergen.
-    for (const [left, right] of [["Nær meg", "Norge"], ["Oslo", "Bergen"]]) {
+    // Norway on a row of its own, then side by side, Oslo and Bergen.
+    expect((await box("Norge")).width).toBeGreaterThan(300);
+    for (const [left, right] of [["Oslo", "Bergen"], ["Trondheim", "Stavanger"]]) {
       const [a, b] = [await box(left), await box(right)];
       expect(Math.round(a.y)).toBe(Math.round(b.y));
       expect(b.x).toBeGreaterThan(a.x + a.width - 1);
     }
     await expect(place.getByRole("group", { name: "Byer", exact: true })).toBeVisible();
     await expect(place.getByRole("group", { name: "Fylker", exact: true })).toBeAttached();
+    // Atop them Norway drawn small: a tap on a county goes there.
+    await place.locator('[data-county="Vestland"]').tap();
+    await expect(place).toBeHidden();
+    await expect(page.getByRole("button", { name: "Sted: Vestland", exact: true })).toBeVisible();
   });
 
   test("a tap switches the map layer and leaves the sheet open, though Safari doesn't focus what it taps", async ({
@@ -4401,7 +4407,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
 
 test.describe("the place menu", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test("goes near one or to Norway, then to cities and counties under their headings, none marked", async ({
+  test("goes to Norway, then to cities and counties under their headings, none marked", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,12");
@@ -4420,8 +4426,8 @@ test.describe("the place menu", () => {
     const labels = await menu
       .getByRole("option")
       .evaluateAll((options) => options.map((option) => option.dataset.label));
-    // "Nær meg" and Norway lead, under no heading.
-    expect(labels.slice(0, 2)).toEqual(["Nær meg", "Norge"]);
+    // Norway leads, under no heading.
+    expect(labels[0]).toBe("Norge");
     const section = (name: string) =>
       menu
         .getByRole("group", { name, exact: true })
@@ -4437,7 +4443,7 @@ test.describe("the place menu", () => {
     expect(counties.length).toBeGreaterThan(0);
     expect(counties).toEqual([...counties].sort((a, b) => a.localeCompare(b, "nb")));
     expect(counties.every((name) => findPlace(name)?.kind === "county")).toBe(true);
-    expect(labels).toEqual(["Nær meg", "Norge", ...cities, ...counties]);
+    expect(labels).toEqual(["Norge", ...cities, ...counties]);
     // Oslo is where the map is, not a choice kept.
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(0);
   });
@@ -4463,13 +4469,76 @@ test.describe("the place menu", () => {
     await here.click();
     await expect(menu).toBeHidden();
     await expect.poll(zoom).toBeLessThan(14);
-    // All of Oslo in sight, it's back in its own spot, marked, and "Nær
-    // meg" leads.
+    // All of Oslo in sight, it's back in its own spot, marked, and Norway
+    // leads.
     await expect(trigger).toBeVisible();
     await trigger.click();
-    await expect(menu.getByRole("option").first()).toHaveAttribute("data-label", "Nær meg");
+    await expect(menu.getByRole("option").first()).toHaveAttribute("data-label", "Norge");
     await expect(menu.locator('[data-label="Oslo"] [data-slot=choice-icon]')).toHaveCount(0);
     await expect(menu.locator('[data-label="Oslo"]')).toHaveAttribute("aria-current", "true");
+  });
+
+  test("draws Norway beside its list: each lights what the other points at, and a county pressed is gone to", async ({
+    page,
+  }) => {
+    await page.goto("/?sted=Oslo");
+    await settled(page);
+    await page
+      .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+      .getByRole("button", { name: "Sted: Oslo", exact: true })
+      .click();
+    const menu = page.getByRole("listbox", { name: "Sted", exact: true });
+    const picture = page.locator("[data-place-picture]");
+    // The place the map is in, until another is pointed at.
+    await expect(picture.locator("[data-place-lit]")).toHaveAttribute("data-place-lit", "Oslo");
+    await menu.getByRole("option", { name: "Bergen", exact: true }).hover();
+    await expect(picture.locator("[data-place-lit]")).toHaveAttribute("data-place-lit", "Bergen");
+    await expect(picture.locator("[data-city-lit]")).toHaveAttribute("data-city-lit", "Bergen");
+    // A heading points at nothing, all the way between the rows on either side.
+    const norway = (await menu.getByRole("option", { name: "Norge", exact: true }).boundingBox())!;
+    const first = (await menu.getByRole("group", { name: "Byer", exact: true }).getByRole("option").first().boundingBox())!;
+    for (const y of [norway.y + norway.height + 2, (norway.y + norway.height + first.y) / 2, first.y - 2]) {
+      await menu.getByRole("option", { name: "Norge", exact: true }).hover();
+      await expect(picture.locator("[data-place-lit]")).toHaveAttribute("data-place-lit", "Norge");
+      await page.mouse.move(norway.x + 80, y);
+      await expect(picture.locator("[data-place-lit]")).toHaveAttribute("data-place-lit", "Oslo");
+      await expect(menu.locator("[role=option]:hover")).toHaveCount(0);
+    }
+    const vestland = picture.locator('[data-county="Vestland"]');
+    await vestland.hover();
+    await expect(vestland).toHaveAttribute("data-lit", "true");
+    await expect(picture.locator("[data-status-count]").first()).toBeVisible();
+    await vestland.click();
+    await expect(menu).toBeHidden();
+    await expect(page.getByRole("button", { name: "Sted: Vestland", exact: true })).toBeVisible();
+  });
+
+  test("the location arrow goes to where one is, filled there, closer in when pressed again, and says so when it can't", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/?sted=Bergen");
+    await settled(page);
+    const arrow = page.getByRole("button", { name: "Nær meg", exact: true });
+    const at = () => (new URL(page.url()).searchParams.get("kart") ?? "").split(",").map(Number);
+    await arrow.click();
+    await expect(page.getByText("Fikk ikke tilgang til posisjonen din.")).toBeVisible();
+    await context.grantPermissions(["geolocation"]);
+    await context.setGeolocation({ latitude: 59.913, longitude: 10.75 });
+    await expect(arrow).not.toHaveAttribute("data-here");
+    await arrow.click();
+    await expect(page.locator("[data-position]")).toBeVisible();
+    await expect(arrow).toHaveAttribute("data-here", "true");
+    await expect.poll(() => at()[0]).toBeCloseTo(59.91, 1);
+    const [, , zoom] = at();
+    await arrow.click();
+    await expect.poll(() => at()[2]).toBeGreaterThan(zoom);
+    // Dragged away, it's an outline again.
+    await page.mouse.move(900, 400);
+    await page.mouse.down();
+    await page.mouse.move(700, 300, { steps: 5 });
+    await page.mouse.up();
+    await expect(arrow).not.toHaveAttribute("data-here");
   });
 });
 

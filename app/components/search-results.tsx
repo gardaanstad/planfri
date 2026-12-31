@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChartColumn, CornerDownLeft, FolderTree, List, LocateFixed, MapPin, Plus, ScrollText, Users } from "lucide-react";
+import { ChartColumn, CornerDownLeft, FolderTree, List, Navigation, MapPin, Plus, ScrollText, Users } from "lucide-react";
 import { type Category, categoryLabels, type ListProject, type Point, projectPlace } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
@@ -308,7 +308,7 @@ export default function SearchResults({
               <div {...shared} aria-label={rowName(option)}>
                 <span className={icon}>
                   {option.near ? (
-                    <LocateFixed size={16} aria-hidden="true" />
+                    <Navigation size={16} aria-hidden="true" />
                   ) : (
                     <MapPin size={16} aria-hidden="true" />
                   )}

@@ -46,7 +46,6 @@ import {
   ShieldCheck,
   LayoutList,
   List as ListIcon,
-  LocateFixed,
   Map as MapIcon,
   MapPin,
   Moon,
@@ -76,6 +75,7 @@ import {
   norwayBounds,
   projectInBounds,
   statusOrder,
+  type Status,
   projectHref,
 } from "../lib/data";
 import {
@@ -121,7 +121,7 @@ import { useCommunity, usePrefetchProject } from "./community-provider";
 import { AccountMenu, AlertsPopover, barsAtOnce, barsPart, ModeratorMenu, PanelResizer, SettingsMenu, TimeTravelBar } from "./bars-part";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
-import ChoiceSelect, { choiceMenuPart } from "./choice-select";
+import ChoiceSelect, { type ChoicePicture, choiceMenuPart } from "./choice-select";
 import {
   CategoryFilter,
   FilterGroup,
@@ -413,7 +413,6 @@ const vehicleSnapPoints: DrawerSnapPoint[] = [headerPoint, vehicleSnapPoint];
 const vehicleMapInset = Number.parseInt(vehicleSnapPoint) + 8;
 /** The list down to its head, or a panel to its header. */
 const isFolded = (point: DrawerSnapPoint | null) => point === compactSnapPoint || point === headerPoint;
-/** The place menu's first option: the place the map is in. */
 /**
  * What the search finds places by, in "Sted"'s order: the main cities, then
  * the rest A–Å, those without projects too (the map goes there, the list
@@ -430,11 +429,16 @@ const namesOfPlaces = () =>
       .filter((name) => !mainCities.includes(name))
       .sort(byPlaceName),
   ]);
+/** The place menu's first option, zoomed in: the place the map is in. */
 const herePlaceValue = "\u0000here";
-/** The place menu's next: the map round where one is. */
+/** The search's "Nær meg": the map round where one is. */
 const nearMeValue = "\u0000near";
 /** How far round one's position "Nær meg" frames, in km. */
 const nearMeReach = 10;
+/** On a phone, whose map is narrower: close enough for the view to name the place, and the list to be of it. */
+const nearMeReachPhone = 4.5;
+/** Pressed again there: the streets one is in. */
+const closeToMeReach = 1.5;
 
 /**
  * Whether the view shows less than all of a place ("" for Norway), so
@@ -831,7 +835,10 @@ if (typeof window !== "undefined" && barsAtOnce())
 // opens, if not ahead while the page is idle.
 const searchPart = lazyPart(() => import("./search-results"));
 const SearchResults = searchPart.component((search) => search.default);
+const placePicturePart = lazyPart(() => import("./place-picture"));
+const PlacePicture = placePicturePart.component((picture) => picture.default);
 const panelModules = [
+  placePicturePart.load,
   choiceMenuPart.load,
   () => import("./action-sheet"),
   () => import("./menu").then(({ popupPart }) => popupPart.load()),
@@ -2201,6 +2208,7 @@ export default memo(function Explorer({
     // On phones the list was folded out of sight while the map moved, so
     // a new place lands a frame or two later as well: rendered at the
     // gesture's end with the map's own redraw, it held up that frame.
+    setAtMe(roundMe());
     if (isMobile) startTransition(() => followPlace(view, shown));
     else followPlace(view, shown);
     syncSoon();
@@ -2303,7 +2311,6 @@ export default memo(function Explorer({
   // The place the map is in, zoomed in there, frames all of it again;
   // otherwise it's where the map is already.
   const choosePlace = useCallback((name: string) => {
-    if (name === nearMeValue) return locateLatest.current();
     if (name !== herePlaceValue) return pickPlaceLatest.current(name);
     const { place, zoomedIn } = placeLatest.current;
     if (zoomedIn) pickPlaceLatest.current(place);
@@ -2357,7 +2364,7 @@ export default memo(function Explorer({
       );
     });
   }
-  function locate(searched = false) {
+  function locate(searched = false, reach = isMobile ? nearMeReachPhone : nearMeReach) {
     const failed = () => {
       setLocating(false);
       notify("Fikk ikke tilgang til posisjonen din.", { error: true });
@@ -2369,16 +2376,37 @@ export default memo(function Explorer({
         setLocating(false);
         if (readingRef.current) return showPlaceOf([latitude, longitude], searched);
         // A dot where one is, so what's near reads against it.
-        frameAround([latitude, longitude], nearMeReach, true);
+        myPosition.current = [latitude, longitude];
+        frameAround([latitude, longitude], reach, true);
       },
       failed,
       { timeout: 15000, maximumAge: 300000 },
     );
   }
-  const locateLatest = useRef(locate);
-  useLayoutEffect(() => {
-    locateLatest.current = locate;
+  const myPosition = useRef<Point | null>(null);
+  // Whether the map stands round it, as near as "Nær meg" puts it.
+  const [atMe, setAtMe] = useState(false);
+  /** The middle of the map in sight, over a phone's sheet and beside the sidebar, is where one is. */
+  function roundMe() {
+    const at = myPosition.current;
+    if (!at || !mapApi.current) return false;
+    const { south, west, north, east } = isMobile
+      ? mapApi.current.boundsAbove(mapInset.current)
+      : mapApi.current.boundsAbove(0, sidebarCover());
+    const off = (value: number, low: number, high: number) => Math.abs((value - low) / (high - low) - 0.5);
+    return off(at[0], south, north) < 0.08 && off(at[1], west, east) < 0.08;
+  }
+  // The arrow among the map's controls: the map round where one is, then,
+  // pressed there, closer in, and out again.
+  const locateClose = useRef(false);
+  const onLocate = useEffectEvent(() => {
+    if (locating) return;
+    locateClose.current = atMe && !locateClose.current;
+    // As the map moved by hand: closing a project doesn't take it back.
+    onMapMove();
+    locate(false, locateClose.current ? closeToMeReach : undefined);
   });
+  const locateControl = useMemo(() => ({ busy: locating, here: atMe, onLocate: () => onLocate() }), [locating, atMe]);
   function onMapReady(api: MapApi) {
     mapApi.current = api;
     mapUp();
@@ -3851,9 +3879,29 @@ export default memo(function Explorer({
       )}
     </button>
   );
+  // How projects stand in each place ("" for Norway), those the filters let
+  // through, programmes left out as in `placeCounts`.
+  const standings = useMemo(() => {
+    const counts = new Map<string, Map<Status, number>>();
+    const add = (name: string, status: Status) => {
+      const of = counts.get(name) ?? new Map<Status, number>();
+      counts.set(name, of.set(status, (of.get(status) ?? 0) + 1));
+    };
+    for (const project of matching) {
+      if (project.programme) continue;
+      add("", project.status);
+      for (const name of placesOf.get(project.id) ?? []) add(name, project.status);
+    }
+    return new Map(
+      [...counts].map(([name, of]) => [
+        name,
+        statusOrder.flatMap((status) => (of.has(status) ? [{ status, count: of.get(status)! }] : [])),
+      ]),
+    );
+  }, [matching, placesOf]);
   // Zoomed in on a place ("Norge" for none), it leads, an arrow back out
-  // to all of it before its name as "Nær meg"'s mark is, rather than
-  // standing in its own spot. Then "Nær meg" and Norway; then "Byer", the
+  // to all of it after its name, rather than standing in its own spot.
+  // Then Norway; then "Byer", the
   // main cities and the others with projects A–Å; then "Fylker", the
   // counties with projects, A–Å. On phones, two to a row.
   const placeOptions = useMemo(() => {
@@ -3862,11 +3910,13 @@ export default memo(function Explorer({
     );
     if (place) listed.add(place);
     const here = place || "Norge";
+    const count = (name: string) => standings.get(name)?.reduce((sum, { count }) => sum + count, 0) ?? 0;
     const elsewhere = (value: string) => !placeZoomedIn || value !== place;
     const section = (title: string, names: string[]) =>
       names.filter(elsewhere).map((name, index) => ({
         value: name,
         label: name,
+        count: count(name),
         section: index === 0 ? title : undefined,
       }));
     const listedOf = (kind: "city" | "county") =>
@@ -3883,20 +3933,34 @@ export default memo(function Explorer({
               label: here,
               icon: <Undo2 size={16} aria-hidden="true" />,
               hint: `Vis hele ${here}`,
-              wide: true,
+              count: count(place),
+              // Beside Norway, unless it's that.
+              wide: !place,
             },
           ]
         : []),
-      {
-        value: nearMeValue,
-        label: locating ? "Finner deg …" : "Nær meg",
-        icon: <LocateFixed size={16} aria-hidden="true" />,
-      },
-      ...(elsewhere("") ? [{ value: "", label: "Norge" }] : []),
+      ...(elsewhere("") ? [{ value: "", label: "Norge", count: count(""), wide: !placeZoomedIn }] : []),
       ...section("Byer", [...mainCities, ...listedOf("city")]),
       ...section("Fylker", listedOf("county")),
     ];
-  }, [locating, place, placeZoomedIn, placesOf, projects]);
+  }, [place, placeZoomedIn, placesOf, projects, standings]);
+  // The same places as Norway drawn small, beside the list of them.
+  const placePicture = useCallback(
+    ({ over, onOver, onChoose }: ChoicePicture) => {
+      const valueOf = (name: string) => (placeZoomedIn && name === place ? herePlaceValue : name);
+      return (
+        <PlacePicture
+          names={placeOptions.map(({ value }) => (value === herePlaceValue ? place : value))}
+          standings={standings}
+          current={place}
+          over={over === herePlaceValue ? place : over}
+          onOver={(name) => onOver(name === null ? null : valueOf(name))}
+          onChoose={(name) => onChoose(valueOf(name))}
+        />
+      );
+    },
+    [place, placeOptions, placeZoomedIn, standings],
+  );
   // Every status shown is no filter; the last one shown can't be hidden.
   const statusValue = status.length ? status : statusOrder;
   // Phones: the place the list shows, ending the sheet's head across from
@@ -3907,10 +3971,11 @@ export default memo(function Explorer({
         goTo
         current={placeZoomedIn ? herePlaceValue : place}
         value={place}
-        triggerLabel={locating ? "Finner deg …" : place || "Norge"}
+        triggerLabel={reading && locating ? "Finner deg …" : place || "Norge"}
         onChange={choosePlace}
         className={cx(inlineChoiceClasses, "-mr-2")}
         options={placeOptions}
+        picture={placePicture}
         sheetColumns
       />
   );
@@ -3983,9 +4048,10 @@ export default memo(function Explorer({
       menuAlign="end"
       value={place}
       onChange={choosePlace}
-      triggerLabel={locating ? "Finner deg …" : place || "Norge"}
+      triggerLabel={reading && locating ? "Finner deg …" : place || "Norge"}
       className={placeTileClasses}
       options={placeOptions}
+      picture={placePicture}
       sheetColumns
     />
   );
@@ -5957,6 +6023,7 @@ export default memo(function Explorer({
               }
               overlays={mapOverlays}
               modes={mapModes}
+              locate={locateControl}
               // None anywhere (or the projects off): nothing to change.
               view={streetLayer.plans.length || streetLayer.open ? streetSwitch : undefined}
             />

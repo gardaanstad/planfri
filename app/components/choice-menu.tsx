@@ -71,7 +71,11 @@ export default function ChoiceMenu({
     goTo = false,
     current,
     sheetColumns = false,
+    picture,
   } = props;
+  // The option pointed at, in the list or its picture: both show it.
+  const [over, setOver] = useState<string | null>(null);
+  const pictured = !!picture;
   const multiple = props.multiple === true;
   const selectedValues = new Set(
     props.multiple === true ? props.value : [props.value],
@@ -130,7 +134,7 @@ export default function ChoiceMenu({
       const gutter = 14;
       const gap = 8;
       const width = Math.min(
-        Math.max(rect.width, grouped ? 320 : 230),
+        Math.max(rect.width, pictured ? 448 : grouped ? 320 : 230),
         window.innerWidth - gutter * 2,
       );
       popup.style.width = `${width}px`;
@@ -139,7 +143,7 @@ export default function ChoiceMenu({
       const upward =
         below < Math.min(listbox.scrollHeight, 320) && above > below;
       popup.dataset.side = upward ? "top" : "bottom";
-      popup.style.maxHeight = `${Math.min(grouped ? 480 : 380, Math.max(80, upward ? above : below))}px`;
+      popup.style.maxHeight = `${Math.min(grouped ? 480 : pictured ? 440 : 380, Math.max(80, upward ? above : below))}px`;
       // Kept inside the frame it opens from (the list's sheet clips what
       // hangs past it), as far as the frame is wide enough.
       let frame: Element | null = root.current.parentElement;
@@ -179,6 +183,7 @@ export default function ChoiceMenu({
     window.addEventListener("scroll", positionMenu, true);
     return () => {
       popup.hidePopover();
+      setOver(null);
       hideShield();
       popup.removeAttribute("style");
       document.removeEventListener("pointerdown", dismiss);
@@ -186,7 +191,7 @@ export default function ChoiceMenu({
       window.removeEventListener("resize", positionMenu);
       window.removeEventListener("scroll", positionMenu, true);
     };
-  }, [open, grouped, menuAlign, showShield, hideShield, root, setOpen]);
+  }, [open, grouped, pictured, menuAlign, showShield, hideShield, root, setOpen]);
 
   /**
    * The sheet's edges blur what runs on past them: in full while a blur's
@@ -287,6 +292,11 @@ export default function ChoiceMenu({
     const open = marked.has(option.value);
     const chosen = open && !narrowed(option);
     const here = goTo && current !== undefined && option.value === current;
+    const icon = (
+      <span data-slot="choice-icon" className="flex shrink-0 text-muted">
+        {option.icon}
+      </span>
+    );
     return (
       <button
         key={option.value}
@@ -297,7 +307,7 @@ export default function ChoiceMenu({
         role="option"
         aria-selected={chosen}
         aria-current={here || undefined}
-        aria-description={option.hint}
+        aria-description={option.hint ?? (option.count === undefined ? undefined : `${option.count} prosjekter`)}
         data-tooltip={sheet ? undefined : option.hint}
         tabIndex={-1}
         className={cx(
@@ -313,6 +323,8 @@ export default function ChoiceMenu({
             : [
                 "min-h-9 gap-2 px-2.5 py-1.5 text-ui hover:bg-surface-muted",
                 reachBordered,
+                // Not out over the headings: between sections nothing's hovered.
+                sectioned && "first:before:-top-px last:before:-bottom-px",
                 option.children?.length
                   ? "[[data-slot=choice-group][data-open=true]+[data-slot=choice-group]>&]:before:-top-[5px]"
                   : reachPastGroup,
@@ -322,6 +334,8 @@ export default function ChoiceMenu({
           // Where one is now, among places to go.
           here && "font-medium text-ink",
           columns && option.wide && "col-span-2",
+          // Pointed at in the picture.
+          pictured && over === option.value && "bg-surface-muted",
         )}
         onClick={() => {
           if (props.multiple) {
@@ -332,12 +346,19 @@ export default function ChoiceMenu({
           close();
         }}
       >
-        {option.icon && (
-          <span data-slot="choice-icon" className="flex shrink-0 text-muted">
-            {option.icon}
+        {option.icon && !pictured && icon}
+        <span className={cx((columns || pictured) && "min-w-0 truncate")}>{option.label}</span>
+        {/* With counts at the rows' ends, an icon stands before its own, and every name in line. */}
+        {option.icon && pictured && icon}
+        {option.count !== undefined && (
+          <span
+            aria-hidden="true"
+            data-slot="choice-count"
+            className="ml-auto shrink-0 pl-1 text-xs font-normal text-muted tabular-nums"
+          >
+            {option.count}
           </span>
         )}
-        <span className={cx(columns && "min-w-0 truncate")}>{option.label}</span>
         {!goTo &&
           (grouped || multiple ? check(chosen) : radio(chosen))}
       </button>
@@ -501,7 +522,23 @@ export default function ChoiceMenu({
     } else return;
     event.preventDefault();
     items[next]?.focus();
+    if (items[next]) showOver(items[next]);
   }
+
+  const pictureOf = picture?.({
+    over,
+    onOver: setOver,
+    onChoose(value) {
+      if (props.multiple) return;
+      props.onChange(value);
+      close();
+    },
+  });
+  /** The row pointed at, or reached by the keyboard, shows in the picture; none, over a heading. */
+  const showOver = (target: EventTarget) => {
+    const row = (target as Element).closest<HTMLElement>('[data-slot="choice-option"]');
+    setOver(row?.dataset.value ?? null);
+  };
 
   const optionList = (
     <div
@@ -564,8 +601,14 @@ export default function ChoiceMenu({
               columns ? "max-h-[85dvh]" : "max-h-[55dvh]",
               "motion-safe:animate-sheet-in",
             ],
+            !sheet && pictured && "flex-row overflow-hidden rounded-xl border border-border bg-surface shadow-popover",
           )}
         >
+          {!sheet && pictured && (
+            <div aria-hidden="true" data-slot="choice-picture" className="w-63 shrink-0 border-r border-border">
+              {pictureOf}
+            </div>
+          )}
           <div
             ref={list}
             id={id}
@@ -579,8 +622,14 @@ export default function ChoiceMenu({
                 ? // Not clipped round: the blur under the title, which covers
                   // the corners, rounds itself (see `EdgeBlur`).
                   "flex-1 gap-0.5 px-2 pb-[calc(10px+env(safe-area-inset-bottom))]"
-                : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
+                : pictured
+                  ? "flex-1 gap-1 p-1.5"
+                  : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
             )}
+            onPointerOver={
+              pictured ? (event) => event.pointerType === "mouse" && showOver(event.target) : undefined
+            }
+            onPointerLeave={pictured ? () => setOver(null) : undefined}
             onScroll={sheet ? updateFade : undefined}
             onKeyDown={navigate}
           >
@@ -610,6 +659,11 @@ export default function ChoiceMenu({
                     {label}
                   </span>
                 </div>
+              </div>
+            )}
+            {sheet && pictured && (
+              <div aria-hidden="true" data-slot="choice-picture" className="mx-3 mb-2 h-68 shrink-0">
+                {pictureOf}
               </div>
             )}
             {optionList}

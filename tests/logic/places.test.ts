@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { placeInView, placesAt } from "../../app/lib/places";
+import { citySpots, countyPaths } from "../../app/lib/norway-picture";
+import { placeInView, places, placesAt } from "../../app/lib/places";
 
 test("a view is named for the place most of its projects are in; each city is its own place", () => {
   const oslo = placesAt([59.91, 10.75]);
@@ -31,4 +32,8 @@ test("a view is named for the place most of its projects are in; each city is it
     "Rogaland",
   ]);
   expect(placesAt([58.97, 5.73])[0]).toBe("Stavanger");
+});
+
+test("the place menu's picture has every place (else: bun scripts/norway-picture.ts)", () => {
+  for (const { name, kind } of places) expect(kind === "city" ? citySpots[name] : countyPaths[name], name).toBeDefined();
 });
